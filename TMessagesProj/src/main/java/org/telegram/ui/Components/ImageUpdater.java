@@ -30,7 +30,6 @@ import androidx.core.content.FileProvider;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageLoader;
@@ -83,7 +82,9 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     private ImageUpdaterDelegate delegate;
     private ChatAttachAlert chatAttachAlert;
 
-    private int currentAccount = UserConfig.selectedAccount;
+    private final int currentAccount;
+    private boolean loadingSource;
+    private boolean observingUpload;
     private ImageReceiver imageReceiver;
     public String currentPicturePath;
     private TLRPC.PhotoSize bigPhoto;
@@ -94,6 +95,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     private String uploadingVideo;
     private String videoPath;
     private MessageObject convertingVideo;
+    private MessageObject preparingPreview;
     private File picturePath = null;
     private String finalPath;
     private boolean clearAfterUpdate;
@@ -142,7 +144,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             message.media = new TLRPC.TL_messageMediaEmpty();
             message.action = new TLRPC.TL_messageActionEmpty();
             message.dialog_id = 0;
-            avatarObject = new MessageObject(UserConfig.selectedAccount, message, false, false);
+            avatarObject = new MessageObject(currentAccount, message, false, false);
             avatarObject.messageOwner.attachPath = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), SharedConfig.getLastLocalId() + "_avatar.mp4").getAbsolutePath();
             avatarObject.videoEditedInfo = photoEntry.editedInfo;
             avatarObject.emojiMarkup = photoEntry.emojiMarkup;
@@ -154,16 +156,9 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     }
 
     public void cancel() {
+        if (canceled) return;
         canceled = true;
-        if (uploadingImage != null) {
-            FileLoader.getInstance(currentAccount).cancelFileUpload(uploadingImage, false);
-        }
-        if (uploadingVideo != null) {
-            FileLoader.getInstance(currentAccount).cancelFileUpload(uploadingVideo, false);
-        }
-        if (delegate != null) {
-            delegate.didUploadFailed();
-        }
+        failUpload(true);
     }
 
     public boolean isCanceled() {
@@ -208,7 +203,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     }
 
     public boolean isUploadingImage() {
-        return uploadingImage != null || uploadingVideo != null || convertingVideo != null;
+        return uploadingImage != null || uploadingVideo != null || convertingVideo != null || preparingPreview != null;
     }
 
     public String getUploadingFilePath() {
@@ -223,7 +218,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
 
     public void clear() {
         canceled = false;
-        if (uploadingImage != null || uploadingVideo != null || convertingVideo != null) {
+        if (isUploadingImage()) {
             clearAfterUpdate = true;
         } else {
             parentFragment = null;
@@ -240,7 +235,13 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     }
 
     public ImageUpdater(boolean allowVideo, int setForType, boolean supportEmojiMarkup) {
+        this(UserConfig.selectedAccount, allowVideo, setForType, supportEmojiMarkup);
+    }
+
+    public ImageUpdater(int account, boolean allowVideo, int setForType, boolean supportEmojiMarkup) {
+        currentAccount = account;
         imageReceiver = new ImageReceiver(null);
+        imageReceiver.setCurrentAccount(account);
         canSelectVideo = allowVideo;
         this.supportEmojiMarkup = supportEmojiMarkup;
         this.setForType = setForType;
@@ -613,7 +614,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                 message.media = new TLRPC.TL_messageMediaEmpty();
                 message.action = new TLRPC.TL_messageActionEmpty();
                 message.dialog_id = 0;
-                avatarObject = new MessageObject(UserConfig.selectedAccount, message, false, false);
+                avatarObject = new MessageObject(currentAccount, message, false, false);
                 avatarObject.messageOwner.attachPath = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), SharedConfig.getLastLocalId() + "_avatar.mp4").getAbsolutePath();
                 avatarObject.videoEditedInfo = info.videoEditedInfo;
                 avatarObject.emojiMarkup = info.emojiMarkup;
@@ -635,10 +636,12 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                         if (path != null) {
                             bitmap = ImageLoader.loadBitmap(path.getAbsolutePath(), null, 800, 800, true);
                         } else {
+                            loadingSource = true;
                             NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileLoaded);
                             NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileLoadFailed);
                             uploadingImage = FileLoader.getAttachFileName(photoSize.location);
                             imageReceiver.setImage(ImageLocation.getForPhoto(photoSize, info.searchImage.photo), null, null, "jpg", null, 1);
+                            return;
                         }
                     }
                 } else if (info.searchImage.imageUrl != null) {
@@ -648,10 +651,12 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                     if (cacheFile.exists() && cacheFile.length() != 0) {
                         bitmap = ImageLoader.loadBitmap(cacheFile.getAbsolutePath(), null, 800, 800, true);
                     } else {
+                        loadingSource = true;
                         uploadingImage = info.searchImage.imageUrl;
                         NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.httpFileDidLoad);
                         NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.httpFileDidFailedLoad);
                         imageReceiver.setImage(info.searchImage.imageUrl, null, null, "jpg", 1);
+                        return;
                     }
                 }
             }
@@ -854,72 +859,126 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     }
 
     private void processBitmap(boolean fromAvatarConstructor, Bitmap bitmap, MessageObject avatarObject) {
+        if (isUploadingImage()) failUpload(true);
         if (bitmap == null) {
+            failUpload(false);
             return;
         }
+        canceled = false;
         uploadedVideo = null;
         uploadedPhoto = null;
-        convertingVideo = null;
         videoPath = null;
+        videoTimestamp = 0;
+        currentImageProgress = 0;
+        smallPhotoBitmap = null;
         vectorMarkup = avatarObject == null ? null : avatarObject.emojiMarkup;
-        bigPhoto = ImageLoader.scaleAndSaveImage(bitmap, 800, 800, 80, false, 320, 320);
-        smallPhoto = ImageLoader.scaleAndSaveImage(bitmap, 150, 150, 80, false, 150, 150);
-        if (smallPhoto != null) {
-            try {
-                Bitmap b = smallPhotoBitmap = BitmapFactory.decodeFile(FileLoader.getInstance(currentAccount).getPathToAttach(smallPhoto, true).getAbsolutePath());
-                String key = smallPhoto.location.volume_id + "_" + smallPhoto.location.local_id + "@50_50";
-                ImageLoader.getInstance().putImageToCache(new BitmapDrawable(b), key, true);
-            } catch (Throwable ignore) {
-
-            }
+        isVideo = avatarObject != null && avatarObject.videoEditedInfo != null;
+        try {
+            bigPhoto = ImageLoader.scaleAndSaveImage(bitmap, 800, 800, 80, false, 320, 320);
+            smallPhoto = ImageLoader.scaleAndSaveImage(bitmap, 150, 150, 80, false, 150, 150);
+        } finally {
+            bitmap.recycle();
         }
-        bitmap.recycle();
-        if (bigPhoto != null) {
-            UserConfig.getInstance(currentAccount).saveConfig(false);
+        if (bigPhoto == null || bigPhoto.location == null || smallPhoto == null || smallPhoto.location == null) {
+            failUpload(false);
+            return;
+        }
+        cacheSmallPhoto();
+        UserConfig.getInstance(currentAccount).saveConfig(false);
+        if (uploadAfterSelect) {
             uploadingImage = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + bigPhoto.location.volume_id + "_" + bigPhoto.location.local_id + ".jpg";
-            if (uploadAfterSelect) {
-                if (avatarObject != null && avatarObject.videoEditedInfo != null) {
-                    if (supportEmojiMarkup && !MessagesController.getInstance(currentAccount).config.uploadMarkupVideo.get()) {
-                        if (delegate != null) {
-                            delegate.didStartUpload(fromAvatarConstructor, true);
-                        }
-                        if (delegate != null) {
-                            //skip upload step
-                            delegate.didUploadPhoto(null, null, 0, null, bigPhoto, smallPhoto, isVideo, null);
-                            delegate.didUploadPhoto(null, null, videoTimestamp, videoPath, bigPhoto, smallPhoto, isVideo, vectorMarkup);
-                            cleanup();
-                        }
-                        return;
-                    }
-                    convertingVideo = avatarObject;
-                    long startTime = avatarObject.videoEditedInfo.startTime < 0 ? 0 : avatarObject.videoEditedInfo.startTime;
-                    videoTimestamp = (avatarObject.videoEditedInfo.avatarStartTime - startTime) / 1000000.0;
-                    avatarObject.videoEditedInfo.shouldLimitFps = false;
-                    NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.filePreparingStarted);
-                    NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.filePreparingFailed);
-                    NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileNewChunkAvailable);
-                    MediaController.getInstance().scheduleVideoConvert(avatarObject, true, true, false);
-                    uploadingImage = null;
-                    if (delegate != null) {
-                        delegate.didStartUpload(fromAvatarConstructor, true);
-                    }
-                    isVideo = true;
-                } else {
-                    if (delegate != null) {
-                        delegate.didStartUpload(fromAvatarConstructor, false);
-                    }
-                    isVideo = false;
+            if (isVideo && vectorMarkup != null && supportEmojiMarkup
+                    && !MessagesController.getInstance(currentAccount).config.uploadMarkupVideo.get()) {
+                ImageUpdaterDelegate target = delegate;
+                if (target != null) {
+                    target.didStartUpload(fromAvatarConstructor, true);
+                    target.didUploadPhoto(null, null, 0, null, bigPhoto, smallPhoto, true, null);
                 }
-                NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileUploaded);
-                NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileUploadProgressChanged);
-                NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileUploadFailed);
-                if (uploadingImage != null) {
-                    FileLoader.getInstance(currentAccount).uploadFile(uploadingImage, false, true, ConnectionsManager.FileTypePhoto);
+                if (!canceled) finishUpload();
+                return;
+            }
+            NotificationCenter center = NotificationCenter.getInstance(currentAccount);
+            observingUpload = true;
+            center.addObserver(this, NotificationCenter.fileUploaded);
+            center.addObserver(this, NotificationCenter.fileUploadProgressChanged);
+            center.addObserver(this, NotificationCenter.fileUploadFailed);
+            if (isVideo) {
+                uploadingImage = null;
+                convertingVideo = avatarObject;
+                long startTime = Math.max(0L, avatarObject.videoEditedInfo.startTime);
+                videoTimestamp = Math.max(0L, avatarObject.videoEditedInfo.avatarStartTime - startTime) / 1000000.0;
+                avatarObject.videoEditedInfo.shouldLimitFps = false;
+                center.addObserver(this, NotificationCenter.filePreparingStarted);
+                center.addObserver(this, NotificationCenter.filePreparingFailed);
+                center.addObserver(this, NotificationCenter.fileNewChunkAvailable);
+                if (!MediaController.getInstance().scheduleVideoConvert(avatarObject, true, true, false)) {
+                    failUpload(false);
+                    return;
                 }
+            } else {
+                FileLoader.getInstance(currentAccount).uploadFile(uploadingImage, false, true, ConnectionsManager.FileTypePhoto);
             }
-            if (delegate != null) {
-                delegate.didUploadPhoto(null, null, 0, null, bigPhoto, smallPhoto, isVideo, null);
+            if (delegate != null) delegate.didStartUpload(fromAvatarConstructor, isVideo);
+        }
+        if (!canceled && delegate != null) {
+            delegate.didUploadPhoto(null, null, 0, null, bigPhoto, smallPhoto, isVideo, null);
+        }
+    }
+
+    private void startVideoUpload(String path) {
+        if (uploadingVideo != null || uploadedVideo != null) return;
+        uploadingVideo = path;
+        // FileLoader reserves 0 for completed files and 1 for the round-video handoff.
+        long estimate = Math.max(2L, convertingVideo.videoEditedInfo.estimatedSize);
+        FileLoader.getInstance(currentAccount).uploadFile(path, false, false, estimate, ConnectionsManager.FileTypeVideo, false);
+    }
+
+    private void refreshVideoPreview(MessageObject owner, String path) {
+        preparingPreview = owner;
+        long timestampMs = (long) (videoTimestamp * 1000);
+        Utilities.globalQueue.postRunnable(() -> {
+            Bitmap bitmap = null;
+            TLRPC.PhotoSize big = null, small = null;
+            try {
+                bitmap = SendMessagesHelper.createVideoThumbnailAtTime(path, timestampMs, null, true);
+                if (bitmap != null) {
+                    big = ImageLoader.scaleAndSaveImage(bitmap, 800, 800, 80, false, 320, 320);
+                    small = ImageLoader.scaleAndSaveImage(bitmap, 150, 150, 80, false, 150, 150);
+                }
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            } finally {
+                if (bitmap != null) bitmap.recycle();
             }
+            TLRPC.PhotoSize newBig = big, newSmall = small;
+            AndroidUtilities.runOnUIThread(() -> {
+                // Cancellation, a failed upload or a new selection can race with frame extraction.
+                if (preparingPreview != owner) return;
+                preparingPreview = null;
+                if (newBig != null && newBig.location != null && newSmall != null && newSmall.location != null) {
+                    FileLoader files = FileLoader.getInstance(currentAccount);
+                    File oldBig = files.getPathToAttach(bigPhoto, true);
+                    File oldSmall = files.getPathToAttach(smallPhoto, true);
+                    bigPhoto = newBig;
+                    smallPhoto = newSmall;
+                    cacheSmallPhoto();
+                    if (oldBig != null && !oldBig.equals(files.getPathToAttach(newBig, true))) oldBig.delete();
+                    if (oldSmall != null && !oldSmall.equals(files.getPathToAttach(newSmall, true))) oldSmall.delete();
+                }
+                if (uploadedVideo != null) finishUpload();
+            });
+        });
+    }
+
+    private void cacheSmallPhoto() {
+        try {
+            smallPhotoBitmap = BitmapFactory.decodeFile(FileLoader.getInstance(currentAccount).getPathToAttach(smallPhoto, true).getAbsolutePath());
+            if (smallPhotoBitmap != null) {
+                String key = smallPhoto.location.volume_id + "_" + smallPhoto.location.local_id + "@50_50";
+                ImageLoader.getInstance().putImageToCache(new BitmapDrawable(smallPhotoBitmap), key, true);
+            }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
         }
     }
 
@@ -932,11 +991,61 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         processBitmap(false, bitmap, null);
     }
 
+    private void stopLoadingSource() {
+        if (!loadingSource) return;
+        loadingSource = false;
+        NotificationCenter center = NotificationCenter.getInstance(currentAccount);
+        center.removeObserver(this, NotificationCenter.fileLoaded);
+        center.removeObserver(this, NotificationCenter.fileLoadFailed);
+        center.removeObserver(this, NotificationCenter.httpFileDidLoad);
+        center.removeObserver(this, NotificationCenter.httpFileDidFailedLoad);
+        imageReceiver.setImageBitmap((Drawable) null);
+    }
+
+    private void stopObservingConversion() {
+        if (convertingVideo == null) return;
+        convertingVideo = null;
+        NotificationCenter center = NotificationCenter.getInstance(currentAccount);
+        center.removeObserver(this, NotificationCenter.filePreparingStarted);
+        center.removeObserver(this, NotificationCenter.filePreparingFailed);
+        center.removeObserver(this, NotificationCenter.fileNewChunkAvailable);
+    }
+
+    private void failUpload(boolean cancelConversion) {
+        ImageUpdaterDelegate target = delegate;
+        String image = observingUpload ? uploadingImage : null;
+        String video = uploadingVideo;
+        MessageObject conversion = convertingVideo;
+        cleanup();
+        if (cancelConversion && conversion != null) MediaController.getInstance().cancelVideoConvert(conversion);
+        if (image != null) FileLoader.getInstance(currentAccount).cancelFileUpload(image, false);
+        if (video != null) FileLoader.getInstance(currentAccount).cancelFileUpload(video, false);
+        if (target != null) target.didUploadFailed();
+    }
+
+    private void finishUpload() {
+        ImageUpdaterDelegate target = delegate;
+        String path = videoPath;
+        cleanup();
+        if (target != null) {
+            target.didUploadPhoto(uploadedPhoto, uploadedVideo, videoTimestamp, path, bigPhoto, smallPhoto, isVideo, vectorMarkup);
+        }
+    }
+
     private void cleanup() {
+        stopLoadingSource();
+        stopObservingConversion();
+        preparingPreview = null;
+        if (observingUpload) {
+            observingUpload = false;
+            NotificationCenter center = NotificationCenter.getInstance(currentAccount);
+            center.removeObserver(this, NotificationCenter.fileUploaded);
+            center.removeObserver(this, NotificationCenter.fileUploadProgressChanged);
+            center.removeObserver(this, NotificationCenter.fileUploadFailed);
+        }
         uploadingImage = null;
         uploadingVideo = null;
         videoPath = null;
-        convertingVideo = null;
         if (clearAfterUpdate) {
             imageReceiver.setImageBitmap((Drawable) null);
             parentFragment = null;
@@ -948,60 +1057,39 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (account != currentAccount) return;
         if (id == NotificationCenter.fileUploaded || id == NotificationCenter.fileUploadFailed) {
             String location = (String) args[0];
-            if (location.equals(uploadingImage)) {
-                uploadingImage = null;
-                if (id == NotificationCenter.fileUploaded) {
-                    uploadedPhoto = (TLRPC.InputFile) args[1];
-                }
-            } else if (location.equals(uploadingVideo)) {
-                uploadingVideo = null;
-                if (id == NotificationCenter.fileUploaded) {
-                    uploadedVideo = (TLRPC.InputFile) args[1];
-                }
-            } else {
+            if (!observingUpload || (!location.equals(uploadingImage) && !location.equals(uploadingVideo))) return;
+            boolean photo = location.equals(uploadingImage);
+            if (photo) uploadingImage = null;
+            else uploadingVideo = null;
+            if (id == NotificationCenter.fileUploadFailed || !(args[1] instanceof TLRPC.InputFile)) {
+                failUpload(true);
                 return;
             }
-
-            if (uploadingImage == null && uploadingVideo == null && convertingVideo == null) {
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileUploaded);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileUploadProgressChanged);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileUploadFailed);
-                if (id == NotificationCenter.fileUploaded) {
-                    if (delegate != null) {
-                        delegate.didUploadPhoto(uploadedPhoto, uploadedVideo, videoTimestamp, videoPath, bigPhoto, smallPhoto, isVideo, vectorMarkup);
-                    }
-                }
-                cleanup();
-            }
+            if (photo) uploadedPhoto = (TLRPC.InputFile) args[1];
+            else uploadedVideo = (TLRPC.InputFile) args[1];
+            if (!isUploadingImage()) finishUpload();
         } else if (id == NotificationCenter.fileUploadProgressChanged) {
             String location = (String) args[0];
-            String path = convertingVideo != null ? uploadingVideo : uploadingImage;
+            String path = uploadingVideo != null ? uploadingVideo : uploadingImage;
             if (delegate != null && location.equals(path)) {
                 Long loadedSize = (Long) args[1];
                 Long totalSize = (Long) args[2];
-                float progress = Math.min(1f, loadedSize / (float) totalSize);
+                float progress = totalSize > 0 ? Math.min(1f, loadedSize / (float) totalSize) : 0f;
                 delegate.onUploadProgressChanged(currentImageProgress = progress);
             }
         } else if (id == NotificationCenter.fileLoaded || id == NotificationCenter.fileLoadFailed || id == NotificationCenter.httpFileDidLoad || id == NotificationCenter.httpFileDidFailedLoad) {
             String path = (String) args[0];
-            currentImageProgress = 1f;
-            if (path.equals(uploadingImage)) {
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileLoaded);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileLoadFailed);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.httpFileDidLoad);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.httpFileDidFailedLoad);
-
+            if (loadingSource && path.equals(uploadingImage)) {
+                stopLoadingSource();
                 uploadingImage = null;
                 if (id == NotificationCenter.fileLoaded || id == NotificationCenter.httpFileDidLoad) {
                     Bitmap bitmap = ImageLoader.loadBitmap(finalPath, null, 800, 800, true);
                     processBitmap(false, bitmap, null);
                 } else {
-                    imageReceiver.setImageBitmap((Drawable) null);
-                    if (delegate != null) {
-                        delegate.didUploadFailed();
-                    }
+                    failUpload(false);
                 }
             }
         } else if (id == NotificationCenter.filePreparingFailed) {
@@ -1009,10 +1097,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             if (messageObject != convertingVideo || parentFragment == null) {
                 return;
             }
-            NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.filePreparingStarted);
-            NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.filePreparingFailed);
-            NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileNewChunkAvailable);
-            cleanup();
+            failUpload(false);
         } else if (id == NotificationCenter.fileNewChunkAvailable) {
             MessageObject messageObject = (MessageObject) args[0];
             if (messageObject != convertingVideo || parentFragment == null) {
@@ -1020,56 +1105,22 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             }
             String finalPath = (String) args[1];
             long availableSize = (Long) args[2];
+            startVideoUpload(finalPath);
             long finalSize = (Long) args[3];
-            parentFragment.getFileLoader().checkUploadNewDataAvailable(finalPath, false, availableSize, finalSize);
+            FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(finalPath, false, availableSize, finalSize);
             if (finalSize != 0) {
-                double lastFrameTimestamp = ((Long) args[5]) / 1000000.0;
-                if (videoTimestamp > lastFrameTimestamp) {
-                    videoTimestamp = lastFrameTimestamp;
-                }
-
-                Bitmap bitmap = SendMessagesHelper.createVideoThumbnailAtTime(finalPath, (long) (videoTimestamp * 1000), null, true);
-                if (bitmap != null) {
-                    File path = FileLoader.getInstance(currentAccount).getPathToAttach(smallPhoto, true);
-                    if (path != null) {
-                        if (BuildVars.LOGS_ENABLED) {
-                            FileLog.e("delete file " + path);
-                        }
-                        path.delete();
-                    }
-                    path = FileLoader.getInstance(currentAccount).getPathToAttach(bigPhoto, true);
-                    if (path != null) {
-                        if (BuildVars.LOGS_ENABLED) {
-                            FileLog.e("delete file " + path);
-                        }
-                        path.delete();
-                    }
-                    bigPhoto = ImageLoader.scaleAndSaveImage(bitmap, 800, 800, 80, false, 320, 320);
-                    smallPhoto = ImageLoader.scaleAndSaveImage(bitmap, 150, 150, 80, false, 150, 150);
-                    if (smallPhoto != null) {
-                        try {
-                            Bitmap b = BitmapFactory.decodeFile(FileLoader.getInstance(currentAccount).getPathToAttach(smallPhoto, true).getAbsolutePath());
-                            String key = smallPhoto.location.volume_id + "_" + smallPhoto.location.local_id + "@50_50";
-                            ImageLoader.getInstance().putImageToCache(new BitmapDrawable(b), key, true);
-                        } catch (Throwable ignore) {
-
-                        }
-                    }
-                }
-
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.filePreparingStarted);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.filePreparingFailed);
-                NotificationCenter.getInstance(currentAccount).removeObserver(ImageUpdater.this, NotificationCenter.fileNewChunkAvailable);
-                uploadingVideo = videoPath = finalPath;
-                convertingVideo = null;
+                double lastFrameTimestamp = Math.max(0L, (Long) args[5]) / 1000000.0;
+                videoTimestamp = Math.min(videoTimestamp, lastFrameTimestamp);
+                stopObservingConversion();
+                videoPath = finalPath;
+                refreshVideoPreview(messageObject, finalPath);
             }
         } else if (id == NotificationCenter.filePreparingStarted) {
             MessageObject messageObject = (MessageObject) args[0];
             if (messageObject != convertingVideo || parentFragment == null) {
                 return;
             }
-            uploadingVideo = (String) args[1];
-            parentFragment.getFileLoader().uploadFile(uploadingVideo, false, false, (int) convertingVideo.videoEditedInfo.estimatedSize, ConnectionsManager.FileTypeVideo, false);
+            startVideoUpload((String) args[1]);
         }
     }
 
