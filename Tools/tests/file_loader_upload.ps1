@@ -44,7 +44,7 @@ public class FileLoaderUploadRegression {
     interface Delegate { void fileDidFailedUpload(String location, boolean encrypted); }
     static class StageQueue {
         final Queue<Runnable> pending = new ArrayDeque<>();
-        void postRunnable(Runnable callback) { pending.add(callback); }
+        boolean postRunnable(Runnable callback) { return pending.add(callback); }
         void drain() { while (!pending.isEmpty()) pending.remove().run(); }
     }
     static class AutoDeleteMediaTask {
@@ -99,6 +99,7 @@ public class FileLoaderUploadRegression {
             this.delegate = operation -> fail(operation, this.location, this.encrypted, this.small);
         }
         void cancelRequests() {}
+        void failUpload() { throw new AssertionError("Unexpected initialization failure"); }
         void startUploadRequest() {}
         void startUploadRequests() {}
         void start() {

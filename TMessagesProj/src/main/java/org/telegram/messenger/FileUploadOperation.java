@@ -16,6 +16,7 @@ import android.util.SparseIntArray;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
+import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
@@ -60,7 +61,6 @@ public class FileUploadOperation {
     private long totalFileSize;
     private int totalPartsCount;
     private long uploadedBytesCount;
-    private int saveInfoTimes;
     private byte[] key;
     private byte[] iv;
     private byte[] ivChange;
@@ -140,16 +140,24 @@ public class FileUploadOperation {
             state = 1;
             lockUploadSource();
         }
-        Utilities.stageQueue.postRunnable(() -> {
+        if (!Utilities.stageQueue.postRunnable(() -> {
             if (state != 1) return;
-            preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
-            slowNetwork = CherrygramCoreConfig.INSTANCE.getSlowNetworkMode();
-            if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("start upload on slow network = " + slowNetwork);
+            try {
+                preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
+                slowNetwork = CherrygramCoreConfig.INSTANCE.getSlowNetworkMode();
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.d("start upload on slow network = " + slowNetwork);
+                }
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                failUpload();
+                return;
             }
             startUploadRequest();
             startUploadRequests();
-        });
+        })) {
+            failUpload();
+        }
     }
 
     // Keeps the whole budget in flight. Parts used to be added one per answer, plus one per
@@ -197,7 +205,11 @@ public class FileUploadOperation {
     private void cancelRequests() {
         operationGuid++;
         for (int i = 0; i < requestTokens.size(); i++) {
-            ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(i), true);
+            try {
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(i), true);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
         }
         requestTokens.clear();
         AndroidUtilities.runOnUIThread(uiRequestTokens::clear);
@@ -209,10 +221,13 @@ public class FileUploadOperation {
             state = 2;
         }
         // Queue the close before a possible same-path successor starts reading.
-        Utilities.stageQueue.postRunnable(() -> {
+        if (!Utilities.stageQueue.postRunnable(() -> {
             cancelRequests();
             cleanup();
-        });
+        })) {
+            cancelRequests();
+            cleanup();
+        }
         unlockUploadSource();
         delegate.didFailedUploadingFile(this);
     }
@@ -232,10 +247,14 @@ public class FileUploadOperation {
 
     private void cleanup() {
         if (fileKey != null && preferences != null) {
-            preferences.edit().remove(fileKey + "_time")
-                    .remove(fileKey + "_size").remove(fileKey + "_chunk").remove(fileKey + "_mtime")
-                    .remove(fileKey + "_uploaded").remove(fileKey + "_id")
-                    .remove(fileKey + "_iv").remove(fileKey + "_key").remove(fileKey + "_ivc").apply();
+            try {
+                preferences.edit().remove(fileKey + "_time")
+                        .remove(fileKey + "_size").remove(fileKey + "_chunk").remove(fileKey + "_mtime")
+                        .remove(fileKey + "_uploaded").remove(fileKey + "_id")
+                        .remove(fileKey + "_iv").remove(fileKey + "_key").remove(fileKey + "_ivc").apply();
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
             fileKey = null;
         }
         try {
@@ -270,7 +289,16 @@ public class FileUploadOperation {
             if (finalSize > 0) {
                 estimatedSize = 0;
                 totalFileSize = finalSize;
-                if (parts != null) calcTotalPartsCount();
+                if (stream != null) {
+                    try {
+                        verifyFinalSize();
+                        calcTotalPartsCount();
+                    } catch (java.io.IOException | RuntimeException e) {
+                        FileLog.e(e);
+                        failUpload();
+                        return;
+                    }
+                }
             }
             availableSize = finalSize > 0 ? finalSize : Math.max(availableSize, newAvailableSize);
             // Completion can arrive before start(), or while an encrypted upload is
@@ -298,8 +326,27 @@ public class FileUploadOperation {
         editor.apply();
     }
 
+    private long maxUploadParts() {
+        if (totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE
+                && AccountInstance.getInstance(currentAccount).getUserConfig().isPremium()) {
+            return MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get();
+        }
+        return MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
+    }
+
+    private void verifyFinalSize() throws java.io.IOException {
+        long length = stream.length();
+        if (totalFileSize > 0 && length != totalFileSize) {
+            throw new java.io.IOException("Upload source changed after finalization");
+        }
+        totalFileSize = length;
+    }
+
     private void calcTotalPartsCount() {
         totalPartsCount = UploadPartPlan.count(totalFileSize, uploadChunkSize);
+        if (estimatedSize == 0 && totalPartsCount > maxUploadParts()) {
+            throw new IllegalArgumentException("Too many upload parts");
+        }
     }
 
     private byte[] savedBytes(String suffix) {
@@ -348,6 +395,8 @@ public class FileUploadOperation {
 
         final int currentRequestBytes;
         final byte[] currentRequestIv;
+        final int requestSize;
+        NativeByteBuffer sendBuffer = null;
         try {
             if (stream == null) {
                 File cacheFile = new File(uploadingFilePath);
@@ -360,14 +409,11 @@ public class FileUploadOperation {
                 if (estimatedSize != 0) {
                     totalFileSize = estimatedSize;
                 } else {
-                    totalFileSize = cacheFile.length();
+                    verifyFinalSize();
                 }
                 isBigFile = !forceSmallFile && (estimatedSize != 0 || totalFileSize > 10 * 1024 * 1024);
 
-                long maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
-                if (AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() && totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE) {
-                    maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get();
-                }
+                long maxUploadParts = maxUploadParts();
                 if (maxUploadParts <= 0 || totalFileSize <= 0) throw new java.io.IOException("Invalid upload size");
                 int minimum = estimatedSize != 0 ? minUploadChunkSizeBig
                         : slowNetwork ? minUploadChunkSlowNetworkSize : isBigFile ? minUploadChunkSizeBig : minUploadChunkSize;
@@ -427,7 +473,7 @@ public class FileUploadOperation {
             if (isEncrypted && currentRequestBytes % 16 != 0) {
                 toAdd += 16 - currentRequestBytes % 16;
             }
-            NativeByteBuffer sendBuffer = new NativeByteBuffer(currentRequestBytes + toAdd);
+            sendBuffer = new NativeByteBuffer(currentRequestBytes + toAdd);
             sendBuffer.writeBytes(readBuffer, 0, currentRequestBytes);
             if (isEncrypted) {
                 for (int a = 0; a < toAdd; a++) {
@@ -457,7 +503,9 @@ public class FileUploadOperation {
                 req.bytes = sendBuffer;
                 finalRequest = req;
             }
+            requestSize = finalRequest.getObjectSize() + 4;
         } catch (Exception e) {
+            if (sendBuffer != null) sendBuffer.reuse();
             FileLog.e(e);
             failUpload();
             return;
@@ -465,7 +513,6 @@ public class FileUploadOperation {
         inFlight++;
         final int requestNumFinal = requestNum++;
         final long currentRequestBytesOffset = part.offset + currentRequestBytes;
-        final int requestSize = finalRequest.getObjectSize() + 4;
         final int currentOperationGuid = operationGuid;
 
         int connectionType;
@@ -485,14 +532,17 @@ public class FileUploadOperation {
         }
         final int requestConnectionNum = connectionType >> 16;
         uploadRequestsPerConnection[requestConnectionNum]++;
-        int[] requestToken = new int[1];
-        requestToken[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(finalRequest, (response, error) -> {
-            if (state != 1 || currentOperationGuid != operationGuid) {
-                return;
-            }
+        RequestDelegate completion = (response, error) -> {
+            if (state != 1 || currentOperationGuid != operationGuid) return;
+            // The stage queue handles each token once, even if the transport repeats a response.
+            int index = requestTokens.indexOfKey(requestNumFinal);
+            if (index < 0) return;
+            int completedToken = requestTokens.valueAt(index);
+            requestTokens.removeAt(index);
+            AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) completedToken));
             uploadRequestsPerConnection[requestConnectionNum]--;
             if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("debug_uploading: " + " response reqId " + requestToken[0]);
+                FileLog.d("debug_uploading: response reqId " + completedToken);
             }
             int networkType = response != null ? response.networkType : ApplicationLoader.getCurrentNetworkType();
             if (currentType == ConnectionsManager.FileTypeAudio) {
@@ -511,8 +561,6 @@ public class FileUploadOperation {
             if (currentRequestIv != null) {
                 freeRequestIvs.add(currentRequestIv);
             }
-            requestTokens.delete(requestNumFinal);
-            AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) requestToken[0]));
             if (response instanceof TLRPC.TL_boolTrue) {
                 if (state != 1) {
                     return;
@@ -528,6 +576,7 @@ public class FileUploadOperation {
                 inFlight--;
                 if (isLastPart && inFlight == 0) {
                     if (!finish(3)) return;
+                    cleanup();
                     if (key == null) {
                         TLRPC.InputFile result;
                         if (isBigFile) {
@@ -540,7 +589,6 @@ public class FileUploadOperation {
                         result.id = currentFileId;
                         result.name = uploadingFilePath.substring(uploadingFilePath.lastIndexOf("/") + 1);
                         delegate.didFinishUploadingFile(FileUploadOperation.this, result, null, null, null);
-                        cleanup();
                     } else {
                         TLRPC.InputEncryptedFile result;
                         if (isBigFile) {
@@ -553,7 +601,6 @@ public class FileUploadOperation {
                         result.id = currentFileId;
                         result.key_fingerprint = fingerprint;
                         delegate.didFinishUploadingFile(FileUploadOperation.this, null, result, key, iv);
-                        cleanup();
                     }
                     if (currentType == ConnectionsManager.FileTypeAudio) {
                         StatsController.getInstance(currentAccount).incrementSentItemsCount(ApplicationLoader.getCurrentNetworkType(), StatsController.TYPE_AUDIOS, 1);
@@ -570,9 +617,6 @@ public class FileUploadOperation {
                     }
                 } else {
                     if (!parts.streaming) {
-                        if (saveInfoTimes >= 4) {
-                            saveInfoTimes = 0;
-                        }
                         if (currentRequestPartNum == lastSavedPartNum) {
                             lastSavedPartNum++;
                             long offsetToSave = currentRequestBytesOffset;
@@ -584,13 +628,20 @@ public class FileUploadOperation {
                                 cachedResults.remove(lastSavedPartNum);
                                 lastSavedPartNum++;
                             }
-                            if (isBigFile && offsetToSave % (1024 * 1024) == 0 || !isBigFile && saveInfoTimes == 0) {
-                                SharedPreferences.Editor editor = preferences.edit();
-                                editor.putLong(fileKey + "_uploaded", offsetToSave);
-                                if (isEncrypted) {
-                                    editor.putString(fileKey + "_ivc", Utilities.bytesToHex(ivToSave));
+                            // One response may close a gap of several already acknowledged parts.
+                            long interval = isBigFile ? 1024L * 1024 : 4L * uploadChunkSize;
+                            long previousOffset = (long) currentRequestPartNum * uploadChunkSize;
+                            if (!isBigFile && previousOffset == 0 || offsetToSave / interval > previousOffset / interval) {
+                                try {
+                                    SharedPreferences.Editor editor = preferences.edit();
+                                    editor.putLong(fileKey + "_uploaded", offsetToSave);
+                                    if (isEncrypted) {
+                                        editor.putString(fileKey + "_ivc", Utilities.bytesToHex(ivToSave));
+                                    }
+                                    editor.apply();
+                                } catch (RuntimeException e) {
+                                    FileLog.e(e);
                                 }
-                                editor.apply();
                             }
                         } else {
                             UploadCachedResult result = new UploadCachedResult();
@@ -601,20 +652,30 @@ public class FileUploadOperation {
                             }
                             cachedResults.put(currentRequestPartNum, result);
                         }
-                        saveInfoTimes++;
                     }
                     startUploadRequests();
                 }
             } else {
                 failUpload();
             }
-        }, null, () -> Utilities.stageQueue.postRunnable(() -> {
-            if (currentOperationGuid == operationGuid) startUploadRequests();
-        }), forceSmallFile ? ConnectionsManager.RequestFlagCanCompress : 0, ConnectionsManager.DEFAULT_DATACENTER_ID, connectionType, true);
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("debug_uploading: " + " send reqId " + requestToken[0] + " file_part=" + currentRequestPartNum + " isBig=" + isBigFile);
+        };
+        final int token;
+        try {
+            token = ConnectionsManager.getInstance(currentAccount).sendRequest(finalRequest, completion, null,
+                    () -> Utilities.stageQueue.postRunnable(() -> {
+                        if (currentOperationGuid == operationGuid) startUploadRequests();
+                    }), forceSmallFile ? ConnectionsManager.RequestFlagCanCompress : 0,
+                    ConnectionsManager.DEFAULT_DATACENTER_ID, connectionType, true);
+        } catch (RuntimeException e) {
+            // ConnectionsManager owns the request buffer even if queue submission fails.
+            FileLog.e(e);
+            failUpload();
+            return;
         }
-        requestTokens.put(requestNumFinal, requestToken[0]);
-        AndroidUtilities.runOnUIThread(() -> uiRequestTokens.add(requestToken[0]));
+        if (BuildVars.LOGS_ENABLED) {
+            FileLog.d("debug_uploading: send reqId " + token + " file_part=" + currentRequestPartNum + " isBig=" + isBigFile);
+        }
+        requestTokens.put(requestNumFinal, token);
+        AndroidUtilities.runOnUIThread(() -> uiRequestTokens.add(token));
     }
 }
