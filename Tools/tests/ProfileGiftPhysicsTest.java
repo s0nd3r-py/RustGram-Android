@@ -33,7 +33,54 @@ public final class ProfileGiftPhysicsTest {
         return a;
     }
 
+    private static void checkOrbitClearance() {
+        for (float radius : new float[]{0, 9, 25, 48}) {
+            float previous = 0;
+            for (int i = 0; i <= 1200; i++) {
+                float center = i * 0.25f;
+                float fitted = CGGiftBubble.fitAboveName(center, 212, radius);
+                assert Float.isFinite(fitted) && fitted + radius <= 212.001f;
+                assert fitted >= previous && fitted - previous <= 0.251f;
+                if (center <= 212 - 1.5f * radius) assert fitted == center;
+                previous = fitted;
+            }
+        }
+    }
+
+    private static float cubic(float[] p, int i, float t) {
+        int n = p.length;
+        float a = p[i], d = p[(i + 1) % n];
+        float b = a + (d - p[(i + n - 1) % n]) / 6f;
+        float c = d - (p[(i + 2) % n] - a) / 6f;
+        float s = 1 - t;
+        return s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d;
+    }
+
+    private static void checkSparkleClearance() {
+        for (long id : new long[]{1, 1002, 123456789L}) {
+            CGGiftBubble bubble = new CGGiftBubble(id, 0, 1);
+            for (int frame = 0; frame < 600; frame++) {
+                float time = frame / 30f;
+                bubble.updateShape(time);
+                for (int i = 0; i < CGGiftBubble.POINT_COUNT; i++) {
+                    for (int j = 0; j < 8; j++) {
+                        float t = j / 8f;
+                        assert Math.hypot(cubic(bubble.shapeX, i, t), cubic(bubble.shapeY, i, t)) > 0.93;
+                    }
+                }
+                for (int i = 0; i < CGGiftBubble.SPARKLE_COUNT; i++) {
+                    boolean star = i % 4 == 0;
+                    float size = star ? CGGiftBubble.STAR_SIZE : CGGiftBubble.DOT_SIZE;
+                    float phase = (id & 1023) * 0.017f + i * 2.399963f;
+                    assert CGGiftBubble.sparkleDistance(phase, time, star) + size * CGGiftBubble.HALO_SCALE < 0.93f;
+                }
+            }
+        }
+    }
+
     public static void main(String[] args) {
+        checkOrbitClearance();
+        checkSparkleClearance();
         CGGiftBubble reference = simulate(120);
         for (int hz : new int[]{60, 90, 144}) {
             CGGiftBubble bubble = simulate(hz);

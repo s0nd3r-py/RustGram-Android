@@ -17,6 +17,17 @@ final class CGGiftBubble {
     static final int POINT_COUNT = 16;
     static final float HIT_RADIUS = 1.07f;
     private static final float ORBIT_SPEED = 0.28f;
+    static final int SPARKLE_COUNT = 16;
+    static final float STAR_SIZE = 0.043f, DOT_SIZE = 0.026f, HALO_SCALE = 2.8f;
+    private static final float[] SIN = new float[POINT_COUNT], COS = new float[POINT_COUNT];
+
+    static {
+        for (int i = 0; i < POINT_COUNT; i++) {
+            double angle = i * Math.PI * 2 / POINT_COUNT;
+            SIN[i] = (float) Math.sin(angle);
+            COS[i] = (float) Math.cos(angle);
+        }
+    }
 
     private float orbitPhase, orbitRadius, orbitHeight, orbitTilt, orbitOffsetY, orbitSize;
     private float slotPhase, slotRadius, slotHeight, slotTilt, slotOffsetY, slotSize;
@@ -96,15 +107,32 @@ final class CGGiftBubble {
         orbitScale = orbitSize * (0.86f + 0.16f * orbitDepth);
     }
 
+    // Ease the bottom of the orbit above the profile name. Keep the hit target on the rendered bubble.
+    static float fitAboveName(float center, float bottom, float radius) {
+        final float limit = bottom - radius;
+        final float band = radius * 0.45f;
+        final float offset = center - (limit - band);
+        return offset <= 0f ? center : limit - band * band / (band + offset);
+    }
+
+    // The smallest radius of the animated outline is > 0.94. Keep the halo inside it without a path clip.
+    static float sparkleDistance(float phase, float time, boolean star) {
+        final float travel = star ? 0.185f : 0.23f;
+        return 0.62f + travel * (0.5f + 0.5f * (float) Math.sin(phase * 1.7f + time * 0.45f));
+    }
+
     void updateShape(float time) {
         final float cycle = time * 0.8f + shapePhase;
-        final float aspect = 1f + 0.012f * (float) Math.sin(cycle);
+        final float wave = shapePhase - cycle * 0.7f;
+        final float sinCycle = (float) Math.sin(cycle), cosCycle = (float) Math.cos(cycle);
+        final float sinWave = (float) Math.sin(wave), cosWave = (float) Math.cos(wave);
+        final float aspect = 1f + 0.012f * sinCycle;
         for (int i = 0; i < POINT_COUNT; i++) {
-            final float angle = (float) (i * Math.PI * 2 / POINT_COUNT);
-            final float radius = 1f + 0.035f * (float) Math.sin(angle * 2 + cycle)
-                    + 0.009f * (float) Math.sin(angle * 3 - cycle * 0.7f + shapePhase);
-            shapeX[i] = (float) Math.sin(angle) * radius * aspect;
-            shapeY[i] = -(float) Math.cos(angle) * radius / aspect;
+            final int a = (i * 2) % POINT_COUNT, b = (i * 3) % POINT_COUNT;
+            final float radius = 1f + 0.035f * (SIN[a] * cosCycle + COS[a] * sinCycle)
+                    + 0.009f * (SIN[b] * cosWave + COS[b] * sinWave);
+            shapeX[i] = SIN[i] * radius * aspect;
+            shapeY[i] = -COS[i] * radius / aspect;
         }
     }
 

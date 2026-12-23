@@ -20,13 +20,16 @@ import static org.telegram.ui.Stars.StarsController.findAttribute;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -70,7 +73,10 @@ public class CGProfileGiftsView extends ProfileGiftsView {
     private final Paint sparklePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF avatarBounds = new RectF();
 
-    private final Path lightClipPath = new Path();
+    private static final int STAR_COUNT = CGGiftBubble.SPARKLE_COUNT / 4;
+    private final float[] sparkleXY = new float[CGGiftBubble.SPARKLE_COUNT * 2];
+    private final float[] sparkleAlpha = new float[CGGiftBubble.SPARKLE_COUNT];
+    private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF lightOval = new RectF();
     private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix lightMatrix = new Matrix();
@@ -80,6 +86,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
     private final ArrayList<GiftItem> drawOrder = new ArrayList<>();
 
     private boolean active = true;
+    private boolean animatedGiftsVisible;
     private float actionBarProgress;
     private float expandY, maxExpandY;
     private long lastFrameTime;
@@ -114,6 +121,8 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         rimPaint.setShader(new LinearGradient(-1f, -1f, 1f, 1f,
                 new int[]{0xEEFFFFFF, 0x35FFFFFF, 0xBBDAB8FF, 0xA0FFFFFF},
                 new float[]{0f, 0.4f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+        haloPaint.setColor(Color.WHITE);
+        haloPaint.setStrokeCap(Paint.Cap.ROUND);
         sparklePaint.setColor(Color.WHITE);
         sparklePaint.setStrokeWidth(0.012f);
         lightPaint.setStyle(Paint.Style.STROKE);
@@ -131,6 +140,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
     @Override
     public void setActionBarActionMode(float progress) {
+        if (actionBarProgress == progress) return;
         actionBarProgress = progress;
         super.setActionBarActionMode(progress);
     }
@@ -185,12 +195,18 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         if (gifts == null) return;
         lastFrameTime = 0;
         if (!visible) cancelTouch();
+        setAnimatedGiftsVisible(visible && isBubbleAreaOpen());
+        if (getParent() instanceof CGProfileAvatarEffectsLayout layout) {
+            layout.setHeaderVisible(visible);
+        }
+    }
+
+    private void setAnimatedGiftsVisible(boolean visible) {
+        if (animatedGiftsVisible == visible) return;
+        animatedGiftsVisible = visible;
         for (GiftItem gift : gifts) {
             if (visible) gift.emojiDrawable.addView(this);
             else gift.emojiDrawable.removeView(this);
-        }
-        if (getParent() instanceof CGProfileAvatarEffectsLayout layout) {
-            layout.setHeaderVisible(visible);
         }
     }
 
@@ -215,6 +231,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
     @Override
     public void update() {
+        drawOrder.clear();
         if (CherrygramAppearanceConfig.INSTANCE.getDisablePremiumStatuses() || !MessagesController.getInstance(currentAccount).config.enableGiftsInProfile.get()) {
             cancelTouch();
             for (GiftItem gift : gifts) {
@@ -264,6 +281,10 @@ public class CGProfileGiftsView extends ProfileGiftsView {
             g.gradientPaint.setShader(new RadialGradient(-0.25f, -0.35f, 1.45f,
                     new int[]{Theme.multAlpha(g.color, 0.45f), Theme.multAlpha(g.color, 0.70f), Theme.multAlpha(g.color, 0.95f)},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            if (Build.VERSION.SDK_INT >= 28) {
+                g.compositePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                g.compositePaint.setShader(new ComposeShader(g.gradientPaint.getShader(), glassPaint.getShader(), PorterDuff.Mode.SRC_OVER));
+            }
             g.glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             g.glowPaint.setShader(new RadialGradient(0f, 0f, 1.45f,
                     new int[]{Theme.multAlpha(g.color, 0.35f), Theme.multAlpha(g.color, 0.12f), Theme.multAlpha(g.color, 0f)},
@@ -286,7 +307,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
             }
             g.animatedFloat = new AnimatedFloat(this, 0, 320, null);
             g.animatedFloat.force(0.0f);
-            if (isEffectivelyVisible()) {
+            if (animatedGiftsVisible) {
                 g.emojiDrawable.addView(this);
             }
         }
@@ -316,8 +337,12 @@ public class CGProfileGiftsView extends ProfileGiftsView {
     }
 
     private boolean canDrawBubbles() {
-        return active && isEffectivelyVisible() && !gifts.isEmpty()
-                && expandProgress < 1f && collapseProgress > 0f && expandY > 0f;
+        return active && !gifts.isEmpty() && isBubbleAreaOpen() && isEffectivelyVisible();
+    }
+
+    private boolean isBubbleAreaOpen() {
+        return expandProgress < 1f && collapseProgress > 0f && actionBarProgress < 1f
+                && expandY > AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight();
     }
 
     private boolean isSettled() {
@@ -326,7 +351,9 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
-        if (!canDrawBubbles()) {
+        final boolean visible = canDrawBubbles();
+        setAnimatedGiftsVisible(visible);
+        if (!visible) {
             lastFrameTime = 0;
             for (GiftItem gift : gifts) {
                 gift.drawAlpha = 0f;
@@ -383,7 +410,8 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         while (remaining > 0.000001f) {
             final float step = Math.min(remaining, 1f / 240f);
             remaining -= step;
-            for (GiftItem gift : gifts) {
+            for (int i = 0; i < gifts.size(); i++) {
+                final GiftItem gift = gifts.get(i);
                 gift.bubble.update(step, radius, spinning);
                 gift.bubble.resolveDepth();
                 gift.bubble.limitVelocity(maxVelocity);
@@ -397,7 +425,8 @@ public class CGProfileGiftsView extends ProfileGiftsView {
                     }
                 }
             }
-            for (GiftItem gift : gifts) {
+            for (int i = 0; i < gifts.size(); i++) {
+                final GiftItem gift = gifts.get(i);
                 final float edge = radius * gift.bubble.orbitScale * gift.bubble.scale * 1.3f;
                 gift.bubble.constrain(edge - acx, getWidth() - edge - acx, Math.min(edge, expandY / 2f) - acy, expandY - edge - acy);
             }
@@ -413,8 +442,9 @@ public class CGProfileGiftsView extends ProfileGiftsView {
             final float collapse = isOpening ? collapseProgress : Math.min(enter, collapseProgress);
             final float spread = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(collapse);
             gift.drawX = lerp(realCX, acx + bubble.x, spread);
-            gift.drawY = lerp(realCY, acy + bubble.y, spread);
             gift.drawScale = lerp(0.3f, 1f, spread) * lerp(0.5f, 1f, enter) * bubble.orbitScale * musicScale;
+            final float verticalRadius = radius * gift.drawScale * bubble.scale * (1f + bubble.stretch * 0.12f) * CGGiftBubble.HIT_RADIUS;
+            gift.drawY = CGGiftBubble.fitAboveName(lerp(realCY, acy + bubble.y, spread), realY + realH + dp(10), verticalRadius);
             gift.drawAlpha = enter * (1f - expandProgress) * (1f - actionBarProgress) * closedAlpha;
             gift.front = bubble.depth >= 0f ? frontness : 0f;
             final float hitRadius = radius * gift.drawScale * bubble.scale * (1f + bubble.stretch) * CGGiftBubble.HIT_RADIUS;
@@ -425,9 +455,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         }
 
         drawLayer(canvas, false);
-        if (closedAlpha > 0f) {
-            postInvalidateOnAnimation();
-        }
+        postInvalidateOnAnimation();
     }
 
     public void drawForeground(Canvas canvas, float avatarScale) {
@@ -453,12 +481,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
         final int save = canvas.save();
         canvas.clipRect(0f, 0f, getWidth(), expandY);
-        lightClipPath.rewind();
-        lightClipPath.addCircle(cx, cy, photoRadius, Path.Direction.CW);
-        canvas.save();
-        canvas.clipPath(lightClipPath);
         drawRimLight(canvas, cx, cy, photoRadius, false);
-        canvas.restore();
         if (hasStories) {
             drawRimLight(canvas, cx, cy, ringRadius, true);
         }
@@ -510,15 +533,50 @@ public class CGProfileGiftsView extends ProfileGiftsView {
                 lightPaint.setAlpha((int) (255 * 0.6f * opacity));
                 canvas.drawArc(lightOval, start, halfSweep * 2f, false, lightPaint);
             } else {
-                lightPaint.setStrokeWidth(dpf2(4.5f));
-                lightPaint.setAlpha((int) (255 * 0.35f * opacity));
-                canvas.drawArc(lightOval, start, halfSweep * 2f, false, lightPaint);
-                lightPaint.setStrokeWidth(dpf2(2.4f));
-                lightPaint.setAlpha((int) (255 * 0.7f * opacity));
-                canvas.drawArc(lightOval, start, halfSweep * 2f, false, lightPaint);
-                lightPaint.setStrokeWidth(dpf2(1f));
-                lightPaint.setAlpha((int) (255 * 0.5f * opacity));
-                canvas.drawArc(lightOval, start, halfSweep * 2f, false, lightPaint);
+                drawInnerArc(canvas, cx, cy, radius, start, halfSweep * 2f, dpf2(2.25f), opacity * 0.35f);
+                drawInnerArc(canvas, cx, cy, radius, start, halfSweep * 2f, dpf2(1.2f), opacity * 0.7f);
+                drawInnerArc(canvas, cx, cy, radius, start, halfSweep * 2f, dpf2(0.5f), opacity * 0.5f);
+            }
+        }
+    }
+
+    // Place the full stroke inside the photo instead of clipping off its outer half.
+    private void drawInnerArc(Canvas canvas, float cx, float cy, float radius, float start, float sweep, float width, float opacity) {
+        final float r = radius - width * 0.5f;
+        lightOval.set(cx - r, cy - r, cx + r, cy + r);
+        lightPaint.setStrokeWidth(width);
+        lightPaint.setAlpha((int) (255 * opacity));
+        canvas.drawArc(lightOval, start, sweep, false, lightPaint);
+    }
+
+    private void drawSparkles(Canvas canvas, float alpha, float seed) {
+        int star = 0, dot = STAR_COUNT;
+        for (int i = 0; i < CGGiftBubble.SPARKLE_COUNT; i++) {
+            final boolean large = i % 4 == 0;
+            final int p = large ? star++ : dot++;
+            final float phase = seed + i * 2.399963f;
+            final float angle = phase + orbitTime * (i % 2 == 0 ? 0.18f : -0.13f);
+            final float distance = CGGiftBubble.sparkleDistance(phase, orbitTime, large);
+            sparkleXY[2 * p] = (float) Math.cos(angle) * distance;
+            sparkleXY[2 * p + 1] = (float) Math.sin(angle) * distance;
+            sparkleAlpha[p] = 0.725f + 0.275f * (float) Math.sin(orbitTime * 1.9f + phase * 2f);
+        }
+
+        // Two batches for the soft halos. The bright centers still twinkle independently.
+        haloPaint.setAlpha((int) (33 * alpha));
+        haloPaint.setStrokeWidth(CGGiftBubble.STAR_SIZE * CGGiftBubble.HALO_SCALE * 1.9f);
+        canvas.drawPoints(sparkleXY, 0, STAR_COUNT * 2, haloPaint);
+        haloPaint.setStrokeWidth(CGGiftBubble.DOT_SIZE * CGGiftBubble.HALO_SCALE * 1.9f);
+        canvas.drawPoints(sparkleXY, STAR_COUNT * 2, sparkleXY.length - STAR_COUNT * 2, haloPaint);
+        for (int i = 0; i < CGGiftBubble.SPARKLE_COUNT; i++) {
+            final float x = sparkleXY[i * 2], y = sparkleXY[i * 2 + 1];
+            final float twinkle = sparkleAlpha[i];
+            final float size = (i < STAR_COUNT ? CGGiftBubble.STAR_SIZE : CGGiftBubble.DOT_SIZE) * (0.8f + twinkle * 0.2f);
+            sparklePaint.setAlpha((int) (245 * alpha * twinkle));
+            canvas.drawCircle(x, y, size, sparklePaint);
+            if (i < STAR_COUNT) {
+                canvas.drawLine(x - size * 1.9f, y, x + size * 1.9f, y, sparklePaint);
+                canvas.drawLine(x, y - size * 1.9f, x, y + size * 1.9f, sparklePaint);
             }
         }
     }
@@ -683,7 +741,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         final int color;
         final String slug;
 
-        Paint gradientPaint, glowPaint, musicGlowPaint;
+        Paint gradientPaint, compositePaint, glowPaint, musicGlowPaint;
         LinearGradient lightGradient;
         AnimatedEmojiDrawable emojiDrawable;
         AnimatedFloat animatedFloat;
@@ -713,6 +771,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
         void copy(GiftItem b) {
             gradientPaint = b.gradientPaint;
+            compositePaint = b.compositePaint;
             glowPaint = b.glowPaint;
             musicGlowPaint = b.musicGlowPaint;
             lightGradient = b.lightGradient;
@@ -758,33 +817,15 @@ public class CGProfileGiftsView extends ProfileGiftsView {
                         px[next], py[next]);
             }
             bubblePath.close();
-            gradientPaint.setAlpha((int) (255 * alpha));
-            canvas.drawPath(bubblePath, gradientPaint);
-            glassPaint.setAlpha((int) (255 * alpha));
-            canvas.drawPath(bubblePath, glassPaint);
-
-            canvas.save();
-            canvas.clipPath(bubblePath);
-            final float time = orbitTime;
-            final float seed = (id & 1023) * 0.017f;
-            for (int i = 0; i < 16; i++) {
-                final float phase = seed + i * 2.399963f;
-                final float angle = phase + time * (i % 2 == 0 ? 0.18f : -0.13f);
-                final float distance = 0.62f + 0.23f * (0.5f + 0.5f * (float) Math.sin(phase * 1.7f + time * 0.45f));
-                final float x = (float) Math.cos(angle) * distance;
-                final float y = (float) Math.sin(angle) * distance;
-                final float twinkle = 0.45f + 0.55f * (0.5f + 0.5f * (float) Math.sin(time * 1.9f + phase * 2f));
-                final float size = (i % 4 == 0 ? 0.043f : 0.026f) * (0.8f + twinkle * 0.2f);
-                sparklePaint.setAlpha((int) (45 * alpha * twinkle));
-                canvas.drawCircle(x, y, size * 2.8f, sparklePaint);
-                sparklePaint.setAlpha((int) (245 * alpha * twinkle));
-                canvas.drawCircle(x, y, size, sparklePaint);
-                if (i % 4 == 0) {
-                    canvas.drawLine(x - size * 1.9f, y, x + size * 1.9f, y, sparklePaint);
-                    canvas.drawLine(x, y - size * 1.9f, x, y + size * 1.9f, sparklePaint);
-                }
+            if (alpha == 1f && compositePaint != null && canvas.isHardwareAccelerated()) {
+                canvas.drawPath(bubblePath, compositePaint);
+            } else {
+                gradientPaint.setAlpha((int) (255 * alpha));
+                canvas.drawPath(bubblePath, gradientPaint);
+                glassPaint.setAlpha((int) (255 * alpha));
+                canvas.drawPath(bubblePath, glassPaint);
             }
-            canvas.restore();
+            drawSparkles(canvas, alpha, (id & 1023) * 0.017f);
 
             rimPaint.setAlpha((int) ((210f + 45f * musicLevel) * alpha));
             canvas.drawPath(bubblePath, rimPaint);
