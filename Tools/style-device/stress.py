@@ -161,9 +161,21 @@ def summarize():
 
 
 def drive(event):
-    op, name = event.split()
+    op, name, *coords = event.split()
     require(re.fullmatch('[a-z0-9-]{1,68}', name) and op in
-            ('snapshot', 'start', 'end', 'memory', 'offline', 'online'), event)
+            ('snapshot', 'start', 'end', 'memory', 'offline', 'online', 'tap'), event)
+    if op == 'tap':
+        require(len(coords) == 2 and all(re.fullmatch(r'[0-9]{1,4}', c) for c in coords), event)
+        x, y = map(int, coords)
+        require(0 < x < 540 and 0 < y < 1140 and name.startswith('profile-control-'), event)
+        focus = sh('dumpsys window windows | grep -m1 mCurrentFocus', check=False)
+        if not focus:
+            focus = sh('dumpsys window | grep -m1 mCurrentFocus', check=False)
+        require(PACKAGE in focus, 'Wrong input window: ' + focus)
+        sh(f'input touchscreen tap {x} {y}')
+        time.sleep(.25)
+    else:
+        require(not coords, event)
     if op == 'start':
         sh(f'dumpsys gfxinfo {PACKAGE} reset')
     if op in ('offline', 'online'):

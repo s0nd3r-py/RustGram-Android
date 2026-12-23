@@ -442,6 +442,8 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    private int profileTap;
+
     private void tapProfileControl(View target, View excluded) throws Exception {
         int[] xy = new int[2];
         main(() -> {
@@ -449,31 +451,17 @@ public final class StyleProbe extends Instrumentation {
             Rect visible = new Rect();
             require(target.isShown() && target.isEnabled() && target.isClickable()
                     && target.isAttachedToWindow() && target.getLocalVisibleRect(visible));
-            target.getLocationInWindow(xy);
+            target.getLocationOnScreen(xy);
             xy[0] += visible.centerX();
             xy[1] += visible.centerY();
             if (excluded != null) {
                 int[] pos = new int[2];
-                excluded.getLocationInWindow(pos);
+                excluded.getLocationOnScreen(pos);
                 require(!new Rect(pos[0], pos[1], pos[0] + excluded.getWidth(), pos[1] + excluded.getHeight())
                         .contains(xy[0], xy[1]));
             }
         });
-        long start = SystemClock.uptimeMillis();
-        for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
-            android.view.MotionEvent event = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(),
-                    action, xy[0], xy[1], 0);
-            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            try {
-                main(() -> {
-                    require(target.isAttachedToWindow() && target.isShown());
-                    require(target.getRootView().dispatchTouchEvent(event));
-                });
-            } finally {
-                event.recycle();
-            }
-            SystemClock.sleep(45);
-        }
+        sync("tap", "profile-control-" + (++profileTap), xy[0], xy[1]);
         SystemClock.sleep(120);
         main(() -> require(top() == settings));
     }
