@@ -1,5 +1,6 @@
 package me.s0nd3r.rustgram.core
 
+import android.graphics.BitmapFactory
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLoader
 import org.telegram.messenger.FileLog
@@ -191,7 +192,15 @@ class RustThemeRequest(private val account: Int) {
         }
         val expected = begin(10_000, done)
         Utilities.themeQueue.postRunnable {
-            val cached = File(path).let { it.isFile && it.length() > 0 }
+            val cached = try {
+                if (!File(path).isFile) false else {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(path, bounds)
+                    bounds.outWidth > 0 && bounds.outHeight > 0
+                }
+            } catch (_: Exception) {
+                false
+            }
             AndroidUtilities.runOnUIThread {
                 if (!accept(expected)) return@runOnUIThread
                 if (cached) done() else fetchPhoto(info, slug, path, done)

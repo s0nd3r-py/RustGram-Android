@@ -17,6 +17,13 @@ object RustThemePreview {
     private class Parsed : Theme.ThemeInfo()
 
     @JvmStatic
+    fun invalidate(info: Theme.ThemeInfo) {
+        pending.remove(info)?.callbacks?.clear()
+        info.previewParsed = false
+        info.themeLoaded = true
+    }
+
+    @JvmStatic
     fun load(info: Theme.ThemeInfo, done: Runnable) {
         val path = info.pathToFile
         if (info.previewParsed || path == null) {

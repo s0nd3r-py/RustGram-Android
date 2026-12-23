@@ -5511,65 +5511,105 @@ public class Theme {
         applyThemeTemporary(themeInfo, false);
     }
 
-    public static ThemeInfo applyThemeFile(File file, String themeName, TLRPC.TL_theme theme, boolean temporary) {
+    // Copy and parse a private sibling first. The current file stays intact on short copies,
+    // invalid input and cancelled previews. Local titles cannot overwrite remote{id}.attheme.
+    private static ThemeInfo prepareThemeInstall(File file, String name, TLRPC.TL_theme remote, int account) {
+        File pending = null;
         try {
-            if (!themeName.toLowerCase().endsWith(".attheme")) {
-                themeName += ".attheme";
+            long expected = file.length();
+            if (expected <= 0) return null;
+            File dir = ApplicationLoader.getFilesDirFixed();
+            if (remote == null) {
+                dir = new File(dir, "imported_themes");
+                if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return null;
             }
-            if (temporary) {
-                ThemeInfo themeInfo = fillThemeValues(file, themeName, theme);
-                if (themeInfo != null) {
-                    applyThemePreview(themeInfo);
-                }
-                return themeInfo;
-            } else {
-                String key;
-                File finalFile;
-                if (theme != null) {
-                    key = "remote" + theme.id;
-                    finalFile = new File(ApplicationLoader.getFilesDirFixed(), key + ".attheme");
-                } else {
-                    key = themeName;
-                    finalFile = new File(ApplicationLoader.getFilesDirFixed(), key);
-                }
-                if (!file.equals(finalFile) && !AndroidUtilities.copyFile(file, finalFile)) {
-                    applyPreviousTheme();
-                    return null;
-                }
-
-                previousTheme = null;
-                hasPreviousTheme = false;
-                isApplyingAccent = false;
-                // Disable any RustGram palette overlay so the applied .attheme/.tgios-theme keeps its real colors across restarts.
-                me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
-
-                ThemeInfo themeInfo = themesDict.get(key);
-                if (themeInfo == null) {
-                    themeInfo = new ThemeInfo();
-                    themeInfo.name = themeName;
-                    themeInfo.account = UserConfig.selectedAccount;
-                    themes.add(themeInfo);
-                    otherThemes.add(themeInfo);
-                    sortThemes();
-                } else {
-                    themesDict.remove(key);
-                    themeInfo.name = themeName;
-                    themeInfo.account = UserConfig.selectedAccount;
-                    themeInfo.isDark = ThemeInfo.UNKNOWN;
-                    themeInfo.previewParsed = false;
-                }
-                themeInfo.info = theme;
-                themeInfo.pathToFile = finalFile.getAbsolutePath();
-                themesDict.put(themeInfo.getKey(), themeInfo);
-                saveOtherThemes(true);
-
-                applyTheme(themeInfo, true, true, false);
-                return themeInfo;
+            pending = File.createTempFile("install-", ".tmp", dir);
+            if (!AndroidUtilities.copyFile(file, pending) || pending.length() != expected || file.length() != expected) {
+                return null;
             }
+            ThemeInfo staged = fillThemeValues(pending, me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(name), remote);
+            if (staged != null) {
+                staged.account = account;
+                pending = null;
+            }
+            return staged;
         } catch (Exception e) {
             FileLog.e(e);
+            return null;
+        } finally {
+            if (pending != null) pending.delete();
         }
-        return null;
+    }
+
+    @UiThread
+    private static ThemeInfo commitThemeInstall(ThemeInfo staged) {
+        if (staged == null) return null;
+        String key = staged.getKey();
+        File pending = new File(staged.pathToFile);
+        File target = new File(pending.getParentFile(), staged.info == null ? key : key + ".attheme");
+        if (!pending.renameTo(target)) {
+            pending.delete();
+            return null;
+        }
+        clearPreviousTheme();
+        me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
+        ThemeInfo installed = themesDict.get(key);
+        if (installed == null) {
+            installed = staged;
+            themes.add(installed);
+            otherThemes.add(installed);
+            themesDict.put(key, installed);
+        } else {
+            me.s0nd3r.rustgram.core.RustThemePreview.invalidate(installed);
+            installed.name = staged.name;
+            installed.info = staged.info;
+            installed.account = staged.account;
+            installed.loaded = true;
+            installed.isDark = staged.isDark;
+            installed.preparedColors = staged.preparedColors;
+            installed.preparedWallpaperLink = staged.preparedWallpaperLink;
+        }
+        installed.pathToFile = target.getAbsolutePath();
+        sortThemes();
+        saveOtherThemes(true);
+        applyTheme(installed, true, true, false);
+        return installed;
+    }
+
+    @UiThread
+    public static void installThemePreview(ThemeInfo preview, Utilities.Callback<ThemeInfo> onDone) {
+        if (preview == null || preview.pathToFile == null || currentTheme != preview || previousTheme == null) {
+            onDone.run(null);
+            return;
+        }
+        final int generation = applyThemeGeneration;
+        final int account = preview.account;
+        final File file = new File(preview.pathToFile);
+        final String name = preview.name;
+        final TLRPC.TL_theme remote = preview.info;
+        Utilities.themeQueue.postRunnable(() -> {
+            ThemeInfo staged = prepareThemeInstall(file, name, remote, account);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation != applyThemeGeneration || currentTheme != preview || previousTheme == null || account != UserConfig.selectedAccount) {
+                    if (staged != null) new File(staged.pathToFile).delete();
+                    onDone.run(null);
+                    return;
+                }
+                onDone.run(commitThemeInstall(staged));
+            });
+        });
+    }
+
+    /** Compatibility entry point for synchronous callers. The preview screen uses installThemePreview. */
+    public static ThemeInfo applyThemeFile(File file, String themeName, TLRPC.TL_theme theme, boolean temporary) {
+        if (temporary) {
+            ThemeInfo info = fillThemeValues(file, me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(themeName), theme);
+            if (info != null) applyThemePreview(info);
+            return info;
+        }
+        ThemeInfo installed = commitThemeInstall(prepareThemeInstall(file, themeName, theme, UserConfig.selectedAccount));
+        if (installed == null) applyPreviousTheme();
+        return installed;
     }
 
     public static ThemeInfo getTheme(String key) {
@@ -6568,7 +6608,8 @@ public class Theme {
 
         themeInfo.removeObservers();
         otherThemes.remove(themeInfo);
-        themesDict.remove(themeInfo.name);
+        themesDict.remove(themeInfo.getKey());
+        me.s0nd3r.rustgram.core.RustThemePreview.invalidate(themeInfo);
         if (themeInfo.overrideWallpaper != null) {
             themeInfo.overrideWallpaper.delete();
         }

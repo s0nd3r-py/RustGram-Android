@@ -242,6 +242,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     private View dotsContainer;
     private FrameLayout saveButtonsContainer;
     private TextView doneButton;
+    private boolean installingTheme;
     private TextView cancelButton;
 
     private Theme.ThemeInfo applyingTheme;
@@ -2330,35 +2331,33 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             saveButtonsContainer.addView(doneButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.RIGHT));
             doneButton.setOnClickListener(v -> {
                 Theme.ThemeInfo previousTheme = Theme.getPreviousTheme();
-                if (previousTheme == null) {
-                    return;
-                }
-                Theme.ThemeAccent previousAccent;
-                if (previousTheme != null && previousTheme.prevAccentId >= 0) {
-                    previousAccent = previousTheme.themeAccentsMap.get(previousTheme.prevAccentId);
-                } else {
-                    previousAccent = previousTheme.getAccent(false);
-                }
+                if (previousTheme == null || installingTheme) return;
+                Theme.ThemeAccent previousAccent = previousTheme.prevAccentId >= 0 && previousTheme.themeAccentsMap != null
+                        ? previousTheme.themeAccentsMap.get(previousTheme.prevAccentId) : previousTheme.getAccent(false);
                 if (accent != null) {
                     saveAccentWallpaper();
                     Theme.saveThemeAccents(applyingTheme, true, false, false, false);
                     Theme.clearPreviousTheme();
                     Theme.applyTheme(applyingTheme, nightTheme);
-                    parentLayout.rebuildAllFragmentViews(false, false);
-                } else {
-                    parentLayout.rebuildAllFragmentViews(false, false);
-                    Theme.applyThemeFile(new File(applyingTheme.pathToFile), applyingTheme.name, applyingTheme.info, false);
-                    MessagesController.getInstance(applyingTheme.account).saveTheme(applyingTheme, null, false, false);
-                    SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
-                    editor.putString("lastDayTheme", applyingTheme.getKey());
-                    editor.apply();
+                    finishThemeApply(previousTheme, previousAccent);
+                    return;
                 }
-                BaseFragment lastFragment = getParentLayout().getFragmentStack().get(Math.max(0, getParentLayout().getFragmentStack().size() - 2));
-                finishFragment();
-                if (screenType == SCREEN_TYPE_PREVIEW) {
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didApplyNewTheme, previousTheme, previousAccent, deleteOnCancel);
-                }
-                Theme.turnOffAutoNight(lastFragment);
+                installingTheme = true;
+                doneButton.setEnabled(false);
+                Theme.installThemePreview(applyingTheme, installed -> {
+                    installingTheme = false;
+                    if (isFinished || parentLayout == null) return;
+                    if (installed == null) {
+                        doneButton.setEnabled(true);
+                        if (Theme.getActiveTheme() == applyingTheme && getParentActivity() != null) {
+                            showDialog(AlertsCreator.createSimpleAlert(getParentActivity(), LocaleController.getString(R.string.IncorrectTheme)).create());
+                        }
+                        return;
+                    }
+                    ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit()
+                            .putString(installed.isDark() ? "lastDarkTheme" : "lastDayTheme", installed.getKey()).apply();
+                    finishThemeApply(previousTheme, previousAccent);
+                });
             });
         }
 
@@ -3231,8 +3230,22 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         return super.onFragmentCreate();
     }
 
+    private void finishThemeApply(Theme.ThemeInfo previousTheme, Theme.ThemeAccent previousAccent) {
+        if (parentLayout == null || parentLayout.getFragmentStack().isEmpty()) return;
+        BaseFragment lastFragment = parentLayout.getFragmentStack().get(Math.max(0, parentLayout.getFragmentStack().size() - 2));
+        parentLayout.rebuildAllFragmentViews(false, false);
+        finishFragment();
+        if (screenType == SCREEN_TYPE_PREVIEW) {
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didApplyNewTheme, previousTheme, previousAccent, deleteOnCancel);
+        }
+        Theme.turnOffAutoNight(lastFragment);
+    }
+
     @Override
     public void onFragmentDestroy() {
+        if (installingTheme && Theme.getActiveTheme() == applyingTheme) {
+            Theme.applyPreviousTheme();
+        }
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.invalidateMotionBackground);
@@ -3888,7 +3901,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 backgroundButtonsContainer.setAlpha(fileExists ? 1.0f : 0.5f);
             }
             if (screenType == SCREEN_TYPE_PREVIEW) {
-                doneButton.setEnabled(fileExists);
+                doneButton.setEnabled(fileExists && !installingTheme);
                 doneButton.setAlpha(fileExists ? 1.0f : 0.5f);
             } else if (screenType == SCREEN_TYPE_CHANGE_BACKGROUND) {
                 bottomOverlayChat.setEnabled(fileExists);

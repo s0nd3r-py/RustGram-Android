@@ -372,6 +372,102 @@ class PickerRows {
 }
 '''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius).replace('OUTLINE', outline).replace('BITMAP_SAMPLE_SIZE', sample_size)
 
+# Exercise the actual copy, commit and cancellation branches on a private directory.
+installer = '\n'.join(method(theme_engine, signature) for signature in (
+    'private static ThemeInfo prepareThemeInstall(', 'private static ThemeInfo commitThemeInstall(',
+    'public static void installThemePreview(')).replace('me.s0nd3r.rustgram.core.', '')
+install_test = '''
+import java.io.File;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+class ThemeInstall {
+ static File dir, source;
+ static Runnable onUi;
+ static boolean truncate;
+ static int applyThemeGeneration, saves, invalidations, clears;
+ static ThemeInfo currentTheme, previousTheme, result;
+ static ArrayList<ThemeInfo> themes = new ArrayList<>(), otherThemes = new ArrayList<>();
+ static HashMap<String, ThemeInfo> themesDict = new HashMap<>();
+ static class TLRPC { static class TL_theme { long id = 314; } }
+ static class ThemeInfo {
+  String pathToFile, name, preparedWallpaperLink; boolean loaded, isDark; int account, preparedColors;
+  TLRPC.TL_theme info;
+  String getKey() { return info == null ? name : "remote" + info.id; }
+ }
+ static class Utilities {
+  interface Callback<T> { void run(T value); }
+  static Utilities themeQueue = new Utilities();
+  void postRunnable(Runnable task) { task.run(); }
+ }
+ static class UserConfig { static int selectedAccount = 2; }
+ static class ApplicationLoader { static File getFilesDirFixed() { return dir; } }
+ static class RustIosThemeBridge { static String normalizeThemeName(String title) { return title; } }
+ static class RustThemeController { static void clearCustomSchemeForStockTheme() { clears++; } }
+ static class RustThemePreview { static void invalidate(ThemeInfo info) { invalidations++; } }
+ static class FileLog { static void e(Exception e) { throw new AssertionError(e); } }
+ static class AndroidUtilities {
+  static void runOnUIThread(Runnable task) { onUi = task; }
+  static boolean copyFile(File src, File dst) throws Exception {
+   Files.write(dst.toPath(), truncate ? new byte[]{1} : Files.readAllBytes(src.toPath()));
+   return true;
+  }
+ }
+ static ThemeInfo fillThemeValues(File file, String name, TLRPC.TL_theme remote) throws Exception {
+  byte first = Files.readAllBytes(file.toPath())[0];
+  if (first == 0) return null;
+  ThemeInfo info = new ThemeInfo();
+  info.pathToFile = file.getAbsolutePath(); info.name = name; info.info = remote;
+  info.preparedColors = first; info.isDark = first == 3;
+  return info;
+ }
+ static void sortThemes() {}
+ static void saveOtherThemes(boolean full) { saves++; }
+ static void clearPreviousTheme() { previousTheme = null; }
+ static void applyTheme(ThemeInfo info, boolean save, boolean reset, boolean night) { currentTheme = info; applyThemeGeneration++; }
+ INSTALLER
+ static void start(int color, boolean remote) throws Exception {
+  Files.write(source.toPath(), new byte[]{(byte) color, 11, 12});
+  previousTheme = new ThemeInfo(); currentTheme = new ThemeInfo();
+  currentTheme.account = UserConfig.selectedAccount; currentTheme.name = "remote314.attheme";
+  currentTheme.pathToFile = source.getAbsolutePath();
+  if (remote) currentTheme.info = new TLRPC.TL_theme();
+  onUi = null; result = currentTheme;
+  installThemePreview(currentTheme, info -> result = info);
+ }
+ static void checkFailure() {
+  ThemeInfo preview = currentTheme;
+  onUi.run();
+  if (result != null || currentTheme != preview || previousTheme == null || saves != 0 || clears != 0 || !themes.isEmpty())
+   throw new AssertionError("invalid or cancelled import was persisted");
+ }
+ public static void main(String[] args) throws Exception {
+  dir = new File(args[0], "files"); dir.mkdirs(); source = new File(dir, "source.attheme");
+  File remote = new File(dir, "remote314.attheme"), local = new File(dir, "imported_themes/remote314.attheme");
+  Files.write(remote.toPath(), new byte[]{8});
+  truncate = true; start(1, false); checkFailure(); truncate = false;
+  start(0, false); checkFailure();
+  start(2, false); applyThemeGeneration++; checkFailure();
+  start(2, false); UserConfig.selectedAccount++; checkFailure(); UserConfig.selectedAccount--;
+  if (!local.mkdir()) throw new AssertionError("missing import directory");
+  start(2, false); checkFailure(); local.delete();
+  start(2, false); onUi.run(); ThemeInfo installed = result;
+  if (result != currentTheme || result.account != 2 || result.preparedColors != 2 || saves != 1 || clears != 1 ||
+      Files.readAllBytes(local.toPath())[0] != 2 || Files.readAllBytes(remote.toPath())[0] != 8)
+   throw new AssertionError("local import replaced a remote file");
+  start(3, false); onUi.run();
+  if (result != installed || invalidations != 1 || result.preparedColors != 3 || !result.isDark || themes.size() != 1)
+   throw new AssertionError("stale preview on replacement");
+  start(4, true); onUi.run();
+  if (result == installed || themes.size() != 2 || saves != 3 || clears != 3 || previousTheme != null ||
+      Files.readAllBytes(remote.toPath())[0] != 4 || Files.readAllBytes(local.toPath())[0] != 3 ||
+      local.getParentFile().list().length != 1 || dir.list().length != 3)
+   throw new AssertionError("remote install or temporary file cleanup");
+  System.out.println("PASS: atomic import, short copy, validation, cancellation, accounts, collisions and replacement");
+ }
+}
+'''.replace('INSTALLER', installer)
+
 with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     root = Path(directory)
     (root / 'ThemeState.kt').write_text(source)
@@ -381,8 +477,10 @@ with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
                     '-classpath', args.stdlib, '-jvm-target', '17', '-d', root / 'test.jar'], check=True)
     subprocess.run(['java', '-cp', f'{root}/test.jar:{args.stdlib}', 'ThemeStateKt'], check=True)
     (root / 'PickerRows.java').write_text(row_test)
+    (root / 'ThemeInstall.java').write_text(install_test)
     design = java / 'me/s0nd3r/rustgram/design'
-    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', design / 'StylePalettes.java',
+    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', root / 'ThemeInstall.java', design / 'StylePalettes.java',
                     design / 'ThemeHairline.java'], check=True)
     subprocess.run(['java', '-cp', root, 'PickerRows'], check=True)
+    subprocess.run(['java', '-cp', root, 'ThemeInstall', root], check=True)
 print('PASS: native appearance navigation and legacy shortcuts')
