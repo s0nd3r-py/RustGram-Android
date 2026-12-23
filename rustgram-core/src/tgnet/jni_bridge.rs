@@ -336,8 +336,7 @@ extern "system" fn cm_send_request(
         if !valid_account(instance_num) {
             return false;
         }
-        let object_bytes = pooled.as_bytes().to_vec();
-        drop(pooled);
+        let object_bytes = pooled.into_bytes();
         get_instance(instance_num).send_java_request(
             object_bytes,
             flags as u32,
@@ -733,8 +732,7 @@ extern "system" fn cm_apply_dns_config(
             return;
         }
         let phone_str = read_jstring(&mut env, &phone);
-        let data = pooled.as_bytes().to_vec();
-        drop(pooled);
+        let data = pooled.into_bytes();
         get_instance(instance_num).apply_dns_config(data, phone_str, date);
     })
 }

@@ -232,7 +232,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rustgram-buffer-ownership-") as temp:
         root = Path(temp)
         classes, library = build(root, [Path(__file__).with_suffix("") / "NativeBufferOwnershipTest.java"])
-        for case in ("pooled", "unpooled", "concurrent-release", "consume", "dns", "rejected", "panic", "finalizer", "borrowed", "calculator"):
+        for case in ("pooled", "unpooled", "concurrent-release", "consume", "upload", "dns", "rejected", "panic", "finalizer", "borrowed", "calculator"):
             child(root, classes, library, "org.telegram.tgnet.NativeBufferOwnershipTest", case)
     print("Production NativeByteBuffer and native ownership regressions passed.")
 

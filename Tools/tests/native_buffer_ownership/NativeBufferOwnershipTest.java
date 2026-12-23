@@ -91,6 +91,20 @@ public final class NativeBufferOwnershipTest {
         check(Arrays.equals(expected, request()), "request payload did not survive pool reuse");
     }
 
+    private static void consumeUpload() throws Throwable {
+        byte[] expected = new byte[512 * 1024];
+        for (int i = 0; i < expected.length; i++) expected[i] = (byte) (i * 13);
+        NativeByteBuffer upload = new NativeByteBuffer(expected.length);
+        upload.writeBytes(expected);
+        send(0, upload.detach());
+        detached(upload);
+        upload.reuse();
+        upload.finalize();
+        check(releases() == 0, "Java reclaimed the uploaded memory after transfer");
+        independentLiveBuffers(expected.length, 0);
+        check(Arrays.equals(expected, request()), "large upload changed after the native handoff");
+    }
+
     private static void reject(int account) throws Throwable {
         NativeByteBuffer buffer = new NativeByteBuffer(8);
         long address = buffer.detach();
@@ -117,6 +131,7 @@ public final class NativeBufferOwnershipTest {
             case "unpooled": releaseTwice(160001); break;
             case "concurrent-release": concurrentRelease(); break;
             case "consume": consume(false); break;
+            case "upload": consumeUpload(); break;
             case "dns": consume(true); break;
             case "rejected": reject(-1); break;
             case "panic": reject(1); break;

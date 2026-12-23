@@ -434,6 +434,13 @@ impl ConnectionsManagerHandle {
         mut request_token: i32,
         download_size: u32,
     ) -> i32 {
+        // Push traffic and proxy probes use dedicated state machines. They
+        // cannot complete an ordinary Java RPC or own its callback token.
+        if matches!(ConnectionType::base_type(connection_type_raw),
+            Some(ConnectionType::Push | ConnectionType::Proxy))
+        {
+            return 0;
+        }
         if request_token == 0 {
             request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
         }
@@ -876,13 +883,7 @@ impl ConnectionsManagerActor {
                 // while Java continuously queues upload/download work.
                 maybe_cmd = cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else { break; };
-                    self.handle_cmd(cmd);
-                    for _ in 0..64 {
-                        match cmd_rx.try_recv() {
-                            Ok(more) => self.handle_cmd(more),
-                            Err(_) => break,
-                        }
-                    }
+                    self.handle_command_batch(cmd, &mut cmd_rx);
                     self.sync_snapshot();
                 }
                 maybe_sock = sock_rx.recv() => {
@@ -903,6 +904,39 @@ impl ConnectionsManagerActor {
                     }
                 }
             }
+        }
+    }
+
+    fn handle_command_batch(&mut self, first: ManagerCmd, commands: &mut mpsc::Receiver<ManagerCmd>) {
+        // One queue scan per burst of immediate Java sends. Flush before every
+        // other command so cancellation, deferred sends and network switches
+        // retain their old ordering. Do not wait for a batch to fill.
+        let mut first = Some(first);
+        let mut pending_flush = false;
+        let mut payload_bytes = 0usize;
+        for _ in 0..=64 {
+            let Some(mut cmd) = first.take().or_else(|| commands.try_recv().ok()) else { break };
+            let immediate = match &mut cmd {
+                ManagerCmd::SendJavaRequest { object_bytes, immediate, .. } => {
+                    payload_bytes = payload_bytes.saturating_add(object_bytes.len());
+                    std::mem::take(immediate)
+                }
+                _ => false,
+            };
+            if !immediate && pending_flush {
+                self.process_request_queue(0, 0, None);
+                pending_flush = false;
+            }
+            let queued = self.requests_queue.len();
+            self.handle_cmd(cmd);
+            pending_flush |= immediate && self.network_available && self.requests_queue.len() > queued;
+            // Give socket replies and timers a turn even with large uploads.
+            if payload_bytes >= 2 * 1024 * 1024 {
+                break;
+            }
+        }
+        if pending_flush {
+            self.process_request_queue(0, 0, None);
         }
     }
 
@@ -4322,6 +4356,15 @@ impl ConnectionsManagerActor {
                 self.clear_cancelled_request(req);
                 continue;
             }
+            // Other downloads eventually release their quota, but this part
+            // could never fit even in an empty lane. Retire its callback now.
+            if req.base_connection_type() == ConnectionType::Download
+                && !req.is_cancel_request() && !dl_budget.can_fit(req.download_size)
+            {
+                let dc_id = self.resolve_dc_id(req.datacenter_id);
+                self.fail_local_request(req, dc_id, -1004, "DOWNLOAD_SIZE_EXCEEDS_BUDGET");
+                continue;
+            }
             if has_invoke_wait_message
                 && (req.request_flags & request_flag::INVOKE_AFTER) != 0
                 && (req.request_flags & request_flag::RESEND_AFTER) == 0
@@ -6470,6 +6513,105 @@ mod lifecycle_tests {
         assert!(f.actor.tokens_to_be_cancelled.is_empty());
         assert!(!f.actor.guids_by_requests.contains_key(&11));
         assert!(outbound.try_recv().is_err());
+    }
+
+    #[test]
+    fn consecutive_sends_share_a_frame_but_do_not_flush_a_trailing_deferred_send() {
+        let mut f = Fixture::new();
+        f.actor.current_user_id = 7;
+        f.actor.network_available = true;
+        let mut writer = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        for token in 11..=13 {
+            f.handle.send_java_request(TlBool::TRUE_CONSTRUCTOR.to_le_bytes().to_vec(),
+                request_flag::NEED_QUICK_ACK, 2, ConnectionType::Generic as u32, token != 13, token, 0);
+        }
+        let first = f.commands.try_recv().unwrap();
+        f.actor.handle_command_batch(first, &mut f.commands);
+        assert!(writer.try_recv().is_ok());
+        assert!(writer.try_recv().is_err());
+        assert_eq!(f.actor.running_requests.iter().map(|r| r.request_token).collect::<Vec<_>>(), [11, 12]);
+        let ack = f.actor.running_requests[0].pending_quick_ack;
+        assert!(ack.is_some());
+        assert_eq!(f.actor.running_requests[1].pending_quick_ack, ack);
+        assert_eq!(f.actor.requests_queue.len(), 1);
+        assert_eq!(f.actor.requests_queue[0].request_token, 13);
+    }
+
+    #[test]
+    fn cancellation_separates_immediate_send_batches() {
+        let mut f = Fixture::new();
+        f.actor.current_user_id = 7;
+        f.actor.network_available = true;
+        let mut writer = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        for token in [11, 12] {
+            f.handle.send_java_request(TlBool::TRUE_CONSTRUCTOR.to_le_bytes().to_vec(),
+                0, 2, ConnectionType::Generic as u32, true, token, 0);
+            if token == 11 {
+                f.handle.cancel_request(token, false);
+            }
+        }
+        let first = f.commands.try_recv().unwrap();
+        f.actor.handle_command_batch(first, &mut f.commands);
+        assert!(writer.try_recv().is_ok());
+        assert!(writer.try_recv().is_ok());
+        assert!(writer.try_recv().is_err());
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+        assert_eq!(f.actor.running_requests.len(), 1);
+        assert_eq!(f.actor.running_requests[0].request_token, 12);
+    }
+
+    #[test]
+    fn large_offline_send_yields_to_other_events_and_preserves_requests() {
+        let mut f = Fixture::new();
+        f.actor.current_user_id = 7;
+        f.actor.network_available = false;
+        for (token, size) in [(11, 2 * 1024 * 1024), (12, 4)] {
+            f.handle.send_java_request(vec![0; size], 0, 2, ConnectionType::Upload as u32, true, token, 0);
+        }
+        let first = f.commands.try_recv().unwrap();
+        f.actor.handle_command_batch(first, &mut f.commands);
+        assert_eq!(f.actor.requests_queue.len(), 1);
+        let next = f.commands.try_recv().unwrap();
+        f.actor.handle_command_batch(next, &mut f.commands);
+        assert_eq!(f.actor.requests_queue.iter().map(|r| r.request_token).collect::<Vec<_>>(), [11, 12]);
+        assert!(f.actor.running_requests.is_empty());
+    }
+
+    #[test]
+    fn oversized_download_fails_once_but_can_fit_a_premium_lane() {
+        let ct = ConnectionType::Download;
+        for premium in [false, true] {
+            let mut f = Fixture::new();
+            f.actor.current_user_id = 7;
+            f.actor.current_user_premium = premium;
+            f.actor.network_available = true;
+            let mut writer = ready_dc(&mut f.actor, 2, ct);
+            f.handle.send_java_request(TlBool::TRUE_CONSTRUCTOR.to_le_bytes().to_vec(),
+                request_flag::DOWNLOAD_BYTE_BUDGET, 2, ct as u32, true, 11, 8 * 1024 * 1024 + 1);
+            f.bind(11);
+            f.actor.handle_cmd(f.commands.try_recv().unwrap());
+            f.actor.process_request_queue(0, 0, None);
+            assert!(f.actor.requests_queue.is_empty());
+            assert_eq!(writer.try_recv().is_ok(), premium);
+            if premium {
+                assert!(f.completions().is_empty());
+                assert_eq!(f.actor.running_requests.len(), 1);
+            } else {
+                assert_eq!(f.completions(), [Completion { token: 11, code: -1004, dc: 2, response: None }]);
+                assert!(!f.actor.guids_by_requests.contains_key(&11));
+                assert!(f.actor.running_requests.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn control_channels_reject_java_rpc_before_reserving_a_token() {
+        let mut f = Fixture::new();
+        for ct in [ConnectionType::Push, ConnectionType::Proxy] {
+            assert_eq!(f.handle.send_java_request(vec![0; 4], 0, 2, ct as u32, true, 11, 0), 0);
+        }
+        assert!(f.commands.try_recv().is_err());
+        assert_eq!(f.handle.send_java_request(vec![0; 4], 0, 2, ConnectionType::Generic as u32, true, 11, 0), 11);
     }
 
     #[test]
