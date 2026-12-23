@@ -234,10 +234,14 @@ object InterfaceStyle {
     }
 
     @JvmStatic fun applyColors(colors: SparseIntArray, dark: Boolean, roles: StylePalettes.Roles? = null, accent: Int = 0) {
-        val style = current()
+        palette = mapPalette(colors, dark, roles, accent, current())
+    }
+
+    // Building a color table must not change the active Compose palette.
+    private fun mapPalette(colors: SparseIntArray, dark: Boolean, roles: StylePalettes.Roles?, accent: Int, style: Int): Palette {
         val custom = if (accent != 0 && roles != null) Color(accent).readableOn(Color(roles.surface)) else null
         val onCustom = custom?.let { Color.White.readableOn(it) }
-        val scheme = if (!isMaterial()) null else if (roles == null) {
+        val scheme = if (style != Appearance.UI_STYLE_MATERIAL3) null else if (roles == null) {
             materialColors(ApplicationLoader.applicationContext, dark, true)
         } else materialPalette(roles, dark).let { base ->
             if (custom == null) base else base.copy(primary = custom, onPrimary = requireNotNull(onCustom), surfaceTint = custom)
@@ -366,6 +370,9 @@ object InterfaceStyle {
         }
         if (isMiuix()) applyMiuixChrome(colors, dark, if (roles == null) mi.surface.toArgb() else null)
         // Native/Material overrides can change the bubble colors. Compare the final palette.
+        fun link(key: Int, bubble: Int) = ThemeHairline.readableText(colors.get(key), colors.get(bubble))
+        put(link(Theme.key_chat_messageLinkIn, Theme.key_chat_inBubble), Theme.key_chat_messageLinkIn)
+        put(link(Theme.key_chat_messageLinkOut, Theme.key_chat_outBubble), Theme.key_chat_messageLinkOut)
         fun outline(key: Int) = ThemeHairline.onWallpaper(
             colors.get(key), colors.get(Theme.key_chat_wallpaper, canvas),
             colors.get(Theme.key_chat_wallpaper_gradient_to1), colors.get(Theme.key_chat_wallpaper_gradient_to2),
@@ -373,7 +380,7 @@ object InterfaceStyle {
         )
         put(outline(Theme.key_chat_inBubble), Theme.key_chat_inBubbleShadow)
         put(outline(Theme.key_chat_outBubble), Theme.key_chat_outBubbleShadow)
-        palette = Palette(dark, roles != null || accent != 0, scheme, if (isMiuix()) mi else null)
+        return Palette(dark, roles != null || accent != 0, scheme, if (isMiuix()) mi else null)
     }
 
     fun showPicker(fragment: BaseFragment, selected: Int, onSelect: (Int) -> Unit): Boolean {

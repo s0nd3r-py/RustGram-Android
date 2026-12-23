@@ -1486,22 +1486,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     Ok(result)
 }
 
-#[inline]
-fn srgb_channel_to_linear(c: u8) -> f32 {
-    let v = (c as f32) / 255.0;
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 fn relative_luminance(argb: i32) -> f32 {
-    let u = argb as u32;
-    let r = srgb_channel_to_linear(((u >> 16) & 0xFF) as u8);
-    let g = srgb_channel_to_linear(((u >> 8) & 0xFF) as u8);
-    let b = srgb_channel_to_linear((u & 0xFF) as u8);
-    0.2126 * r + 0.7152 * g + 0.0722 * b
+    crate::theme_engine::relative_luminance(argb as u32)
 }
 
 fn contrast_ratio(c1: i32, c2: i32) -> f32 {

@@ -1,6 +1,6 @@
 package me.s0nd3r.rustgram.design;
 
-/** One physical pixel only when a surface and its actual backdrop are close in luminance. */
+/** Shared sRGB contrast calculations for theme previews and Telegram drawing colors. */
 public final class ThemeHairline {
     private static final float[] LINEAR = new float[256];
     static {
@@ -36,14 +36,46 @@ public final class ThemeHairline {
         return ((source & 255) * alpha + (background & 255) * (255 - alpha) + 127) / 255;
     }
 
+    private static int composite(int source, int background, int alpha) {
+        return 0xff000000 | compositeChannel(source >> 16, background >> 16, alpha) << 16
+                | compositeChannel(source >> 8, background >> 8, alpha) << 8
+                | compositeChannel(source, background, alpha);
+    }
+
+    private static boolean readable(int foreground, float bg) {
+        float fg = luminance(foreground) + .05f;
+        return Math.max(fg, bg) >= 4.5f * Math.min(fg, bg);
+    }
+
+    /** Preserve the accent when possible, otherwise tint just enough for normal text. */
+    public static int readableText(int preferred, int background) {
+        float bg = luminance(background) + .05f;
+        int color = (preferred >>> 24) == 255 ? preferred : composite(preferred, background, preferred >>> 24);
+        if (readable(color, bg)) return color;
+        int target = bg * bg < 1.05f * .05f ? 0xffffffff : 0xff000000;
+        int low = 0, high = 255;
+        while (high - low > 1) {
+            int middle = (low + high) >>> 1;
+            if (readable(composite(target, color, middle), bg)) high = middle;
+            else low = middle;
+        }
+        return composite(target, color, high);
+    }
+
+    /** Telegram replaces the whole fill when selected. Never leave the text on a translucent swatch. */
+    public static int selectedBubble(int color, int accent, int text) {
+        float ink = luminance(text) + .05f;
+        int selected = composite(accent, color, 41);
+        if (readable(selected, ink)) return selected;
+        int target = luminance(color) < luminance(text) ? 0xff000000 : 0xffffffff;
+        return composite(target, color, 41);
+    }
+
+    /** A single physical pixel is enough for adjacent surfaces that blend together. */
     public static int between(int surface, int background) {
         int alpha = surface >>> 24;
         if (alpha < 48 || (background >>> 24) < 48) return 0;
-        if (alpha < 255) {
-            surface = compositeChannel(surface >> 16, background >> 16, alpha) << 16
-                    | compositeChannel(surface >> 8, background >> 8, alpha) << 8
-                    | compositeChannel(surface, background, alpha);
-        }
+        if (alpha < 255) surface = composite(surface, background, alpha);
         float fg = luminance(surface) + .05f;
         float bg = luminance(background) + .05f;
         if (Math.max(fg, bg) >= Math.min(fg, bg) * 1.25f) return 0;

@@ -6,6 +6,7 @@ import android.view.View
 import me.s0nd3r.rustgram.design.InterfaceStyle
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens
 import me.s0nd3r.rustgram.design.StylePalettes
+import me.s0nd3r.rustgram.design.ThemeHairline
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -413,8 +414,10 @@ object RustThemeController {
     }
 
     private fun applyRustPalette(colors: SparseIntArray, currentDark: Boolean) {
-        val rawPresetId = selectedPickerId()
-        val customAccent = CherrygramAppearanceConfig.effectiveCustomAccentArgb
+        mapRustPalette(colors, currentDark, selectedPickerId(), CherrygramAppearanceConfig.effectiveCustomAccentArgb)
+    }
+
+    private fun mapRustPalette(colors: SparseIntArray, currentDark: Boolean, rawPresetId: String, customAccent: Int) {
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             autoPresetId(currentDark)
         } else {
@@ -443,9 +446,10 @@ object RustThemeController {
         val canvas = sheet.canvasArgb.toInt()
         val surface = sheet.surfaceArgb.toInt()
         val card = sheet.cardArgb.toInt()
-        val textPrimary = sheet.textPrimaryArgb.toInt()
-        val textSecondary = sheet.textSecondaryArgb.toInt()
+        val textPrimary = ThemeHairline.readableText(sheet.textPrimaryArgb.toInt(), surface)
+        val textSecondary = ThemeHairline.readableText(sheet.textSecondaryArgb.toInt(), surface)
         val accent = sheet.accentArgb.toInt()
+        val accentText = ThemeHairline.readableText(accent, surface)
         val bubbleOut = sheet.bubbleOutArgb.toInt()
         val bubbleIn = sheet.bubbleInArgb.toInt()
         val actionBar = sheet.actionBarArgb.toInt()
@@ -493,7 +497,7 @@ object RustThemeController {
             colors.put(Theme.key_radioBackgroundChecked, accent)
             colors.put(Theme.key_dialogRadioBackground, textSecondary)
             colors.put(Theme.key_dialogRadioBackgroundChecked, accent)
-            colors.put(Theme.key_dialogButton, accent)
+            colors.put(Theme.key_dialogButton, accentText)
             return
         }
 
@@ -524,24 +528,24 @@ object RustThemeController {
         colors.put(Theme.key_windowBackgroundWhiteGrayText6, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteGrayText7, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteGrayText8, textSecondary)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText2, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText3, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText4, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText5, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText6, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText7, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, accent)
-        colors.put(Theme.key_windowBackgroundWhiteLinkText, accent)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText2, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText3, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText4, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText5, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText6, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText7, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteLinkText, accentText)
         colors.put(Theme.key_windowBackgroundWhiteLinkSelection, selector)
-        colors.put(Theme.key_windowBackgroundWhiteValueText, accent)
+        colors.put(Theme.key_windowBackgroundWhiteValueText, accentText)
         colors.put(Theme.key_windowBackgroundWhiteHintText, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteInputField, divider)
         colors.put(Theme.key_windowBackgroundWhiteInputFieldActivated, accent)
         colors.put(Theme.key_emptyListPlaceholder, textSecondary)
 
-        val actionBarText = if (sheet.dark || !isLightColor(actionBar)) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()
-        val actionBarSubText = if (sheet.dark || !isLightColor(actionBar)) 0xB8FFFFFF.toInt() else textSecondary
+        val actionBarText = ThemeHairline.readableText(if (sheet.dark) -1 else 0xFF1C1C1E.toInt(), actionBar)
+        val actionBarSubText = ThemeHairline.readableText(if (sheet.dark) 0xB8FFFFFF.toInt() else textSecondary, actionBar)
 
         colors.put(Theme.key_actionBarDefault, actionBar)
         colors.put(Theme.key_actionBarDefaultArchived, actionBar)
@@ -595,8 +599,6 @@ object RustThemeController {
         colors.put(Theme.key_radioBackgroundChecked, accent)
         colors.put(Theme.key_dialogRadioBackground, textSecondary)
         colors.put(Theme.key_dialogRadioBackgroundChecked, accent)
-        colors.put(Theme.key_dialogButton, accent)
-        colors.put(Theme.key_dialogTextBlue2, accent)
         colors.put(Theme.key_windowBackgroundChecked, accent)
         colors.put(Theme.key_windowBackgroundCheckText, badgeText)
 
@@ -678,25 +680,19 @@ object RustThemeController {
         colors.put(Theme.key_avatar_backgroundInProfileBlue, actionBar)
         colors.put(Theme.key_avatar_subtitleInProfileBlue, textSecondary)
 
-        val inNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(bubbleIn, canvas) < 1.35
-        val outNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(bubbleOut, canvas) < 1.35
-        val panelNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(surface, canvas) < 1.35
-        val outIsDark = !isLightColor(bubbleOut)
-        val outTextColor = if (outIsDark) 0xFFFFFFFF.toInt() else textPrimary
-        val outSubTextColor = if (outIsDark) 0xCCFFFFFF.toInt() else textSecondary
-        // Harmonious readable link color derived from the palette accent blended for contrast on bubbleOut.
-        val outLinkColor = if (outIsDark) {
-            androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFFFFFFFF.toInt(), 0.55f)
-        } else {
-            androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFF000000.toInt(), 0.25f)
-        }
+        val inTextColor = ThemeHairline.readableText(textPrimary, bubbleIn)
+        val outTextColor = ThemeHairline.readableText(if (sheet.dark) -1 else textPrimary, bubbleOut)
+        val inLinkColor = ThemeHairline.readableText(accent, bubbleIn)
+        val outLinkColor = ThemeHairline.readableText(accent, bubbleOut)
+        val inSubTextColor = ThemeHairline.readableText(textSecondary, bubbleIn)
+        val outSubTextColor = ThemeHairline.readableText(if (sheet.dark) 0xCCFFFFFF.toInt() else textSecondary, bubbleOut)
 
         colors.put(Theme.key_chat_wallpaper, canvas)
         colors.put(Theme.key_chat_wallpaper_gradient_to1, wpTop)
         colors.put(Theme.key_chat_wallpaper_gradient_to2, wpBottom)
         colors.put(Theme.key_chat_wallpaper_gradient_to3, canvas)
         colors.put(Theme.key_chat_messagePanelBackground, surface)
-        colors.put(Theme.key_chat_messagePanelShadow, if (panelNeedsHairline) glassHairline else divider)
+        colors.put(Theme.key_chat_messagePanelShadow, ThemeHairline.between(surface, canvas))
         colors.put(Theme.key_chat_messagePanelText, textPrimary)
         colors.put(Theme.key_chat_messagePanelHint, textSecondary)
         colors.put(Theme.key_chat_messagePanelIcons, textSecondary)
@@ -705,47 +701,47 @@ object RustThemeController {
         colors.put(Theme.key_chat_emojiPanelIcon, textSecondary)
         colors.put(Theme.key_chat_emojiPanelIconSelected, accent)
         colors.put(Theme.key_chat_inBubble, bubbleIn)
-        colors.put(Theme.key_chat_inBubbleSelected, Theme.multAlpha(accent, 0.24f))
-        colors.put(Theme.key_chat_inBubbleShadow, if (inNeedsHairline) glassHairline else divider)
+        colors.put(Theme.key_chat_inBubbleSelected, ThemeHairline.selectedBubble(bubbleIn, accent, inTextColor))
+        colors.put(Theme.key_chat_inBubbleShadow, ThemeHairline.onWallpaper(bubbleIn, canvas, wpTop, wpBottom, canvas))
         colors.put(Theme.key_chat_outBubble, bubbleOut)
-        colors.put(Theme.key_chat_outBubbleGradient1, bubbleOut)
-        colors.put(Theme.key_chat_outBubbleGradient2, bubbleOut)
+        colors.put(Theme.key_chat_outBubbleGradient1, 0)
+        colors.put(Theme.key_chat_outBubbleGradient2, 0)
         colors.put(Theme.key_chat_outBubbleGradient3, 0)
         colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
-        colors.put(Theme.key_chat_outBubbleSelected, Theme.multAlpha(accent, 0.36f))
+        colors.put(Theme.key_chat_outBubbleSelected, ThemeHairline.selectedBubble(bubbleOut, accent, outTextColor))
         colors.put(Theme.key_chat_outBubbleGradientSelectedOverlay, Theme.multAlpha(accent, 0.24f))
-        colors.put(Theme.key_chat_outBubbleShadow, if (outNeedsHairline) glassHairline else divider)
-        colors.put(Theme.key_chat_messageTextIn, textPrimary)
+        colors.put(Theme.key_chat_outBubbleShadow, ThemeHairline.onWallpaper(bubbleOut, canvas, wpTop, wpBottom, canvas))
+        colors.put(Theme.key_chat_messageTextIn, inTextColor)
         colors.put(Theme.key_chat_messageTextOut, outTextColor)
-        colors.put(Theme.key_chat_messageLinkIn, accent)
+        colors.put(Theme.key_chat_messageLinkIn, inLinkColor)
         colors.put(Theme.key_chat_messageLinkOut, outLinkColor)
-        colors.put(Theme.key_chat_inTimeText, textSecondary)
+        colors.put(Theme.key_chat_inTimeText, inSubTextColor)
         colors.put(Theme.key_chat_outTimeText, outSubTextColor)
-        colors.put(Theme.key_chat_inTimeSelectedText, textPrimary)
+        colors.put(Theme.key_chat_inTimeSelectedText, inTextColor)
         colors.put(Theme.key_chat_outTimeSelectedText, outTextColor)
         colors.put(Theme.key_chat_inReplyLine, accent)
         colors.put(Theme.key_chat_outReplyLine, outLinkColor)
-        colors.put(Theme.key_chat_inReplyNameText, accent)
+        colors.put(Theme.key_chat_inReplyNameText, inLinkColor)
         colors.put(Theme.key_chat_outReplyNameText, outTextColor)
-        colors.put(Theme.key_chat_inReplyMessageText, textPrimary)
-        colors.put(Theme.key_chat_outReplyMessageText, if (outIsDark) 0xFFE8E8E8.toInt() else textPrimary)
+        colors.put(Theme.key_chat_inReplyMessageText, inTextColor)
+        colors.put(Theme.key_chat_outReplyMessageText, outTextColor)
         colors.put(Theme.key_chat_inPreviewLine, accent)
         colors.put(Theme.key_chat_outPreviewLine, outLinkColor)
         colors.put(Theme.key_chat_outSentCheck, outTextColor)
         colors.put(Theme.key_chat_outSentCheckSelected, outTextColor)
-        colors.put(Theme.key_chat_inSiteNameText, accent)
+        colors.put(Theme.key_chat_inSiteNameText, inLinkColor)
         colors.put(Theme.key_chat_outSiteNameText, outLinkColor)
 
         colors.put(Theme.key_dialogBackground, surface)
         colors.put(Theme.key_dialogBackgroundGray, canvas)
         colors.put(Theme.key_dialogTextBlack, textPrimary)
-        colors.put(Theme.key_dialogTextLink, accent)
+        colors.put(Theme.key_dialogTextLink, accentText)
         colors.put(Theme.key_dialogTextGray, textSecondary)
         colors.put(Theme.key_dialogTextGray2, textSecondary)
         colors.put(Theme.key_dialogTextGray3, textSecondary)
-        colors.put(Theme.key_dialogTextBlue, accent)
-        colors.put(Theme.key_dialogTextBlue2, accent)
-        colors.put(Theme.key_dialogButton, accent)
+        colors.put(Theme.key_dialogTextBlue, accentText)
+        colors.put(Theme.key_dialogTextBlue2, accentText)
+        colors.put(Theme.key_dialogButton, accentText)
         colors.put(Theme.key_dialogButtonSelector, selector)
         colors.put(Theme.key_dialogIcon, textSecondary)
         colors.put(Theme.key_sheet_scrollUp, divider)
@@ -760,10 +756,4 @@ object RustThemeController {
         colors.put(Theme.key_profile_actionBackground, card)
     }
 
-    private fun isLightColor(color: Int): Boolean {
-        val r = ((color shr 16) and 0xFF) / 255.0
-        val g = ((color shr 8) and 0xFF) / 255.0
-        val b = (color and 0xFF) / 255.0
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.55
-    }
 }

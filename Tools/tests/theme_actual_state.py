@@ -324,6 +324,27 @@ class PickerRows {
    throw new AssertionError("Low contrast theme selection on " + Integer.toHexString(background));
   }
  }
+ static double contrast(int foreground, int background) {
+  double ratio = luminance(foreground) / luminance(background);
+  return Math.max(ratio, 1 / ratio);
+ }
+ static void verifyBubble(int fill, int background, int accent, int preferred) {
+  int ink = ThemeHairline.readableText(preferred, fill);
+  int link = ThemeHairline.readableText(accent, fill);
+  int selected = ThemeHairline.selectedBubble(fill, accent, ink);
+  if ((ink >>> 24) != 255 || (link >>> 24) != 255 || (selected >>> 24) != 255
+      || contrast(ink, fill) < 4.49999 || contrast(link, fill) < 4.49999 || contrast(ink, selected) < 4.49999)
+   throw new AssertionError("Unreadable bubble " + Integer.toHexString(fill));
+  if (contrast(preferred, fill) >= 4.50001 && ink != preferred)
+   throw new AssertionError("Already legible text was changed");
+  verifyOutline(fill, background);
+ }
+ static void verifyOutline(int fill, int background) {
+  int expected = contrast(fill, background) >= 1.25 ? 0 : luminance(background) < .42 ? 0x1effffff : 0x15000000;
+  if (ThemeHairline.between(fill, background) != expected
+      || ThemeHairline.onWallpaper(fill, 0, 0, 0, background) != expected)
+   throw new AssertionError("Incorrect surface/gradient outline on " + Integer.toHexString(background));
+ }
  static void checkWallpaperSize() {
   long cap = 8_388_608L;
   if (wallpaperSampleSize(0, 800, cap) != 0 || wallpaperSampleSize(400, -1, cap) != 0
@@ -346,6 +367,12 @@ class PickerRows {
    for (var preset : StylePalettes.forStyle(style)) {
     for (boolean dark : new boolean[] {false, true}) {
      var c = preset.colors(dark);
+     verifyBubble(c.incoming, c.background, c.primary, c.onIncoming);
+     verifyBubble(c.outgoing, c.background, c.primary, c.onOutgoing);
+     verifyOutline(c.surface, c.background);
+     verifyOutline(c.container, c.background);
+     verifyOutline(c.selected, c.container);
+     verifyOutline(c.primary, c.surface);
      for (int color : new int[] {c.surface, c.container, c.incoming, c.outgoing, c.primary}) {
       verifySelection(c.outgoing, c.primary, color);
       verifySelection(0, 0, color);
@@ -356,6 +383,12 @@ class PickerRows {
      count++;
     }
    }
+  }
+  for (int gray = 0; gray <= 255; gray++) {
+   int color = 0xff000000 | gray * 0x010101;
+   verifyBubble(color, 0xff8b8b8b, 0xff777777, color);
+   int ink = ThemeHairline.readableText(gray << 24 | 0xffffff, color);
+   if ((ink >>> 24) != 255 || contrast(ink, color) < 4.49999) throw new AssertionError("alpha=" + gray);
   }
   if (count != 84 || ThemeHairline.between(0xffffffff, 0xff000000) != 0 ||
       ThemeHairline.between(0x40ffffff, 0xffeeeeee) == 0) throw new AssertionError("contrast gate");

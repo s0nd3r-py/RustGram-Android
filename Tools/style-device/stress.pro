@@ -92,3 +92,13 @@
 -keep interface org.telegram.tgnet.RequestDelegate { *; }
 -keep class org.telegram.tgnet.TLRPC$TL_help_getConfig { public <init>(); }
 -keep class uz.unnarsx.cherrygram.profile.CGProfileGiftsView$GiftItem { *** drawAlpha; *** bounds; }
+
+# Compare production palette roles after mapping them into Android theme keys.
+-keep class me.s0nd3r.rustgram.design.StylePalettes { public static *** forStyle(...); }
+-keep class me.s0nd3r.rustgram.design.StylePalettes$Preset { public *** id; public *** colors(...); }
+-keep class me.s0nd3r.rustgram.design.StylePalettes$Roles { public <fields>; }
+-keepclassmembers class me.s0nd3r.rustgram.design.InterfaceStyle { *** INSTANCE; *** mapPalette(...); }
+-keep class me.s0nd3r.rustgram.design.ThemeHairline { public static *** between(...); public static *** selectionMark(...); }
+-keepclassmembers class me.s0nd3r.rustgram.core.RustThemeController { *** INSTANCE; *** mapRustPalette(...); *** getAvailablePresets(...); }
+-keep class me.s0nd3r.rustgram.core.RustThemePreset { public *** getId(); public *** getDark(); }
+-keepclassmembers class org.telegram.ui.ActionBar.Theme { public static *** key_chat_inBubble*; public static *** key_chat_messageText*; public static *** key_chat_messageLink*; public static *** key_windowBackgroundWhite; public static *** key_windowBackgroundWhiteBlackText; public static *** key_windowBackgroundGray; public static *** key_chats_unreadCounter*; }

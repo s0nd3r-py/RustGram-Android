@@ -47,10 +47,19 @@ pub struct RustThemeStyleSheet {
     pub tab_inactive_argb: u32,
 }
 
+/// WCAG relative luminance of an opaque sRGB color, shared by native themes and iOS import.
 pub fn relative_luminance(argb: u32) -> f32 {
-    let r = ((argb >> 16) & 0xFF) as f32 / 255.0;
-    let g = ((argb >> 8) & 0xFF) as f32 / 255.0;
-    let b = (argb & 0xFF) as f32 / 255.0;
+    let linear = |channel: u8| {
+        let v = channel as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let r = linear((argb >> 16) as u8);
+    let g = linear((argb >> 8) as u8);
+    let b = linear(argb as u8);
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
@@ -350,10 +359,15 @@ pub fn compile_style_sheet(
         _ => (12.0, 17.0, 0.5, false, true, true, true, true, 1),
     };
 
-    let badge_text_argb = if relative_luminance(accent) > 0.56 {
+    // Keep the original graphite ink on light backgrounds when readable. In the
+    // narrow middle range only pure black meets 4.5:1 against the accent.
+    let badge_luminance = relative_luminance(accent) + 0.05;
+    let badge_text_argb = if badge_luminance * badge_luminance < 1.05 * 0.05 {
+        0xFFFF_FFFF
+    } else if badge_luminance >= 4.5 * (relative_luminance(0xFF11_1111) + 0.05) {
         0xFF11_1111
     } else {
-        0xFFFF_FFFF
+        0xFF00_0000
     };
 
     let (
@@ -487,7 +501,25 @@ pub fn compile_style_sheet(
 
 #[cfg(test)]
 mod tests {
-    use super::compile_style_sheet;
+    use super::{all_theme_presets, compile_style_sheet, relative_luminance, RustThemeStyleSheet};
+
+    #[test]
+    fn unread_badge_text_stays_readable_on_presets_and_custom_accents() {
+        let check = |sheet: RustThemeStyleSheet| {
+            let ink = relative_luminance(sheet.badge_text_argb) + 0.05;
+            let fill = relative_luminance(sheet.accent_argb) + 0.05;
+            assert!(ink.max(fill) / ink.min(fill) >= 4.5, "{:08x}", sheet.accent_argb);
+        };
+        assert!((relative_luminance(0xFF80_8080) - 0.21586).abs() < 0.00001);
+        let presets = all_theme_presets();
+        assert_eq!(presets.len(), 14);
+        for preset in presets {
+            check(compile_style_sheet(2, preset.dark, &preset.id, 0));
+        }
+        for gray in 0..=255 {
+            check(compile_style_sheet(2, false, "", 0xFF00_0000 | gray * 0x010101));
+        }
+    }
 
     #[test]
     fn theme_style_metrics_are_independent_of_palette() {

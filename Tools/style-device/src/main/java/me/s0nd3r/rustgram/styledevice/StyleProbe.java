@@ -438,6 +438,7 @@ public final class StyleProbe extends Instrumentation {
         if (!baseline) {
             stressIosTheme();
             stressProfileCustomization();
+            PaletteProbe.run(this, this::mark);
         }
     }
 
