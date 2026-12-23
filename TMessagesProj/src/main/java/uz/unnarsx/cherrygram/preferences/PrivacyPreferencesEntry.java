@@ -38,11 +38,9 @@ import java.util.Set;
 
 import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
-import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
-import uz.unnarsx.cherrygram.misc.Constants;
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
@@ -60,7 +58,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
     private final int deleteAccountRow = 11;
 
-    private final int hideArchivedStoriesRow = 1390;
+    private final int hideArchivedStoriesRow = 10;
     private final int ghostDontReadRow = 12;
     private final int ghostDontTypingRow = 13;
     private final int saveDeletedMsgsRow = 14;
@@ -73,7 +71,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private boolean expandedBiometricSection = false;
 
     private static final Set<String> BIOMETRIC_SECTION_SLUGS = Set.of(
-            ""
+            "lockChats", "lockSecretChats", "lockArchivedChats"
     );
 
     @Override
@@ -89,11 +87,10 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.FilterChats)));
-        if ((CherrygramCoreConfig.isStandalonePremiumBuild() || CherrygramCoreConfig.isDevBuild()) && (getUserConfig().clientUserId == 6578415824L || getUserConfig().clientUserId == Constants.RustGram_Owner)) {
-            items.add(SettingsHelper.asSwitchCG(hideArchivedStoriesRow, "Скрыть архивированные истории", "Скрывает раздел архивированных историй в профиле")
-                    .setChecked(CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories())
-            );
-        }
+        items.add(SettingsHelper.asSwitchCG(hideArchivedStoriesRow, getString(R.string.RG_CompactHideArchivedStories),
+                        getString(R.string.RG_CompactHideArchivedStoriesInfo))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories())
+                .slug("hideArchivedStories"));
         items.add(SettingsHelper.asSwitchCG(hideArchiveFromChatsListRow, getString(R.string.SP_HideArchive), getString(R.string.SP_HideArchive_Desc))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList())
                 .slug("hideArchive")
@@ -132,17 +129,17 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             if (expandedBiometricSection) {
                 items.add(UItem.asRoundCheckbox(askBiometricsToOpenChatsRow, getString(R.string.FilterChats))
                         .setChecked(CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat())
-                        .setPad(1)
+                        .setPad(1).slug("lockChats")
                 );
 
                 items.add(UItem.asRoundCheckbox(askBiometricsToOpenSecretChatsRow, getString(R.string.SecretChat))
                         .setChecked(CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenEncrypted())
-                        .setPad(1)
+                        .setPad(1).slug("lockSecretChats")
                 );
 
                 items.add(UItem.asRoundCheckbox(askBiometricsToOpenArchivedChatsRow, getString(R.string.ArchivedChats))
                         .setChecked(CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenArchive())
-                        .setPad(1)
+                        .setPad(1).slug("lockArchivedChats")
                 );
             }
 
@@ -194,14 +191,8 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
 
-        UItem deleteAccountButton = UItem.asButton(
-                deleteAccountRow,
-                R.drawable.msg_delete,
-                getString(R.string.SP_DeleteAccount)
-        );
-        deleteAccountButton.slug("deleteAccount");
-        deleteAccountButton.red = true;
-        items.add(deleteAccountButton);
+        items.add(UItem.asButton(deleteAccountRow, R.drawable.msg_delete, getString(R.string.SP_DeleteAccount))
+                .red().slug("deleteAccount"));
         items.add(UItem.asShadow(null));
     }
 

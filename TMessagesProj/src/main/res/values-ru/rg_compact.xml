@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_CompactEnterKey">Введите ключ API</string>
+    <string name="RG_CompactEnterModel">Идентификатор модели</string>
+    <string name="RG_CompactPromptHint">Введите инструкции</string>
+    <string name="RG_CompactGetKey"><![CDATA[<a href="https://aistudio.google.com/apikey">Получить ключ API</a>]]></string>
+    <string name="RG_CompactModelHelp"><![CDATA[<a href="https://ai.google.dev/gemini-api/docs/models">Доступные модели</a>]]></string>
+    <string name="RG_CompactServerInfo">Этот сервер получит ключ API и запросы. Оставьте поле пустым, чтобы использовать сервер Google.</string>
+    <string name="RG_CompactHideArchivedStories">Скрыть архив историй</string>
+    <string name="RG_CompactHideArchivedStoriesInfo">Скрывает вкладку архива в вашем профиле.</string>
+    <string name="RG_CompactCustomIcon">Своя иконка</string>
+    <string name="RG_CompactShortcutInfo">Своё изображение можно использовать для ярлыка на главном экране.</string>
+    <string name="RG_CompactChooseIcon">Выбрать изображение</string>
+    <string name="RG_CompactReplaceIcon">Изменить изображение</string>
+    <string name="RG_CompactRemoveIcon">Удалить изображение</string>
+    <string name="RG_CompactPinUnavailable">Не удалось добавить ярлык на главный экран.</string>
+    <string name="RG_CompactIconInvalid">Выберите изображение до 16 МБ.</string>
+</resources>

@@ -14,19 +14,12 @@
 
 package uz.unnarsx.cherrygram.preferences;
 
-import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
@@ -42,25 +35,20 @@ import org.telegram.ui.Cells.SettingsSearchCell;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ItemOptions;
-import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.ProfileActivity;
 
 import java.util.ArrayList;
 
-import me.s0nd3r.rustgram.core.RustCustomIconManager;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.Crashlytics;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
-import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
 import uz.unnarsx.cherrygram.preferences.helpers.CGSettingsSearch;
 
 public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
-    private final int headerRow = 0;
     private final int generalRow = 1;
     private final int appearanceRow = 2;
     private final int chatsRow = 3;
@@ -77,7 +65,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     private CGSettingsSearch search;
     private boolean searchActive;
-    private LinearLayout headerCardView;
 
     @Override
     protected CharSequence getTitle() {
@@ -91,8 +78,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     public View createView(Context context) {
-        headerCardView = buildHeaderCard(context);
-
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -160,49 +145,11 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         return super.createView(context);
     }
 
-    private LinearLayout buildHeaderCard(Context context) {
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(dp(20), dp(18), dp(20), dp(18));
-
-        ImageView iconView = new ImageView(context);
-        iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Bitmap customBmp = RustCustomIconManager.isCustomIconActive() ? RustCustomIconManager.loadBitmap(256) : null;
-        if (customBmp != null) {
-            iconView.setImageBitmap(customBmp);
-            iconView.setClipToOutline(true);
-            iconView.setBackground(Theme.createRoundRectDrawable(dp(18), 0));
-        } else {
-            iconView.setImageDrawable(new LauncherIconDrawable(context, LauncherIconController.getCurrentIcon(), dp(72)));
-        }
-        box.addView(iconView, LayoutHelper.createLinear(72, 72, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 10));
-
-        TextView titleTv = new TextView(context);
-        titleTv.setText("RustGram");
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
-        titleTv.setTypeface(AndroidUtilities.bold());
-        titleTv.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        box.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 2));
-
-        TextView subTv = new TextView(context);
-        subTv.setText("v" + BuildVars.BUILD_VERSION_STRING);
-        subTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
-        subTv.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-        box.addView(subTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
-
-        return box;
-    }
-
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         if (searchActive) {
             search.fillItems(items);
             return;
-        }
-
-        if (headerCardView != null) {
-            items.add(UItem.asCustomShadow(headerRow, headerCardView));
         }
 
         items.add(UItem.asHeader(getString(R.string.RG_Categories)));
@@ -217,7 +164,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Links)));
-        items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About))
+        items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About), BuildVars.BUILD_VERSION_STRING)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
         items.add(UItem.asButton(sourceCodeRow, R.drawable.msg_link, getString(R.string.RG_SourceCode), "GitHub"));
         items.add(UItem.asShadow(null));

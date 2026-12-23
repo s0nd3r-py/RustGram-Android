@@ -3661,6 +3661,11 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         return false;
     }
 
+    // Hiding a profile tab must leave the standalone archive and story picker usable.
+    private boolean includeStoriesArchive() {
+        return isArchivedOnlyStoriesView() || isStoriesView() && !CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories();
+    }
+
     protected boolean includeStories() {
         return showStoriesCG();
     }
@@ -3821,9 +3826,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     }
 
     private MediaPage getMediaPage(int type) {
-        if (type == TAB_ARCHIVED_STORIES && CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories()) {
-            return null;
-        }
         for (int i = 0; i < mediaPages.length; i++) {
             if (mediaPages[i] != null && mediaPages[i].selectedType == type) {
                 return mediaPages[i];
@@ -6957,7 +6959,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     scrollSlidingTextTabStrip.animationDuration = 420;
                 } else {
                     tabs.add(new Pair(TAB_STORIES, getString(R.string.ProfileStories)));
-                    if (isStoriesView()) {
+                    if (includeStoriesArchive()) {
                         tabs.add(new Pair(TAB_ARCHIVED_STORIES, getString(R.string.ProfileArchivedStories)));
                     }
                 }
@@ -10520,9 +10522,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     }
 
     public int getStoriesCount(int tab) {
-        if (tab == TAB_ARCHIVED_STORIES && CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories()) {
-            return 0;
-        }
         if (isAnyStoryPageType(tab)) {
             StoriesAdapter adapter = storyAlbums_getStoriesAdapterByTabType(tab);
             if (adapter != null && adapter.storiesList != null) {
@@ -10602,7 +10601,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     searchStoriesList = new StoriesController.SearchStoriesList(currentAccount, getStoriesArea());
                 }
                 storiesList = searchStoriesList;
-            } else if (isArchive && !isStoriesView() || !isArchive && isArchivedOnlyStoriesView()) {
+            } else if (isArchive ? !includeStoriesArchive() : isArchivedOnlyStoriesView()) {
                 storiesList = null;
             } else {
                 boolean isBot = false;

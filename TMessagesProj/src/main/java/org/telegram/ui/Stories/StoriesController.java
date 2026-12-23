@@ -90,7 +90,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 
 public class StoriesController {
 
@@ -2723,9 +2722,6 @@ public class StoriesController {
 
     @Nullable
     private StoriesList getStoriesList(long dialogId, int type, int albumId, boolean createIfNotExist) {
-        if (type == StoriesList.TYPE_ARCHIVE && CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories()) {
-            return null;
-        }
         if (type == StoriesList.TYPE_ALBUMS && albumId > 0) {
             HashMap<Integer, StoriesList> map = storiesAlbumsLists.get(dialogId);
             if (map == null) {

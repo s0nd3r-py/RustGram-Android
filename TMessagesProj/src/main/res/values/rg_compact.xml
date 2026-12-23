@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_CompactEnterKey">Enter an API key</string>
+    <string name="RG_CompactEnterModel">Model ID</string>
+    <string name="RG_CompactPromptHint">Enter instructions</string>
+    <string name="RG_CompactGetKey"><![CDATA[<a href="https://aistudio.google.com/apikey">Get an API key</a>]]></string>
+    <string name="RG_CompactModelHelp"><![CDATA[<a href="https://ai.google.dev/gemini-api/docs/models">Available models</a>]]></string>
+    <string name="RG_CompactServerInfo">This server receives your API key and requests. Leave blank to use Google.</string>
+    <string name="RG_CompactHideArchivedStories">Hide story archive</string>
+    <string name="RG_CompactHideArchivedStoriesInfo">Hides the archive tab in your profile.</string>
+    <string name="RG_CompactCustomIcon">Custom icon</string>
+    <string name="RG_CompactShortcutInfo">Use a custom image for a Home screen shortcut.</string>
+    <string name="RG_CompactChooseIcon">Choose image</string>
+    <string name="RG_CompactReplaceIcon">Change image</string>
+    <string name="RG_CompactRemoveIcon">Remove image</string>
+    <string name="RG_CompactPinUnavailable">Could not add the shortcut to the Home screen.</string>
+    <string name="RG_CompactIconInvalid">Choose an image up to 16 MB.</string>
+</resources>
