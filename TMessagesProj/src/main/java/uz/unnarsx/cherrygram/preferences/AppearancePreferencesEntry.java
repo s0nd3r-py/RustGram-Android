@@ -497,6 +497,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == clawdCompanionRow) {
             showClawdCompanionDialog(view);
         } else if (item.id == clawdRealtimeRow) {
+            if (!me.s0nd3r.rustgram.presence.RustPresenceSync.petSupportsSync()
+                    && !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync()) {
+                scrollToRow(me.s0nd3r.rustgram.presence.RustPresenceSync.petSupportsChat()
+                        ? "clawdCompanionMode" : "clawdPetMode", null);
+                return;
+            }
             BaseCGPreferencesEntry screen = (BaseCGPreferencesEntry) CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
             screen.scrollToRow("petRealtimeSync", null);
         }
@@ -717,7 +723,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void scrollToRow(String slug, Runnable unknown) {
         boolean needsExpand = false;
-        if (GLARE_EFFECTS_SECTION_SLUG.contains(slug) && !expandedGlareEffectsSectionRow) {
+        if (slug != null && slug.startsWith("clawd") && !expandedClawdSection) {
+            expandedClawdSection = true;
+            needsExpand = true;
+        }
+        if (slug != null && GLARE_EFFECTS_SECTION_SLUG.contains(slug) && !expandedGlareEffectsSectionRow) {
             expandedGlareEffectsSectionRow = true;
             needsExpand = true;
         }

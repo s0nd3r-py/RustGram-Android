@@ -29,12 +29,13 @@ internal object CosmeticsApi {
         body: JSONObject? = null,
         token: String? = null,
         etag: String? = null,
+        allowed: (() -> Boolean)? = null,
         callback: (Response) -> Unit
     ) {
         val executor: Executor = if (path == "/v1/cosmetics/batch") profiles else commands
         executor.execute {
             val response = try {
-                if (!enabled) Response() else execute(method, path, body, token, etag)
+                if (!enabled || allowed?.invoke() == false) Response() else execute(method, path, body, token, etag)
             } catch (_: Exception) {
                 // No exception text or raw responses in logs. They may contain signed Mini App data.
                 Response()

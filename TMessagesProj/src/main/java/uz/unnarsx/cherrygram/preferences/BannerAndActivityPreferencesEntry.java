@@ -102,6 +102,8 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
     private int pendingPermissionRow;
     private String pendingPermissionOrigin;
     private String lastPingText = "";
+    private boolean checkingPing;
+    private int pingGeneration;
 
     @Override
     public boolean onFragmentCreate() {
@@ -157,14 +159,12 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         items.add(SettingsHelper.asSwitchCG(sharePresenceRow, getString(R.string.RG_Presence_Share))
                 .setChecked(owner.getSharePresenceEnabled())
                 .slug("sharePresence"));
-        items.add(UItem.asShadow(null));
 
         // These source preferences remain saved when sharing is switched off.
         if (owner.getSharePresenceEnabled()) {
             items.add(SettingsHelper.asSwitchCG(shareVoiceRow, getString(R.string.RG_Presence_ShareVoice), getString(R.string.RG_Presence_ShareVoice_Desc))
                     .setChecked(owner.getPresenceShareVoice())
                     .slug("shareVoice"));
-            items.add(UItem.asShadow(null));
 
             String gameDesc = RustPresenceManager.hasUsageStatsPermission(getContext())
                     ? null
@@ -176,7 +176,6 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 items.add(UItem.asButton(excludedGamesRow, R.drawable.msg_block, getString(R.string.RG_Presence_GameExclusions))
                         .slug("excludedGames"));
             }
-            items.add(UItem.asShadow(null));
 
             String musicDesc = RustPresenceManager.hasMediaListenerPermission(getContext())
                     ? null
@@ -188,13 +187,19 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 items.add(UItem.asButton(excludedMusicRow, R.drawable.msg_block, getString(R.string.RG_Presence_MusicExclusions))
                         .slug("excludedMusic"));
             }
-            items.add(UItem.asShadow(null));
         }
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
-        items.add(SettingsHelper.asSwitchCG(realtimePetSyncRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
-                .setChecked(owner.getPetRealtimeSync())
-                .slug("petRealtimeSync"));
+        if (RustPresenceSync.petSupportsSync() || owner.getPetRealtimeSync()) {
+            items.add(SettingsHelper.asSwitchCG(realtimePetSyncRow, getString(R.string.RG_ClawdPet_RealtimeSync),
+                            getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
+                    .setChecked(owner.getPetRealtimeSync()).slug("petRealtimeSync"));
+        } else {
+            items.add(UItem.asButton(realtimePetSyncRow, R.drawable.msg_contact,
+                            getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_Mode_Off))
+                    .slug("petRealtimeSync"));
+        }
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Worker_Header)));
@@ -292,7 +297,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (!ownsScreen()) return;
         if (item.id == bannerModeRow) {
-            showBannerModeDialog(view);
+            showBannerModeDialog();
         } else if (item.id == customizeLayoutRow) {
             openBannerLayoutEditor(null);
         } else if (item.id == showOtherBannersRow) {
@@ -317,14 +322,31 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 owner.approvePetSync(null);
                 RustPresenceSync.disconnectPetRoom(null);
                 updateRows(true);
+            } else if (!RustPresenceSync.petSupportsSync()) {
+                BaseCGPreferencesEntry appearance = (BaseCGPreferencesEntry) CherrygramPreferencesNavigator.INSTANCE.createAppearance(this);
+                appearance.scrollToRow(RustPresenceSync.petSupportsChat() ? "clawdCompanionMode" : "clawdPetMode", null);
             } else {
-                confirmSharing(R.string.RG_ClawdPet_RealtimeSync, R.string.RG_CompactSyncPets, null, owner::approvePetSync);
+                confirmSharing(R.string.RG_ClawdPet_RealtimeSync, R.string.RG_CompactSyncPets, null, origin -> {
+                    if (RustPresenceSync.petSupportsSync()) owner.approvePetSync(origin);
+                });
             }
         } else if (item.id == workerUrlRow) {
-            showWorkerUrlDialog(view);
+            showWorkerUrlDialog();
         } else if (item.id == checkPingRow) {
+            String origin = RustPresenceSync.getWorkerUrl();
+            if (origin.isEmpty()) {
+                showWorkerUrlDialog();
+                return;
+            }
+            if (checkingPing) return;
+            checkingPing = true;
+            int generation = ++pingGeneration;
             RustPresenceSync.checkWorkerHealthAsync(rtt -> {
-                if (getContext() == null) return kotlin.Unit.INSTANCE;
+                if (generation != pingGeneration) return kotlin.Unit.INSTANCE;
+                checkingPing = false;
+                if (!resumed || !ownsScreen() || !origin.equals(RustPresenceSync.getWorkerUrl()) || getContext() == null) {
+                    return kotlin.Unit.INSTANCE;
+                }
                 if (rtt >= 0) {
                     lastPingText = formatString(R.string.RG_Worker_PingOk, rtt.intValue());
                     BulletinFactory.of(this).createSuccessBulletin(lastPingText).show();
@@ -332,13 +354,13 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                     lastPingText = getString(R.string.RG_Worker_PingFail);
                     BulletinFactory.of(this).createErrorBulletin(lastPingText).show();
                 }
-                SettingsHelper.updateButtonValue(view, lastPingText);
+                updateRows(false);
                 return kotlin.Unit.INSTANCE;
             });
         }
     }
 
-    private void showBannerModeDialog(View view) {
+    private void showBannerModeDialog() {
         ArrayList<String> titles = new ArrayList<>();
         titles.add(getString(R.string.RG_Banner_Mode_Auto));
         titles.add(getString(R.string.RG_Banner_Mode_Custom));
@@ -357,7 +379,6 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 owner.approveAutoBanner(null);
                 owner.setProfileBannerMode(idx);
                 RustPresenceSync.pushCurrentBannerConfigAsync(currentAccount);
-                SettingsHelper.updateButtonValue(view, getBannerModeLabel());
                 if (previewCard != null) previewCard.reload(true);
                 updateRows(true);
             }
@@ -390,6 +411,8 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
     @Override
     public void onPause() {
         resumed = false;
+        pingGeneration++;
+        checkingPing = false;
         if (previewCard != null) previewCard.setActive(false);
         super.onPause();
     }
@@ -1104,7 +1127,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         showDialog(builder.create());
     }
 
-    private void showWorkerUrlDialog(View rowView) {
+    private void showWorkerUrlDialog() {
         EditTextBoldCursor edit = new EditTextBoldCursor(getContext());
         edit.setText(RustPresenceSync.getWorkerUrl());
         edit.setSingleLine(true);
@@ -1128,6 +1151,8 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             if (!ownsScreen()) return;
             if (!origin.equals(RustPresenceSync.getWorkerUrl())) {
                 RustPresenceSync.setWorkerUrl(origin);
+                pingGeneration++;
+                checkingPing = false;
                 lastPingText = "";
                 updateRows(true);
             }
@@ -1152,6 +1177,9 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         private boolean active;
         private boolean released;
         private boolean assigningAvatar;
+        private UserCosmetics previousStyle;
+        private long styleRevision = -1;
+        private int previousTextColor;
 
         BannerPreview(Context context) {
             super(context);
@@ -1191,12 +1219,22 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             TLRPC.User me = getUserConfig().getCurrentUser();
             if (me == null) return;
             UserCosmetics style = RustCosmeticsManager.getSelfCosmetics(currentAccount);
-            name.setText(UserObject.getUserName(me));
-            RustNameStyleHelper.applyToTextView(name, style,
-                    Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()), AndroidUtilities.bold());
+            String displayName = UserObject.getUserName(me);
+            boolean renamed = !TextUtils.equals(name.getText(), displayName);
+            if (renamed) name.setText(displayName);
+            int color = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
+            long revision = RustCosmeticsManager.currentRevision();
+            if (renamed || !style.equals(previousStyle) || revision != styleRevision || color != previousTextColor) {
+                RustNameStyleHelper.applyToTextView(name, style, color, AndroidUtilities.bold());
+                styleRevision = revision;
+                previousTextColor = color;
+            }
+            if (previousStyle == null || !style.getAvatarShape().equals(previousStyle.getAvatarShape())) {
+                avatar.invalidate();
+            }
+            previousStyle = style;
             particles.setEffect(style.getBannerEffect());
             particles.setBannerHeight(renderer.getBannerVisible() ? getHeight() : 0);
-            avatar.invalidate();
             invalidate();
         }
 

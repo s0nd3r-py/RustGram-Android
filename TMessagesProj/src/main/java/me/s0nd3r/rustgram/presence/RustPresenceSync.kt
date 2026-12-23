@@ -305,14 +305,25 @@ object RustPresenceSync {
     fun isRoomConnected(): Boolean = synchronized(lock) { activeWs?.isOpen == true }
 
     @JvmStatic
+    fun petSupportsChat(): Boolean = when (CherrygramAppearanceConfig.clawdPetMode) {
+        CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE, CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY -> true
+        else -> false
+    }
+
+    @JvmStatic
+    fun petSupportsSync(): Boolean = petSupportsChat() && when (CherrygramAppearanceConfig.clawdCompanionMode) {
+        CherrygramAppearanceConfig.CLAWD_COMPANION_AUTO, CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS -> true
+        else -> false
+    }
+
+    @JvmStatic
     @JvmOverloads
     fun canSharePetRoom(account: Int, myUid: Long, peerUid: Long, origin: String = getWorkerUrl()): Boolean =
             myUid > 0L && peerUid > 0L && myUid != peerUid &&
             origin.isNotEmpty() && origin == getWorkerUrl() && account == UserConfig.selectedAccount &&
             UserConfig.getInstance(account).clientUserId == myUid &&
             CherrygramAppearanceConfig.forOwnerUid(myUid).petRealtimeSync &&
-            CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF &&
-            CherrygramAppearanceConfig.clawdCompanionMode != CherrygramAppearanceConfig.CLAWD_COMPANION_OFF &&
+            petSupportsSync() &&
             !RustControlCenterConfig.isPetSuppressed(peerUid)
 
     @JvmStatic

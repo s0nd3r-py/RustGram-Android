@@ -120,9 +120,13 @@ object Looper {
 }
 object CherrygramAppearanceConfig {
  const val CLAWD_MODE_OFF = 0
- const val CLAWD_COMPANION_OFF = 0
- var clawdCompanionMode = 1
- var clawdPetMode = 1
+ const val CLAWD_MODE_EVERYWHERE = 1
+ const val CLAWD_MODE_CHATS_ONLY = 2
+ const val CLAWD_COMPANION_AUTO = 0
+ const val CLAWD_COMPANION_DM_ALWAYS = 1
+ const val CLAWD_COMPANION_OFF = 2
+ var clawdCompanionMode = CLAWD_COMPANION_AUTO
+ var clawdPetMode = CLAWD_MODE_EVERYWHERE
  var petRealtimeSync = true
  var sharePresenceEnabled = true
  var presenceShareVoice = false
@@ -399,6 +403,17 @@ fun main() {
  println("PASS: publish success/failure/fallback/clear/heartbeat, cache-before-notify, slot reuse, queued owner/consent/power/voice, stop, account reset, explicit music disable, partial-to-full profile cache")
 
  val view = ChatPetOverlayView()
+ for (mode in listOf(0, 3, -1)) {
+   CherrygramAppearanceConfig.clawdPetMode = mode
+   check(!sync.canSharePetRoom(1, 202, 101)) { "pet hidden in chats can still join" }
+ }
+ CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY
+ for (mode in listOf(2, 99)) {
+   CherrygramAppearanceConfig.clawdCompanionMode = mode
+   check(!sync.canSharePetRoom(1, 202, 101)) { "unavailable companion can still join" }
+ }
+ CherrygramAppearanceConfig.clawdCompanionMode = CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS
+ check(sync.canSharePetRoom(1, 202, 101))
  sync.connectPetRoom(1, 202, 101, view)
  CherrygramAppearanceConfig.petRealtimeSync = false
  drain()

@@ -17,7 +17,13 @@ object RustCosmeticsManager {
     private const val MAX_BATCH = 100
     private const val FETCH_TTL = 15 * 60 * 1000L
     private const val ABSENT_TTL = 5 * 60 * 1000L
-    private val ramCache = LruCache<Long, CacheEntry>(CosmeticsStore.CAPACITY)
+    private var publishedDirty = false
+    private val ramCache = object : LruCache<Long, CacheEntry>(CosmeticsStore.CAPACITY) {
+        override fun entryRemoved(evicted: Boolean, key: Long, oldValue: CacheEntry, newValue: CacheEntry?) {
+            // Negative entries can displace a visible style at capacity.
+            if (oldValue.data != null && oldValue.data != newValue?.data) publishedDirty = true
+        }
+    }
     private val local = mutableMapOf<Long, CacheEntry>()
     private val owners = mutableMapOf<Int, Long>()
     private val pending = linkedSetOf<Long>()
@@ -67,10 +73,10 @@ object RustCosmeticsManager {
         private set
     private var catalogTime = 0L
     private var catalogEtag: String? = null
-    private val catalogCallbacks = mutableListOf<(CosmeticsCatalog) -> Unit>()
+    private val catalogCallbacks = mutableListOf<(Boolean) -> Unit>()
     private val onLogout = NotificationCenter.NotificationCenterDelegate { _, account, _ -> clearAccount(account) }
 
-    @JvmStatic fun isEnabled() = CosmeticsApi.enabled
+    @JvmStatic fun isEnabled() = CosmeticsApi.enabled && !RustControlCenterConfig.isVanillaMode()
     @JvmStatic fun isSelfPro(account: Int) = CosmeticsSession.pro(account)
     @JvmStatic fun hasDraft(account: Int) = local.containsKey(owner(account))
     @JvmStatic @JvmOverloads
@@ -110,7 +116,7 @@ object RustCosmeticsManager {
                 publishCache(localOnly = true)
             }
         }
-        if (uid > 0) requestUsersBatch(listOf(uid))
+        if (uid > 0 && CosmeticsApi.enabled) requestUsersBatch(listOf(uid))
     }
 
     private fun clearAccount(account: Int) {
@@ -123,6 +129,7 @@ object RustCosmeticsManager {
     private fun publishCache(localOnly: Boolean = false) {
         val old = visibleCache
         val published = if (localOnly) old.published else {
+            publishedDirty = false
             val snapshot = ramCache.snapshot()
             LongSparseArray<CacheEntry>(snapshot.size).also { result ->
                 for ((uid, entry) in snapshot) if (entry.data != null) result.put(uid, entry)
@@ -176,7 +183,7 @@ object RustCosmeticsManager {
     /** Touch LRU order at viewport boundaries. No disk reads on the caller's thread. */
     @JvmStatic
     fun requestUsersBatch(userIds: Collection<Long>) {
-        if (!CosmeticsApi.enabled || userIds.isEmpty()) return
+        if (!isEnabled() || userIds.isEmpty()) return
         val now = System.currentTimeMillis()
         for (id in userIds) {
             if (id !in 1L until (1L shl 52) || id in inFlight || fresh(ramCache.get(id), now)) continue
@@ -211,6 +218,10 @@ object RustCosmeticsManager {
     }
 
     private fun flush() {
+        if (!isEnabled()) {
+            pending.clear()
+            return
+        }
         val before = linkedMapOf<Long, CacheEntry?>()
         val now = System.currentTimeMillis()
         val iterator = pending.iterator()
@@ -223,10 +234,11 @@ object RustCosmeticsManager {
         if (before.isEmpty()) return
         inFlight.addAll(before.keys)
         val body = JSONObject().put("user_ids", JSONArray(before.keys))
-        CosmeticsApi.request("POST", "/v1/cosmetics/batch", body) { result ->
+        CosmeticsApi.request("POST", "/v1/cosmetics/batch", body, allowed = ::isEnabled) { result ->
             inFlight.clear()
             val items = result.json.optJSONObject("items")
             val received = System.currentTimeMillis()
+            var refreshDiskTimestamp = false
             if (!result.ok || items == null) {
                 // Do not turn outages into cached negative entries or keep retrying off-screen.
                 retryAt = SystemClock.elapsedRealtime() + 15000
@@ -244,11 +256,17 @@ object RustCosmeticsManager {
                         val obj = items.optJSONObject(key) ?: continue
                         CosmeticsStore.parse(id, obj) ?: continue
                     }
+                    if (data != null) {
+                        refreshDiskTimestamp = true
+                        if (previous?.data != data) publishedDirty = true
+                    }
                     ramCache.put(id, CacheEntry(data, received))
                 }
-                saveLater()
             }
-            publishCache()
+            // Absences are RAM-only. A typical batch of non-RustGram peers must not
+            // copy the complete LRU, write a JSON file or invalidate message cells.
+            if (publishedDirty || refreshDiskTimestamp) saveLater()
+            if (publishedDirty) publishCache()
             schedule()
         }
     }
@@ -261,22 +279,31 @@ object RustCosmeticsManager {
 
     @JvmStatic
     fun fetchCatalogAsync(callback: (CosmeticsCatalog) -> Unit) {
-        if (!CosmeticsApi.enabled || (catalogTime != 0L && SystemClock.elapsedRealtime() - catalogTime < FETCH_TTL)) {
-            callback(currentCatalog)
-            return
+        queryCatalog(false) { callback(currentCatalog) }
+    }
+
+    /** Payment prompts require a current quote, even if a local catalog is still within its TTL. */
+    @JvmStatic
+    fun refreshCatalog(done: (Boolean) -> Unit) = queryCatalog(true, done)
+
+    private fun queryCatalog(force: Boolean, done: (Boolean) -> Unit) {
+        if (!isEnabled()) return done(false)
+        if (!force && catalogTime != 0L && SystemClock.elapsedRealtime() - catalogTime < FETCH_TTL) {
+            return done(true)
         }
-        catalogCallbacks.add(callback)
+        catalogCallbacks.add(done)
         if (catalogCallbacks.size > 1) return
-        CosmeticsApi.request("GET", "/v1/catalog", etag = catalogEtag) { response ->
-            if (response.code == 304) catalogTime = SystemClock.elapsedRealtime()
+        CosmeticsApi.request("GET", "/v1/catalog", etag = catalogEtag, allowed = ::isEnabled) { response ->
+            var success = response.code == 304 && catalogEtag != null
             if (response.ok) CosmeticsStore.catalog(response.json)?.let {
                 currentCatalog = it
                 catalogEtag = response.etag
-                catalogTime = SystemClock.elapsedRealtime()
+                success = true
             }
+            if (success) catalogTime = SystemClock.elapsedRealtime()
             val callbacks = catalogCallbacks.toList()
             catalogCallbacks.clear()
-            callbacks.forEach { it(currentCatalog) }
+            callbacks.forEach { it(success && isEnabled()) }
         }
     }
 

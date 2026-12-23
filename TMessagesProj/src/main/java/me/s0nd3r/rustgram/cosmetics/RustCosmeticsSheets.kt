@@ -135,8 +135,11 @@ object RustCosmeticsSheets {
             title.text = RustAvatarShapeHelper.getShapeTitle(RustAvatarShapeHelper.shapeIdFromKey(id))
             tiles.forEach { (key, tile) -> tile.isSelected = key == id }
         }
-        for (group in CosmeticsDefaults.catalog.shapes.chunked(4)) {
-            val row = LinearLayout(context).apply { setPadding(dp(8f), 0, dp(8f), 0) }
+        for (group in RustCosmeticsManager.currentCatalog.shapes.chunked(4)) {
+            val row = LinearLayout(context).apply {
+                weightSum = 4f
+                setPadding(dp(8f), 0, dp(8f), 0)
+            }
             for (shape in group) {
                 val shapeId = RustAvatarShapeHelper.shapeIdFromKey(shape.id)
                 val tile = object : FrameLayout(context) {

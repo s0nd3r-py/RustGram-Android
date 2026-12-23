@@ -71,11 +71,16 @@ internal object CosmeticsStore {
             shapes.none { it.id == "circle" } || effects.none { it.id == "none" }) return null
         val price = json.optJSONObject("pricing") ?: return null
         val pro = price.optJSONObject("tiers")?.optJSONObject("pro") ?: return null
+        // A malformed or missing quote must never turn into a suggested payment.
+        fun amount(section: JSONObject, key: String, minimum: Int): Int? {
+            val number = section.opt(key) as? Number ?: return null
+            return number.toInt().takeIf { it in minimum..1_000_000_000 && number.toDouble() == it.toDouble() }
+        }
         return CosmeticsCatalog(version, fonts, colors, shapes, effects, PricingConfig(
-            minUahEquivalent = price.optInt("min_uah_equivalent").coerceAtLeast(100),
-            reactionStarsMin = pro.optInt("reaction_stars_min").coerceAtLeast(200),
-            giftStarsMin = pro.optInt("gift_stars_min").coerceAtLeast(250),
-            nftFloorStarsMin = pro.optInt("nft_floor_stars_min").coerceAtLeast(200)
+            minUahEquivalent = amount(price, "min_uah_equivalent", 100) ?: return null,
+            reactionStarsMin = amount(pro, "reaction_stars_min", 200) ?: return null,
+            giftStarsMin = amount(pro, "gift_stars_min", 250) ?: return null,
+            nftFloorStarsMin = amount(pro, "nft_floor_stars_min", 200) ?: return null
         ))
     }
 

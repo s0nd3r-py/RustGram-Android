@@ -12,7 +12,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.DialogCell;
 
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.Set;
 
 import me.s0nd3r.rustgram.features.RustControlCenterConfig;
@@ -25,6 +25,7 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
     private long visibleRevision = RustCosmeticsManager.currentRevision();
     private boolean refreshPosted;
     private final Runnable collect = this::collectVisible;
+    private final ArrayList<Long> visibleIds = new ArrayList<>(16);
 
     public void start(int account, RecyclerView list, boolean allowNetwork) {
         stop();
@@ -45,6 +46,7 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
         list.removeOnScrollListener(this);
         AndroidUtilities.cancelRunOnUIThread(collect);
         list.removeCallbacks(refresh);
+        visibleIds.clear();
         list = null;
         scheduled = refreshPosted = networkEnabled = false;
     }
@@ -72,7 +74,9 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
         scheduled = false;
         if (list == null || !list.isShown() || list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE
                 || RustControlCenterConfig.isVanillaMode()) return;
-        Set<Long> ids = new HashSet<>();
+        // Batches already deduplicate users. Reuse this small buffer and skip adjacent repeats.
+        MessagesController controller = MessagesController.getInstance(account);
+        long previous = 0;
         for (int i = 0; i < list.getChildCount(); i++) {
             View cell = list.getChildAt(i);
             if (cell.getVisibility() != View.VISIBLE || cell.getBottom() <= 0 || cell.getTop() >= list.getHeight()) continue;
@@ -82,11 +86,18 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
             } else if (cell instanceof DialogCell) {
                 long id = ((DialogCell) cell).getDialogId();
                 if (!DialogObject.isUserDialog(id)) continue;
-                user = MessagesController.getInstance(account).getUser(id);
+                if (id == previous) continue;
+                user = controller.getUser(id);
             } else continue;
-            if (user != null && !user.bot && !user.deleted && user.id > 0) ids.add(user.id);
+            if (user != null && user.id != previous && !user.bot && !user.deleted && user.id > 0) {
+                previous = user.id;
+                visibleIds.add(user.id);
+            }
         }
-        if (!ids.isEmpty()) RustCosmeticsManager.requestUsersBatch(ids);
+        if (!visibleIds.isEmpty()) {
+            RustCosmeticsManager.requestUsersBatch(visibleIds);
+            visibleIds.clear();
+        }
     }
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {

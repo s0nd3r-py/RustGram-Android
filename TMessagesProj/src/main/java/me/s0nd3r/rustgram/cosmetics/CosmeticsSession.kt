@@ -12,7 +12,14 @@ import java.security.MessageDigest
 
 /** UI-thread state. A token is valid for one account slot AND one Telegram user, in memory only. */
 internal object CosmeticsSession {
-    private class Session(val uid: Long, val token: String, val expiresAt: Long, var pro: Boolean)
+    private class Session(val uid: Long, val token: String, val expiresAt: Long, var pro: Boolean) {
+        @Volatile var revoked = false
+
+        fun invalidate() {
+            revoked = true
+            revoke(token)
+        }
+    }
     class Login(val uid: Long, val botId: Long, val username: String)
     private val sessions = mutableMapOf<Int, Session>()
     private val attempts = mutableMapOf<Int, Attempt>()
@@ -30,7 +37,7 @@ internal object CosmeticsSession {
 
     fun close(account: Int) {
         attempts.remove(account)?.cancel()
-        sessions.remove(account)?.let { revoke(it.token) }
+        sessions.remove(account)?.invalidate()
     }
 
     private fun revoke(token: String) {
@@ -60,6 +67,7 @@ internal object CosmeticsSession {
     private class Attempt(val account: Int, val login: Login, val done: (Boolean) -> Unit) {
         private val connections = ConnectionsManager.getInstance(account)
         private var requestId = 0
+        @Volatile private var cancelled = false
         private val timeout = Runnable {
             if (attempts[account] === this) {
                 cancel()
@@ -67,8 +75,10 @@ internal object CosmeticsSession {
             }
         }
 
-        private fun valid() = attempts[account] === this && login.uid == owner(account)
+        private fun valid() = !cancelled && attempts[account] === this && login.uid == owner(account) &&
+            account == UserConfig.selectedAccount && RustCosmeticsManager.isEnabled()
         fun cancel() {
+            cancelled = true
             AndroidUtilities.cancelRunOnUIThread(timeout)
             if (requestId != 0) connections.cancelRequest(requestId, true)
         }
@@ -119,7 +129,9 @@ internal object CosmeticsSession {
             requestId = 0
             val payload = JSONObject().put("user_id", login.uid.toString())
                 .put("verifier", verifier).put("init_data", proof)
-            CosmeticsApi.request("POST", "/v1/session", payload) { result ->
+            CosmeticsApi.request("POST", "/v1/session", payload, allowed = {
+                !cancelled && account == UserConfig.selectedAccount && RustCosmeticsManager.isEnabled()
+            }) { result ->
                 val token = result.json.optString("token")
                 val expires = result.json.optLong("expires_at")
                 if (!result.ok || !tokenPattern.matches(token)) return@request finish(false)
@@ -128,7 +140,7 @@ internal object CosmeticsSession {
                     return@request finish(false)
                 }
                 sessions.put(account, Session(login.uid, token, expires, result.json.optString("tier") == "pro"))
-                    ?.let { revoke(it.token) }
+                    ?.invalidate()
                 finish(true)
             }
         }
@@ -146,12 +158,17 @@ internal object CosmeticsSession {
 
     fun request(account: Int, method: String, path: String, body: JSONObject?, done: (CosmeticsApi.Response) -> Unit) {
         val current = session(account) ?: return done(CosmeticsApi.Response(401))
-        CosmeticsApi.request(method, path, body, token = current.token) { result ->
+        CosmeticsApi.request(method, path, body, token = current.token, allowed = {
+            !current.revoked && current.expiresAt > now() && account == UserConfig.selectedAccount && RustCosmeticsManager.isEnabled()
+        }) { result ->
             if (sessions[account] !== current || owner(account) != current.uid) {
                 done(CosmeticsApi.Response(401))
             } else {
                 when {
-                    result.code == 401 -> sessions.remove(account)
+                    result.code == 401 -> {
+                        current.revoked = true
+                        sessions.remove(account)
+                    }
                     result.code == 403 -> current.pro = false
                     result.ok && result.json.has("tier") -> current.pro = result.json.optString("tier") == "pro"
                     result.ok && result.json.optJSONObject("entitlement")?.optString("tier") == "pro" -> current.pro = true

@@ -9,6 +9,7 @@ import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.LocaleController.formatString
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
+import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
@@ -20,7 +21,8 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
     private val account = fragment.currentAccount
     private val uid = fragment.userConfig.clientUserId
     private val provider = fragment.resourceProvider
-    private fun current() = uid > 0 && fragment.currentAccount == account && fragment.userConfig.clientUserId == uid &&
+    private fun current() = uid > 0 && RustCosmeticsManager.isEnabled() && UserConfig.selectedAccount == account &&
+        fragment.currentAccount == account && fragment.userConfig.clientUserId == uid &&
         !fragment.isFinished && !fragment.isPaused() && fragment.parentActivity != null
 
     private fun spinner(): AlertDialog? {
@@ -54,7 +56,7 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
     }
 
     private fun authenticate(ready: () -> Unit) {
-        if (!current() || !CosmeticsApi.enabled) return
+        if (!current()) return
         if (CosmeticsSession.active(account)) return ready()
         val progress = spinner() ?: return
         CosmeticsSession.prepare(account) { login ->
@@ -78,7 +80,7 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
     }
 
     fun sync() {
-        if (!current() || !CosmeticsApi.enabled) return
+        if (!current()) return
         val context = fragment.parentActivity ?: return
         val selection = RustCosmeticsManager.getSelfCosmetics(account)
         fragment.showDialog(AlertDialog.Builder(context, provider)
@@ -97,6 +99,11 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
                         refresh?.invoke()
                         when (status) {
                             200 -> notice(R.string.RG_CosmeticsPublished)
+                            400 -> RustCosmeticsManager.refreshCatalog { ready ->
+                                if (!current()) return@refreshCatalog
+                                refresh?.invoke()
+                                if (ready) notice(R.string.RG_CosmeticsCatalogChanged) else error(503)
+                            }
                             403 -> chooseMethod()
                             else -> error(status)
                         }
@@ -122,8 +129,17 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
     }
 
     private fun chooseMethod() {
+        val pending = spinner() ?: return
+        RustCosmeticsManager.refreshCatalog { ready ->
+            if (!complete(pending)) return@refreshCatalog
+            if (!ready) return@refreshCatalog error(503)
+            refresh?.invoke()
+            showMethods(RustCosmeticsManager.currentCatalog.pricing)
+        }
+    }
+
+    private fun showMethods(prices: PricingConfig) {
         val context = fragment.parentActivity ?: return
-        val prices = RustCosmeticsManager.currentCatalog.pricing
         val methods = linkedMapOf(
             "reaction" to formatString(R.string.RG_CosmeticsReaction, prices.reactionStarsMin),
             "gift" to formatString(R.string.RG_CosmeticsGift, prices.giftStarsMin),
