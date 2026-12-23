@@ -239,13 +239,21 @@ object InterfaceStyle {
 
     // Building a color table must not change the active Compose palette.
     private fun mapPalette(colors: SparseIntArray, dark: Boolean, roles: StylePalettes.Roles?, accent: Int, style: Int): Palette {
-        val custom = if (accent != 0 && roles != null) Color(accent).readableOn(Color(roles.surface)) else null
-        val onCustom = custom?.let { Color.White.readableOn(it) }
-        val scheme = if (style != Appearance.UI_STYLE_MATERIAL3) null else if (roles == null) {
-            materialColors(ApplicationLoader.applicationContext, dark, true)
-        } else materialPalette(roles, dark).let { base ->
-            if (custom == null) base else base.copy(primary = custom, onPrimary = requireNotNull(onCustom), surfaceTint = custom)
+        val base = when {
+            style != Appearance.UI_STYLE_MATERIAL3 -> null
+            roles != null -> materialPalette(roles, dark)
+            else -> materialColors(ApplicationLoader.applicationContext, dark, true)
         }
+        val custom = when {
+            accent == 0 -> null
+            roles != null -> Color(accent).readableOn(Color(roles.surface))
+            base != null -> Color(accent).readableOn(base.surfaceContainerLow)
+            else -> null
+        }
+        val onCustom = custom?.let { Color.White.readableOn(it) }
+        val scheme = if (custom == null) base else base?.copy(
+            primary = custom, onPrimary = requireNotNull(onCustom), surfaceTint = custom
+        )
         val mi by lazy(LazyThreadSafetyMode.NONE) {
             if (roles == null) { if (dark) miDark() else miLight() }
             else miuixPalette(roles, dark).let { base ->

@@ -112,7 +112,7 @@ object RustThemeController {
     fun getAutoPickerItem(): PickerPresetItem {
         val dark = Theme.isCurrentThemeDark()
         val title = getString(R.string.QualityAuto)
-        if (InterfaceStyle.isMaterial() && CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) {
+        if (InterfaceStyle.isMaterial()) {
             return pairedItem(SCHEME_AUTO_RUST, title, dark, InterfaceStyle.autoMaterialRoles(dark))
         }
         return fixedItems().firstOrNull { it.id == autoPresetId(dark) }
@@ -139,8 +139,7 @@ object RustThemeController {
         family(id)?.let { return displayName(it) }
         if (id == SCHEME_AUTO_RUST) {
             if (InterfaceStyle.isModern()) {
-                val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31 &&
-                    CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
+                val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31) R.string.RG_MaterialDynamic else R.string.QualityAuto
                 return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
             }
             return getString(R.string.QualityAuto)
@@ -404,9 +403,8 @@ object RustThemeController {
         val paired = family(id)
         if (paired != null) {
             InterfaceStyle.applyColors(colors, dark, paired.colors(dark), CherrygramAppearanceConfig.effectiveCustomAccentArgb)
-        } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST &&
-            CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) {
-            InterfaceStyle.applyColors(colors, dark)
+        } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST) {
+            InterfaceStyle.applyColors(colors, dark, accent = CherrygramAppearanceConfig.effectiveCustomAccentArgb)
         } else {
             applyRustPalette(colors, dark)
             if (InterfaceStyle.isModern()) InterfaceStyle.useCustomColors(colors, dark)

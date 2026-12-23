@@ -15,6 +15,7 @@ parser.add_argument('--stdlib', required=True)
 args = parser.parse_args()
 java = Path(__file__).resolve().parents[2] / 'TMessagesProj/src/main/java'
 controller = (java / 'me/s0nd3r/rustgram/core/RustThemeController.kt').read_text()
+style = (java / 'me/s0nd3r/rustgram/design/InterfaceStyle.kt').read_text()
 config = (java / 'uz/unnarsx/cherrygram/core/configs/CherrygramAppearanceConfig.kt').read_text()
 
 
@@ -28,6 +29,9 @@ def method(source, signature):
     return source[start:end]
 
 
+mapping = method(style, 'private fun mapPalette(')
+material = mapping[mapping.index('val base ='):mapping.index('val mi by lazy')]
+assert 'effectiveCustomAccentArgb' not in method(controller, 'fun getAutoPickerItem()')
 prefs = config[config.index('    private val paletteStyle'):config.index('    var customFont:')]
 font = config[config.index('    var customFont:'):config.index('    var emojiPack')]
 methods = '\n'.join(method(controller, signature) for signature in (
@@ -61,15 +65,35 @@ class Settings(val sharedPreferences: Store, var uiStyle: Int = 2) {
 }
 lateinit var CherrygramAppearanceConfig: Settings
 object RustFontController { const val FONT_DEFAULT = 0; const val FONT_UNBOUNDED = 6 }
+object Appearance { const val UI_STYLE_MATERIAL3 = 3 }
+data class Color(val value: Int) {
+ companion object { val White = Color(0xffffff) }
+ fun readableOn(background: Color) = this
+}
+data class Roles(val surface: Int)
+data class Scheme(val surfaceContainerLow: Color, val primary: Color,
+                  val onPrimary: Color = Color.White, val surfaceTint: Color = primary)
 object InterfaceStyle {
  fun current() = CherrygramAppearanceConfig.uiStyle
- fun isModern() = current() == 1 || current() == 3
+ fun materialColors(context: Context?, dark: Boolean, dynamic: Boolean): Scheme {
+  check(dynamic)
+  return Scheme(Color(if (dark) 101 else 100), Color(200))
+ }
+ fun materialPalette(roles: Roles, dark: Boolean) = Scheme(Color(roles.surface), Color(201))
+ fun mapped(dark: Boolean, accent: Int, roles: Roles? = null): Scheme {
+  val style = current()
+  MATERIAL_MAPPING
+  return requireNotNull(scheme)
+ }
+ fun isModern() = current() == 3
  var bridgeCalls = 0
  var autoCalls = 0
  var pairedCalls = 0
  var bridged = 0
  fun useCustomColors(colors: SparseIntArray, dark: Boolean) { bridgeCalls++; bridged = colors.value }
- fun applyColors(colors: SparseIntArray, dark: Boolean) { autoCalls++; colors.value = 200 }
+ fun applyColors(colors: SparseIntArray, dark: Boolean, accent: Int = 0) {
+  autoCalls++; colors.value = mapped(dark, accent).primary.value
+ }
  fun applyColors(colors: SparseIntArray, dark: Boolean, roles: Int, accent: Int) {
   pairedCalls++; colors.value = if (accent != 0) accent else roles
  }
@@ -170,6 +194,22 @@ fun main() {
   check(Controller.hasCustomRustScheme() && !Controller.hasFixedRustScheme())
  }
  restart(3)
+ for (dark in listOf(false, true)) {
+  Theme.dark = dark
+  val table = SparseIntArray(0)
+  val before = Controller.nativeCalls
+  val auto = InterfaceStyle.mapped(dark, 0)
+  val custom = InterfaceStyle.mapped(dark, 411)
+  check(custom.surfaceContainerLow == auto.surfaceContainerLow && custom.primary == Color(411))
+  check(custom.surfaceTint == custom.primary && auto.primary == Color(200))
+  check(InterfaceStyle.mapped(dark, 412, Roles(310)).surfaceContainerLow == Color(310))
+  for (accent in listOf(0, 411, 0)) {
+   CherrygramAppearanceConfig.savePalette("rust_auto", accent)
+   Controller.applyActiveColorSchemeToSparseArray(table)
+   check(table.value == if (accent == 0) 200 else accent)
+   check(Controller.nativeCalls == before)
+  }
+ }
  CherrygramAppearanceConfig.savePalette("oled_black", 5)
  check(Controller.resolveStartupDarkOverride() == 1)
  Controller.clearCustomSchemeForStockTheme()
@@ -179,6 +219,7 @@ fun main() {
  println("PASS: production controller/preferences: styles × day/night × paired/Auto, theme identity, night policy, font, suspension/restart/restore and stock color bridge")
 }
 '''.replace('PREFS', prefs).replace('FONT\n', font + '\n').replace('SELECTED', selected).replace('METHODS', methods)
+source = source.replace('MATERIAL_MAPPING', material)
 
 # Telegram and legacy shortcuts must reach the same native Appearance page.
 appearance = (java / 'uz/unnarsx/cherrygram/preferences/AppearancePreferencesEntry.java').read_text()
