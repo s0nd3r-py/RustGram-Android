@@ -24,8 +24,15 @@ internal object CosmeticsStore {
     private fun file() = AtomicFile(File(ApplicationLoader.applicationContext.noBackupFilesDir, "cosmetics-v2.json"))
 
     fun selection(data: UserCosmetics) = JSONObject().put("font", data.font)
-        .put("color", data.color).put("color2", data.color2)
+        .put("color", wireColor(data.color)).put("color2", wireColor(data.color2))
         .put("avatar_shape", data.avatarShape).put("banner_effect", data.bannerEffect)
+
+    // Drafts saved by earlier clients can contain plain RRGGBB. Keep malformed values
+    // intact so they cannot be silently interpreted as a reset to the default color.
+    private fun wireColor(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.length == 6 && parseNameColor(trimmed) != 0) "#$trimmed" else trimmed
+    }
 
     fun parse(uid: Long, obj: JSONObject): UserCosmetics? {
         if (uid <= 0 || obj.optString("uid") != uid.toString()) return null

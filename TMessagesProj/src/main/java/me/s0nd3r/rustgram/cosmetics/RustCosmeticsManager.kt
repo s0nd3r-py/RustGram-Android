@@ -139,7 +139,7 @@ object RustCosmeticsManager {
         if (!localOnly) {
             for (i in 0 until old.published.size()) {
                 val id = old.published.keyAt(i)
-                if (old.published.valueAt(i).data != published[id]?.data) changed.add(id)
+                if (old.published.valueAt(i).data?.sameSelection(published[id]?.data) != true) changed.add(id)
             }
             for (i in 0 until published.size()) {
                 if (old.published.indexOfKey(published.keyAt(i)) < 0) changed.add(published.keyAt(i))
@@ -331,6 +331,8 @@ object RustCosmeticsManager {
             if (!result.ok) return@request done(if (result.code in 200..299) 0 else result.code)
             val saved = result.json.optJSONObject("cosmetics")?.let { CosmeticsStore.parse(uid, it) }
                 ?: return@request done(0)
+            // A stale or partial response is not an acknowledgement of this draft.
+            if (!data.sameSelection(saved)) return@request done(0)
             absent.remove(uid)
             ramCache.put(uid, CacheEntry(saved, System.currentTimeMillis()))
             if (previous != null && previous === local[uid] && previous.data == data) {

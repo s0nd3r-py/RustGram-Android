@@ -337,6 +337,16 @@ fun main() {
     manager.publish(0, later) { status = it }
     next("/v1/cosmetics/me").respond(CosmeticsApi.Response(403))
     check(status == 403 && manager.hasDraft(0) && manager.getCachedFast(101, 0) == later)
+    val beforeMismatched = manager.currentRevision()
+    for (mismatch in listOf(later.copy(font = "console"), later.copy(color = "#001122"),
+            later.copy(bannerEffect = "snow"), published)) {
+        manager.publish(0, later) { status = it }
+        val ack = mismatch.copy(updatedAt = published.updatedAt)
+        next("/v1/cosmetics/me").respond(CosmeticsApi.Response(200,
+            JSONObject().put("ok", true).put("cosmetics", ack.wire())))
+        check(status == 0 && manager.hasDraft(0) && manager.currentRevision() == beforeMismatched)
+        check(manager.getCachedFast(101, 0) == later && manager.getCachedFast(101, 1) == published)
+    }
     manager.publish(0, later) { status = it }
     next("/v1/cosmetics/me").publish(profile(101, "arch"))
     check(status == 200 && !manager.hasDraft(0) && manager.getCachedFast(101, 1) == profile(101, "arch"))
@@ -360,8 +370,15 @@ fun main() {
     check(CosmeticsApi.queue.isEmpty())
     AndroidUtilities.advance(1)
     val beforeRefresh = manager.currentRevision()
-    next().complete(JSONObject().put("101", profile(101, "arch").wire()))
-    check(manager.currentRevision() == beforeRefresh)
+    val refreshed = profile(101, "arch").copy(updatedAt = 1_800_000_001L)
+    next().complete(JSONObject().put("101", refreshed.wire()))
+    check(manager.currentRevision() == beforeRefresh && manager.getCachedFast(101) == refreshed)
+    val legacy = refreshed.copy(color = " a0B1C2 ", color2 = "000000")
+    val wire = CosmeticsStore.selection(legacy)
+    check(wire.optString("color") == "#a0B1C2" && wire.optString("color2") == "#000000")
+    check(legacy.sameSelection(refreshed.copy(color = "#A0B1C2", color2 = "#000000")))
+    check(!legacy.sameSelection(refreshed.copy(color = "#A0B1C2", color2 = "")))
+    println("PASS mismatched acknowledgements, legacy colors and no redraw on metadata refresh")
     AndroidUtilities.advance(CosmeticsStore.MAX_AGE + 1)
     manager.requestUsersBatch(listOf(101L))
     AndroidUtilities.advance()

@@ -68,6 +68,11 @@ data class UserCosmetics(
     val nameColor = parseNameColor(color.trim())
     val nameColor2 = if (nameColor != 0) parseNameColor(color2.trim()) else 0
 
+    /** Publication time and hex casing have no effect on the rendered profile. */
+    internal fun sameSelection(other: UserCosmetics?): Boolean = this === other ||
+        (other != null && uid == other.uid && font == other.font && avatarShape == other.avatarShape &&
+            bannerEffect == other.bannerEffect && nameColor == other.nameColor && nameColor2 == other.nameColor2)
+
     /** The server may refresh any field between opening the picker and tapping Apply. */
     internal fun applyNameEdit(preview: UserCosmetics, fontChosen: Boolean, colorsChosen: Boolean): UserCosmetics {
         if (preview.uid != uid || !fontChosen && !colorsChosen) return this
