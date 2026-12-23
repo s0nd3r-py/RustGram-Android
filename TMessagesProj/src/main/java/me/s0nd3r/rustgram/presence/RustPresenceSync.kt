@@ -1492,17 +1492,17 @@ object RustPresenceSync {
         val ok = validBannerVersion(version) && getWorkerUrl() == workerUrl
         if (ok) {
             val ver = version!!
-            // The owner's source is already persisted below. Keep the remote cache
-            // evictable and avoid duplicating the upload in permanent app files.
-            prefs.bannerGradientHex1 = g1
-            prefs.bannerGradientHex2 = g2
-            prefs.bannerImageVersion = ver
-            prefs.bannerPreviewB64 = prepared.previewB64
-            prefs.bannerLocalCachePath = outFile.absolutePath
-            prefs.bannerScale = clampedScale
-            prefs.bannerOffsetX = clampedOx
-            prefs.bannerOffsetY = clampedOy
-            prefs.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+            val retired = prefs.replaceCustomBanner(
+                ver, outFile.absolutePath, prepared.previewB64, g1, g2, clampedScale, clampedOx, clampedOy
+            )
+            if (retired != null) {
+                val oldSource = File(retired)
+                val managedDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache")
+                if (oldSource.parentFile == managedDir &&
+                    oldSource.name.matches(Regex("profile_banner_-?[0-9]+[.](jpg|gif|mp4|webm)"))) {
+                    oldSource.delete()
+                }
+            }
             pushBannerConfigForOwnerAsync(myUid, workerUrl)
         } else {
             Log.e(TAG, "Banner upload to Worker failed ctype=$ctype bytes=${imageBytes.size}")
@@ -1514,6 +1514,54 @@ object RustPresenceSync {
     private fun prepareCompressedBannerFile(sourcePath: String): PreparedBanner? {
         var gradientHex1 = ""
         var gradientHex2 = ""
+        var partial: File? = null
+        fun newSource(extension: String): File {
+            val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+            return File.createTempFile("profile_banner_", ".$extension", dir).also { partial = it }
+        }
+        fun copyAnimatedSource(source: File, extension: String, size: Long): File {
+            val output = newSource(extension)
+            source.inputStream().use { input ->
+                output.outputStream().use { out ->
+                    val buffer = ByteArray(32768)
+                    var remaining = size
+                    while (remaining > 0) {
+                        val read = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                        check(read > 0)
+                        out.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                    check(input.read() == -1)
+                }
+            }
+            return output
+        }
+        fun preview(frame: Bitmap?, width: Int, height: Int, animated: Boolean): String {
+            if (frame == null) return ""
+            try {
+                val gradient = try {
+                    RustNativeBridge.nativeExtractBannerGradient(frame)
+                } catch (_: LinkageError) {
+                    null
+                }
+                gradient?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
+                    gradientHex1 = parts[0]
+                    gradientHex2 = parts[1]
+                }
+                val prevW = if (animated) (width / 4).coerceIn(48, 240) else (width / 4).coerceIn(64, 320)
+                val prevH = (height / 4).coerceIn(32, 160)
+                val thumb = Bitmap.createScaledBitmap(frame, prevW, prevH, true)
+                val baos = ByteArrayOutputStream()
+                try {
+                    if (!thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)) return ""
+                } finally {
+                    if (thumb !== frame) thumb.recycle()
+                }
+                return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
+            } finally {
+                if (animated) frame.recycle()
+            }
+        }
         return try {
             val srcFile = File(sourcePath)
             if (isGifFile(srcFile)) {
@@ -1527,28 +1575,8 @@ object RustPresenceSync {
                 val mw = dimensions.outWidth
                 val mh = dimensions.outHeight
                 if (mw !in 1..3840 || mh !in 1..3840 || mw * mh > 4_194_304) return null
-                val frame0 = decodeScaledBitmap(sourcePath)
-                if (frame0 != null) {
-                    RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                        gradientHex1 = parts[0]
-                        gradientHex2 = parts[1]
-                    }
-                }
-                val previewB64 = if (frame0 != null) {
-                    val prevW = (mw * 0.25f).toInt().coerceIn(48, 240)
-                    val prevH = (mh * 0.25f).toInt().coerceIn(32, 160)
-                    val thumb = Bitmap.createScaledBitmap(frame0, prevW, prevH, true)
-                    val baos = ByteArrayOutputStream()
-                    thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
-                    thumb.recycle()
-                    frame0.recycle()
-                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
-                } else {
-                    ""
-                }
-                val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                val outFile = File.createTempFile("profile_banner_", ".gif", dir)
-                srcFile.copyTo(outFile, overwrite = true)
+                val previewB64 = preview(decodeScaledBitmap(sourcePath), mw, mh, true)
+                val outFile = copyAnimatedSource(srcFile, "gif", fileSize)
                 return PreparedBanner(outFile, mw, mh, previewB64, isGif = true, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
             }
 
@@ -1559,25 +1587,7 @@ object RustPresenceSync {
                     return null
                 }
                 val meta = probeVideoMeta(sourcePath) ?: return null
-                val frame0 = meta.frame0
-                if (frame0 != null) {
-                    RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                        gradientHex1 = parts[0]
-                        gradientHex2 = parts[1]
-                    }
-                }
-                val previewB64 = if (frame0 != null) {
-                    val prevW = (meta.width * 0.25f).toInt().coerceIn(48, 240)
-                    val prevH = (meta.height * 0.25f).toInt().coerceIn(32, 160)
-                    val thumb = Bitmap.createScaledBitmap(frame0, prevW, prevH, true)
-                    val baos = ByteArrayOutputStream()
-                    thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
-                    thumb.recycle()
-                    frame0.recycle()
-                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
-                } else {
-                    ""
-                }
+                val previewB64 = preview(meta.frame0, meta.width, meta.height, true)
                 val isWebm = try {
                     val h = ByteArray(4)
                     srcFile.inputStream().use { it.read(h) == 4 && h[0] == 0x1A.toByte() && h[1] == 0x45.toByte() }
@@ -1585,9 +1595,7 @@ object RustPresenceSync {
                     false
                 }
                 val ext = if (isWebm) "webm" else "mp4"
-                val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                val outFile = File.createTempFile("profile_banner_", ".$ext", dir)
-                srcFile.copyTo(outFile, overwrite = true)
+                val outFile = copyAnimatedSource(srcFile, ext, fileSize)
                 return PreparedBanner(outFile, meta.width, meta.height, previewB64, isGif = false, isVideo = true, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
             }
 
@@ -1625,33 +1633,21 @@ object RustPresenceSync {
                 decoded
             }
 
-            RustNativeBridge.nativeExtractBannerGradient(scaled)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                gradientHex1 = parts[0]
-                gradientHex2 = parts[1]
-            }
-
-            val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-            val outFile = File.createTempFile("profile_banner_", ".jpg", dir)
-            var jpegQuality = 88
-            while (jpegQuality >= 60) {
-                FileOutputStream(outFile).use { fos ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, fos)
+            val outFile = newSource("jpg")
+            val previewB64 = try {
+                for (quality in intArrayOf(88, 78, 68, 60)) {
+                    FileOutputStream(outFile).use { fos ->
+                        check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, fos))
+                    }
+                    if (outFile.length() <= 900_000L) break
                 }
-                if (outFile.length() <= 900_000L || jpegQuality == 60) break
-                jpegQuality -= 10
+                preview(scaled, targetW, targetH, false)
+            } finally {
+                scaled.recycle()
             }
-
-            val prevW = (targetW * 0.25f).toInt().coerceIn(64, 320)
-            val prevH = (targetH * 0.25f).toInt().coerceIn(32, 160)
-            val thumb = Bitmap.createScaledBitmap(scaled, prevW, prevH, true)
-            val baos = ByteArrayOutputStream()
-            thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
-            thumb.recycle()
-            val previewB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
-
-            scaled.recycle()
             PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false, isVideo = false, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
         } catch (t: Throwable) {
+            partial?.delete()
             Log.e(TAG, "prepareCompressedBannerFile error", t)
             null
         }

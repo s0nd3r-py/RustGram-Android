@@ -86,6 +86,8 @@ import java.io.*
 import java.net.*
 class FakePrefs {
  val all = linkedMapOf<String, Any>()
+ var durable = true
+ var commits = 0
  fun contains(key: String) = all.containsKey(key)
  fun getString(k: String, d: String?) = all[k] as String? ?: d
  fun getInt(k: String, d: Int) = all[k] as Int? ?: d
@@ -100,6 +102,7 @@ class FakePrefs {
   fun putLong(k: String, v: Long) = apply { pending[k] = v }
   fun putFloat(k: String, v: Float) = apply { pending[k] = v }
   fun putBoolean(k: String, v: Boolean) = apply { pending[k] = v }
+  fun commit(): Boolean { commits++; apply(); return durable }
   fun apply() { pending.forEach { (key, value) -> if (value == null) all.remove(key) else all[key] = value } }
  }
 }
@@ -211,6 +214,9 @@ fun main(args: Array<String>) {
  println("PASS token registration: A pending -> select B -> only A cache written")
  RustNativeBridge.registerHook = { uid, cached -> check(uid == 101L); cached.ifEmpty { "A-fresh" } }
  val input = File(ApplicationLoader.dir, "fake-banner.jpg").apply { writeBytes(byteArrayOf(1,2,3)) }
+ val managed = File(ApplicationLoader.dir, "rust_cache").apply { mkdirs() }
+ val retired = File(managed, "profile_banner_123.gif").apply { writeText("previous") }
+ a.bannerLocalCachePath = retired.absolutePath
  val prepared = RustPresenceSync.PreparedBanner(input, 2, 2, "preview-A", gradientHex1="#AAAAAA", gradientHex2="#BBBBBB")
  val synced = mutableListOf<Triple<Long, String, String>>()
  RustNativeBridge.syncHook = { uid, token, json -> synced.add(Triple(uid, token, json)); true }
@@ -224,6 +230,7 @@ fun main(args: Array<String>) {
  UserConfig.accounts[0].clientUserId = 303
  UserConfig.selectedAccount = 1
  Utilities.globalQueue.drain()
+ check(!retired.exists() && raw.commits == 1 && input.isFile)
  check(success && a.bannerImageVersion == "A-upload" && a.bannerPreviewB64 == "preview-A")
  check(a.profileBannerMode == 1 && a.bannerScale == 1.2f && a.bannerOffsetX == .3f && a.bannerOffsetY == -.2f)
  check(a.bannerGradientHex1 == "#AAAAAA" && a.bannerLocalCachePath == input.absolutePath)
@@ -314,6 +321,16 @@ fun main(args: Array<String>) {
   }
  }
  println("PASS style defaults: MIUIX/Material native font and left titles/glare off; explicit true/false/font/glare preserved across styles; reads never write")
+ // A failed preference commit must not retire the last durable source.
+ a.bannerLocalCachePath = "shared"; b.bannerLocalCachePath = "shared"
+ fun replace(path: String) = a.replaceCustomBanner("new", path, "", "#CCCCCC", "#AAAAAA", 1f, 0f, 0f)
+ check(replace("first") == null && b.bannerLocalCachePath == "shared")
+ raw.durable = false
+ check(replace("second") == null)
+ raw.durable = true
+ check(replace("second") == null)
+ check(replace("third") == "second")
+ println("PASS source retirement: atomic upload, unchanged/shared references and failed writes preserve old files")
  // Fresh installations: PUBLIC entrypoints must claim/migrate before their queue runs.
  for(fromPath in listOf(false, true)) {
   raw.all.clear()

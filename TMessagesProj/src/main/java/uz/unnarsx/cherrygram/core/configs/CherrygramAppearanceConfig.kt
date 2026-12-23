@@ -147,6 +147,28 @@ object CherrygramAppearanceConfig {
                 .apply()
         }
 
+        /** Runs on the banner transport queue. Retire the old source only after
+         * the entire replacement is durable and no other account references it. */
+        internal fun replaceCustomBanner(
+            version: String, path: String, preview: String, gradient1: String, gradient2: String,
+            scale: Float, offsetX: Float, offsetY: Float
+        ): String? {
+            val previous = bannerLocalCachePath
+            val committed = sharedPreferences.edit()
+                .putString(scopedKey("RG_BannerGrad1_v1"), gradient1)
+                .putString(scopedKey("RG_BannerGrad2_v1"), gradient2)
+                .putString(scopedKey("RG_BannerImageVer_v1"), version)
+                .putString(scopedKey("RG_BannerPreviewB64_v1"), preview)
+                .putString(scopedKey("RG_BannerLocalPath_v1"), path)
+                .putFloat(scopedKey("RG_BannerScale_v1"), scale)
+                .putFloat(scopedKey("RG_BannerOffsetX_v1"), offsetX)
+                .putFloat(scopedKey("RG_BannerOffsetY_v1"), offsetY)
+                .putInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_CUSTOM)
+                .commit()
+            if (!committed || previous.isEmpty() || previous == path) return null
+            return if (sharedPreferences.all.values.any { it == previous }) null else previous
+        }
+
         var profileBannerMode: Int
             get() = sharedPreferences.getInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_AUTO)
             set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerMode_v1"), v).apply()
