@@ -98,6 +98,7 @@ public class MotionBackgroundDrawable extends Drawable {
 
     private Bitmap currentBitmap;
     private Bitmap gradientFromBitmap;
+    private int cachedPhase = -1;
     private final Bitmap[] gradientToBitmap = new Bitmap[ANIMATION_CACHE_BITMAPS_COUNT];
     private final Paint cachePaint = new Paint();
     private Canvas gradientCanvas;
@@ -422,11 +423,12 @@ public class MotionBackgroundDrawable extends Drawable {
 
     public void setPatternGiftPositions(List<WallpaperGiftPatternPosition> giftPositions) {
         giftPatternPositions = giftPositions;
+        if (giftPositions == null || giftPosition >= giftPositions.size()) giftPosition = -1;
         invalidateParent();
     }
 
     public void setGiftPatternRandomSeed(long seed) {
-        if (giftPatternPositions != null) {
+        if (giftPatternPositions != null && !giftPatternPositions.isEmpty()) {
             giftPosition = new Random(seed).nextInt(giftPatternPositions.size());
             invalidateParent();
         }
@@ -822,6 +824,7 @@ public class MotionBackgroundDrawable extends Drawable {
             return;
         }
         rotatingPreview = true;
+        lastUpdateTime = 0;
         posAnimationProgress = 0.0f;
         rotationBack = back;
         checkStatic();
@@ -834,8 +837,15 @@ public class MotionBackgroundDrawable extends Drawable {
 
     public void setPosAnimationProgress(float posAnimationProgress) {
         if (linearRotation != MESH || isSolid()) return;
-        this.posAnimationProgress = MathUtils.clamp(posAnimationProgress, 0f, 1f);
-        updateAnimation();
+        final float next = MathUtils.clamp(posAnimationProgress, 0f, 1f);
+        if (this.posAnimationProgress == next) return;
+        this.posAnimationProgress = next;
+        if (rotationBack && next == 1f) phase = (phase + 1) & 7;
+        final float progress = animationProgressProvider == null && !ignoreInterpolator
+                ? interpolator.getInterpolation(next) : next;
+        generateGradient(currentBitmap, phase, rotationBack && next < 1f ? 1f - progress : progress);
+        checkStatic();
+        invalidateParent();
     }
 
     public void switchToNextPosition() {
@@ -845,12 +855,12 @@ public class MotionBackgroundDrawable extends Drawable {
     public void switchToNextPosition(boolean fast) {
         if (linearRotation != MESH || isSolid()) return;
         if (posAnimationProgress < 1.0f || !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
-            invalidateParent();
             return;
         }
         rotatingPreview = false;
         rotationBack = false;
         fastAnimation = fast;
+        lastUpdateTime = 0;
         posAnimationProgress = 0.0f;
         phase--;
         if (phase < 0) {
@@ -862,12 +872,13 @@ public class MotionBackgroundDrawable extends Drawable {
     }
 
     public void generateNextGradient() {
-        if (postInvalidateParent || linearRotation != MESH || isSolid()) return;
+        if (cachedPhase == phase || postInvalidateParent || linearRotation != MESH || isSolid()) return;
         ensureAnimationCache();
         for (int i = -1; i < ANIMATION_CACHE_BITMAPS_COUNT; i++) {
             float p = (i + 1) / (float) ANIMATION_CACHE_BITMAPS_COUNT;
             generateGradient(i < 0 ? gradientFromBitmap : gradientToBitmap[i], phase, p);
         }
+        cachedPhase = phase;
     }
 
     public void switchToPrevPosition(boolean fast) {
@@ -877,6 +888,7 @@ public class MotionBackgroundDrawable extends Drawable {
         rotatingPreview = false;
         fastAnimation = fast;
         rotationBack = true;
+        lastUpdateTime = 0;
         posAnimationProgress = 0.0f;
         checkStatic();
         invalidateParent();
@@ -906,6 +918,7 @@ public class MotionBackgroundDrawable extends Drawable {
         if (colors[0] == c1 && colors[1] == c2 && colors[2] == c3 && colors[3] == c4 && linearRotation == angle) {
             return;
         }
+        cachedPhase = -1;
         linearRotation = angle;
         colors[0] = c1;
         colors[1] = c2;
@@ -987,7 +1000,7 @@ public class MotionBackgroundDrawable extends Drawable {
         if (parent != null) {
             parent.invalidate();
         }
-        if (postInvalidateParent) {
+        if (postInvalidateParent && (posAnimationProgress < 1f || isIndeterminateAnimation)) {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 requestMessageFrame();
             } else {
@@ -1162,10 +1175,10 @@ public class MotionBackgroundDrawable extends Drawable {
                 }
             }
 
-            if (isNeedGenerateGradient) {
+            // An in-flight palette change or a completed reverse transition invalidates old frames.
+            if (isNeedGenerateGradient || cachedPhase != phase) {
                 generateGradient(currentBitmap, phase, progress);
             } else {
-                if (gradientFromBitmap == null) generateNextGradient();
                 // the cache bitmaps are blended with non-negative weights too
                 currentLow = cacheLow;
                 currentHigh = cacheHigh;

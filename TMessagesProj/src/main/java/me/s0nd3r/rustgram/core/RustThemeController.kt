@@ -385,7 +385,7 @@ object RustThemeController {
 
     @JvmStatic
     fun applyBubbleRadius(radiusDp: Int, rebuild: Boolean = true) {
-        val clamped = radiusDp.coerceIn(4, 24)
+        val clamped = radiusDp.coerceIn(0, 24)
         val changed = SharedConfig.bubbleRadius != clamped
         SharedConfig.bubbleRadius = clamped
         if (changed) {

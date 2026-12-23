@@ -336,6 +336,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     private TLRPC.PhotoSize loadingSize = null;
 
     private Object currentWallpaper;
+    private int wallpaperPreviewGeneration;
     private Bitmap currentWallpaperBitmap;
     private boolean rotatePreview;
 
@@ -4366,7 +4367,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             }
             Drawable currentBackground = backgroundImage.getBackground();
             MotionBackgroundDrawable motionBackgroundDrawable;
-            if (currentBackground instanceof MotionBackgroundDrawable) {
+            if (currentBackground instanceof MotionBackgroundDrawable && ((MotionBackgroundDrawable) currentBackground).hasParentView(backgroundImage)) {
                 motionBackgroundDrawable = (MotionBackgroundDrawable) currentBackground;
             } else {
                 motionBackgroundDrawable = new MotionBackgroundDrawable();
@@ -4436,6 +4437,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     }
 
     private void setCurrentImage(boolean setThumb) {
+        final int generation = ++wallpaperPreviewGeneration;
         if (screenType == SCREEN_TYPE_PREVIEW && accent == null) {
             backgroundImage.setBackground(Theme.getCachedWallpaper());
         } else if (screenType == SCREEN_TYPE_CHANGE_BACKGROUND) {
@@ -4479,7 +4481,14 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                     } else if (wallPaper.path != null) {
                         backgroundImage.setImage(wallPaper.path.getAbsolutePath(), imageFilter, null);
                     } else if (Theme.THEME_BACKGROUND_SLUG.equals(wallPaper.slug)) {
-                        backgroundImage.setImageDrawable(Theme.getThemedWallpaper(false, backgroundImage));
+                        final BackgroundView target = backgroundImage;
+                        target.setImageDrawable(null);
+                        Theme.loadThemedWallpaper(false, drawable -> {
+                            if (isFinished || generation != wallpaperPreviewGeneration || target != backgroundImage ||
+                                    currentWallpaper != wallPaper || drawable == null) return;
+                            target.setImageDrawable(drawable);
+                            invalidateBlur();
+                        });
                     } else if (wallPaper.resId != 0) {
                         backgroundImage.setImageResource(wallPaper.resId);
                     }
@@ -4543,7 +4552,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 if (color2 != 0) {
                     Drawable currentBackground = backgroundImage.getBackground();
                     MotionBackgroundDrawable motionBackgroundDrawable;
-                    if (currentBackground instanceof MotionBackgroundDrawable) {
+                    if (currentBackground instanceof MotionBackgroundDrawable && ((MotionBackgroundDrawable) currentBackground).hasParentView(backgroundImage)) {
                         motionBackgroundDrawable = (MotionBackgroundDrawable) currentBackground;
                     } else {
                         motionBackgroundDrawable = new MotionBackgroundDrawable();
@@ -4579,9 +4588,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             } else {
                 Drawable backgroundDrawable = Theme.getCachedWallpaperNonBlocking();
                 if (backgroundDrawable != null) {
-                    if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-                        ((MotionBackgroundDrawable) backgroundDrawable).setParentView(backgroundImage);
-                    }
+                    // View.setBackground installs a callback. Leave the cached drawable owned by its chat.
                     backgroundImage.setBackground(backgroundDrawable);
                 }
             }
