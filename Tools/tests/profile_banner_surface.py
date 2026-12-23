@@ -1160,6 +1160,87 @@ public class ProfileGiftLayerTest {
 }
 """
 
+start = avatar_source.index("    private ViewTreeObserver headerDrawObserver;")
+header_methods = avatar_source[start:avatar_source.index("    private void setupHeaderGlass()", start)]
+start = avatar_source.index("    private void setProfileMediaActive(")
+media_methods = avatar_source[start:avatar_source.index("    private void updateRustBannerPlayback()", start)]
+SOURCES["ProfileHeaderLifecycleTest.java"] = """
+public class ProfileHeaderLifecycleTest {
+    static class ViewTreeObserver {
+        interface OnPreDrawListener { boolean onPreDraw(); }
+        final java.util.List<OnPreDrawListener> callbacks = new java.util.ArrayList<>();
+        boolean alive = true;
+        boolean isAlive(){ return alive; }
+        void addOnPreDrawListener(OnPreDrawListener listener){ callbacks.add(listener); }
+        void removeOnPreDrawListener(OnPreDrawListener listener){
+            if (!alive || !callbacks.remove(listener)) throw new AssertionError("Wrong observer");
+        }
+        void draw(){ for (var callback: callbacks) if (!callback.onPreDraw()) throw new AssertionError("Draw cancelled"); }
+    }
+    static class View {
+        boolean shown=true, attached, paused;
+        ViewTreeObserver window = new ViewTreeObserver();
+        boolean isShown(){ return shown; }
+        boolean isAttachedToWindow(){ return attached; }
+        ViewTreeObserver getViewTreeObserver(){ return window; }
+        void setRenderingPaused(boolean value){ paused=value; }
+        void setPaused(boolean value){ paused=value; }
+    }
+    boolean isPaused=true, isFinished, rustBannerActive, playing;
+    View contentView=new View(), fragmentView=contentView, giftsView=new View(), rustBannerParticles=new View();
+    int checks, layouts, colors, heights, views;
+    void checkListViewScroll(){ checks++; }
+    void needLayout(boolean force){ if (force) layouts++; }
+    void updateHeaderBlurHeight(){ heights++; }
+    void updateHeaderBlurViews(){ views++; }
+    void updateHeaderButtonsColors(){ colors++; }
+    void updateRustBannerPlayback(){ playing=rustBannerActive; }
+""" + header_methods + media_methods + """
+    void exercise(ViewTreeObserver window){
+        contentView.window=window;
+        observeHeaderDraws(contentView);
+        contentView.attached=true;
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty()) throw new AssertionError("Preloaded tab retained a listener");
+        isPaused=false;
+        observeHeaderDraws(contentView);
+        observeHeaderDraws(contentView);
+        if (window.callbacks.size()!=1) throw new AssertionError("Duplicate header observer");
+        fixLayout(); fixLayout();
+        contentView.shown=false;
+        window.draw();
+        if (heights+checks+layouts+colors+views!=0) throw new AssertionError("Hidden profile did work");
+        contentView.shown=true;
+        window.draw(); window.draw();
+        if (heights!=2 || colors!=2 || views!=2 || checks!=1 || layouts!=1) throw new AssertionError("Lost or repeated layout");
+        setProfileMediaActive(false);
+        if (!giftsView.paused || !rustBannerParticles.paused || playing) throw new AssertionError("Hidden media still running");
+        isPaused=true;
+        observeHeaderDraws(null);
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty()) throw new AssertionError("Cancelled swipe leaked listener");
+        isPaused=false;
+        observeHeaderDraws(contentView);
+        setProfileMediaActive(true);
+        if (giftsView.paused || rustBannerParticles.paused || !playing) throw new AssertionError("Media remained paused");
+        var replacement=contentView.window=new ViewTreeObserver();
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty() || replacement.callbacks.size()!=1) throw new AssertionError("Window changed");
+        replacement.alive=false;
+        observeHeaderDraws(null);
+        replacement.draw();
+        isFinished=true;
+        contentView.window=window;
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty() || colors!=2) throw new AssertionError("Finished profile still updates");
+    }
+    public static void main(String[] args){
+        var window=new ViewTreeObserver();
+        for (int i=0;i<100;i++) new ProfileHeaderLifecycleTest().exercise(window);
+    }
+}
+"""
+
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
     sources = [str(movie_class), str(photo_class), str(gift_dir / "CGProfileMusicBeat.java")]
@@ -1174,6 +1255,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
     subprocess.run(["java", "-cp", str(tmp / "classes"), "SettingsBannerStatusTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileMusicStateTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileGiftLayerTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileHeaderLifecycleTest"], check=True)
     if "ProfileTransitionTextTest.java" in SOURCES:
         subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileTransitionTextTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")

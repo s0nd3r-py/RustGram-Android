@@ -3076,9 +3076,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onFragmentDestroy() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
-        if (rustBannerParticles != null) rustBannerParticles.setPaused(true);
+        observeHeaderDraws(null);
+        setProfileMediaActive(false);
         ++rustBannerMediaGeneration;
-        rustBannerActive = false;
         setRustBannerMedia(null, null, null);
         super.onFragmentDestroy();
         if (sharedMediaLayout != null) {
@@ -4244,6 +4244,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             protected void onAttachedToWindow() {
                 super.onAttachedToWindow();
                 fragmentViewAttached = true;
+                if (this == contentView) observeHeaderDraws(this);
                 if (emojiStatusDrawable != null) {
                     emojiStatusDrawable.attach();
                 }
@@ -4257,6 +4258,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected void onDetachedFromWindow() {
+                if (this == contentView) observeHeaderDraws(null);
                 super.onDetachedFromWindow();
                 fragmentViewAttached = false;
                 if (emojiStatusDrawable != null) {
@@ -9142,6 +9144,37 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    // The observer belongs to the window. Retaining a listener there also retains a closed profile.
+    private ViewTreeObserver headerDrawObserver;
+    private boolean headerLayoutPending;
+    private final ViewTreeObserver.OnPreDrawListener headerDrawListener = () -> {
+        if (headerDrawObserver == null || contentView == null || !contentView.isShown()) return true;
+        updateHeaderBlurHeight();
+        updateHeaderBlurViews();
+        updateHeaderButtonsColors();
+        if (headerLayoutPending) {
+            headerLayoutPending = false;
+            checkListViewScroll();
+            needLayout(true);
+        }
+        return true;
+    };
+
+    private void fixLayout() {
+        headerLayoutPending = fragmentView != null;
+    }
+
+    private void observeHeaderDraws(View view) {
+        final ViewTreeObserver next = view != null && !isPaused && !isFinished && view.isAttachedToWindow()
+                ? view.getViewTreeObserver() : null;
+        if (headerDrawObserver == next) return;
+        if (headerDrawObserver != null && headerDrawObserver.isAlive()) {
+            headerDrawObserver.removeOnPreDrawListener(headerDrawListener);
+        }
+        headerDrawObserver = next;
+        if (next != null) next.addOnPreDrawListener(headerDrawListener);
+    }
+
     private void setupHeaderGlass() {
         final BaseFragmentSimpleGlass glass = getBaseSimpleGlass();
         buttonsGlass = new ProfileButtonsGlass(glassEngine, glass);
@@ -9184,14 +9217,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         // under the tabs of the media, so it is in their layout, up over the header when the media reach it
         headerFadeView = new View(getContext());
         headerFadeView.setAlpha(0);
-        // follows the media every frame: it stays at the top of the screen
-        contentView.getViewTreeObserver().addOnPreDrawListener(() -> {
-            updateHeaderBlurHeight();
-            updateHeaderBlurViews();
-            // the colours come in with the open animation
-            updateHeaderButtonsColors();
-            return true;
-        });
+        observeHeaderDraws(contentView);
         sharedMediaLayout.addPagesOverlay(headerFadeView, 0);
         headerFadeColor.setColor(getThemedColor(Theme.key_windowBackgroundGray));
         headerFadeDrawable = (GlassFadeBlurredDrawable) glass.createActionBarFadeDrawable(headerFadeView);
@@ -10394,23 +10420,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    private void fixLayout() {
-        if (fragmentView == null) {
-            return;
-        }
-        fragmentView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                if (fragmentView != null) {
-                    checkListViewScroll();
-                    needLayout(true);
-                    fragmentView.getViewTreeObserver().removeOnPreDrawListener(this);
-                }
-                return true;
-            }
-        });
-    }
-
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -11273,6 +11282,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         rustBannerParticles.setEffect(enabled ? style.getBannerEffect() : null);
     }
 
+    private void setProfileMediaActive(boolean active) {
+        if (giftsView != null) giftsView.setRenderingPaused(!active);
+        if (rustBannerParticles != null) rustBannerParticles.setPaused(!active);
+        rustBannerActive = active;
+        updateRustBannerPlayback();
+    }
+
     private void updateRustBannerPlayback() {
         final boolean visible = topView != null && topView.shouldAnimateRustBanner();
         if (rustBannerPlayback != null) rustBannerPlayback.setVisible(visible);
@@ -11363,7 +11379,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
-        if (giftsView != null) giftsView.setRenderingPaused(false);
+        observeHeaderDraws(contentView);
         if (sharedMediaLayout != null) {
             sharedMediaLayout.onResume();
         }
@@ -11392,7 +11408,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         updateProfileData(true);
-        rustBannerActive = true;
         if (userId > 0 && currentEncryptedChat == null && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
             TLRPC.User peer = getMessagesController().getUser(userId);
             if (peer != null && !peer.bot && !peer.deleted) {
@@ -11400,10 +11415,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
         updateRustProfileCosmetics();
-        if (rustBannerParticles != null) rustBannerParticles.setPaused(false);
         fetchRustProfileBannerAndPresence(false);
         if (topView != null) topView.invalidate();
-        updateRustBannerPlayback();
+        setProfileMediaActive(true);
         fixLayout();
         if (nameTextView != null && nameTextView != null) {
             setParentActivityTitle(nameTextView.getText());
@@ -11443,10 +11457,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onPause() {
         super.onPause();
-        if (giftsView != null) giftsView.setRenderingPaused(true);
-        rustBannerActive = false;
-        if (rustBannerParticles != null) rustBannerParticles.setPaused(true);
-        updateRustBannerPlayback();
+        observeHeaderDraws(null);
+        setProfileMediaActive(false);
         if (undoView != null) {
             undoView.hide(true, 0);
         }
@@ -11597,7 +11609,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onBecomeFullyHidden() {
-        if (giftsView != null) giftsView.setRenderingPaused(true);
+        observeHeaderDraws(null);
+        setProfileMediaActive(false);
         if (undoView != null) {
             undoView.hide(true, 0);
         }
@@ -17666,7 +17679,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
-        if (giftsView != null) giftsView.setRenderingPaused(false);
+        observeHeaderDraws(contentView);
+        setProfileMediaActive(!isPaused && !isFinished);
         writeButtonSetBackground();
         fullyVisible = true;
         updateProfileNavigationBarColor();
