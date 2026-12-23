@@ -352,26 +352,8 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     private void drainVideo() {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         try {
-            boolean ended = false;
-            while (!ended && !workersAbandoned) {
-                int index = videoCodec.dequeueOutputBuffer(info, CODEC_TIMEOUT_US);
-                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    setTrackFormat(true, videoCodec.getOutputFormat());
-                } else if (index >= 0) {
-                    if (isMediaBuffer(info)) {
-                        if (info.presentationTimeUs < stopPresentationTimeUs) {
-                            videoBuffers++;
-                            videoBytes += info.size;
-                            recordSampleStats(true, info);
-                            recordCodecLatency(info.presentationTimeUs);
-                            writeSample(true, videoCodec.getOutputBuffer(index), info);
-                        } else {
-                            droppedVideoAfterStop++;
-                        }
-                    }
-                    ended = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    videoCodec.releaseOutputBuffer(index, false);
-                }
+            while (!workersAbandoned && !drainVideoOutput(info, CODEC_TIMEOUT_US)) {
+                // Wait for the encoder to deliver the last sample and the end marker.
             }
         } catch (RuntimeException e) {
             if (!stopping) reportError(e);
@@ -379,6 +361,31 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         } finally {
             onWorkerExited();
         }
+    }
+
+    private boolean drainVideoOutput(MediaCodec.BufferInfo info, long timeoutUs) {
+        int index = videoCodec.dequeueOutputBuffer(info, timeoutUs);
+        if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            setTrackFormat(true, videoCodec.getOutputFormat());
+        } else if (index >= 0) {
+            try {
+                if (isMediaBuffer(info)) {
+                    if (info.presentationTimeUs < stopPresentationTimeUs) {
+                        videoBuffers++;
+                        videoBytes += info.size;
+                        recordSampleStats(true, info);
+                        recordCodecLatency(info.presentationTimeUs);
+                        writeSample(true, videoCodec.getOutputBuffer(index), info);
+                    } else {
+                        droppedVideoAfterStop++;
+                    }
+                }
+                return (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            } finally {
+                videoCodec.releaseOutputBuffer(index, false);
+            }
+        }
+        return false;
     }
 
     private void captureAndEncodeAudio() {
@@ -392,6 +399,7 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
             while (!outputEnded && !workersAbandoned) {
                 outputEnded = drainAudioOutput(info, inputEnded ? CODEC_TIMEOUT_US : 0);
                 if (outputEnded) break;
+                if (inputEnded) continue;
                 int index = audioCodec.dequeueInputBuffer(CODEC_TIMEOUT_US);
                 if (index < 0) continue;
                 if (stopping) {
@@ -468,11 +476,15 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         boolean ended = false;
         int index = audioCodec.dequeueOutputBuffer(info, timeoutUs);
         while (index >= 0) {
-            if (isMediaBuffer(info)) {
-                writeOrBufferAudioSample(audioCodec.getOutputBuffer(index), info);
+            try {
+                if (isMediaBuffer(info)) {
+                    writeOrBufferAudioSample(audioCodec.getOutputBuffer(index), info);
+                }
+                ended = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            } finally {
+                audioCodec.releaseOutputBuffer(index, false);
             }
-            ended |= (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-            audioCodec.releaseOutputBuffer(index, false);
+            if (ended) break;
             index = audioCodec.dequeueOutputBuffer(info, 0);
         }
         if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) setTrackFormat(false, audioCodec.getOutputFormat());

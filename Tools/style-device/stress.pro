@@ -103,6 +103,7 @@
 -keep class me.s0nd3r.rustgram.core.RustThemePreset { public *** getId(); public *** getDark(); }
 -keepclassmembers class org.telegram.ui.ActionBar.Theme { public static *** key_chat_inBubble*; public static *** key_chat_messageText*; public static *** key_chat_messageLink*; public static *** key_windowBackgroundWhite; public static *** key_windowBackgroundWhiteBlackText; public static *** key_windowBackgroundGray; public static *** key_chats_unreadCounter*; }
 
+
 # Offline AVC/AAC upload and profile photo resume. Test builds only.
 -keep class org.telegram.messenger.Utilities { static *** stageQueue; }
 -keep class org.telegram.messenger.DispatchQueue2 { public boolean postRunnable(java.lang.Runnable); }
@@ -159,32 +160,34 @@
     public void position(int);
     public void reuse();
 }
--keep class org.telegram.ui.Components.InstantCameraView { <init>(...); *** allowSendingWhileRecording; }
--keep interface org.telegram.ui.Components.InstantCameraView$Delegate { *; }
--keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider
--keep class org.telegram.ui.Components.InstantCameraView$VideoRecorder {
+-keep class org.telegram.ui.Components.TelegramRoundVideoUpload {
+    <init>(int,boolean);
+    void onOutputStarted(...);
+    void onBytesAvailable(...);
+    void onOutputCompleted(...);
+    void onOutputError(...);
+    *** getUploadInfo(...);
+    void release(boolean);
+}
+-keep class org.telegram.ui.Components.TelegramRoundVideoUpload$UploadInfo {
+    *** file;
+    *** size;
+    *** inputFile;
+}
+-keep class org.telegram.utils.recorder.round.RoundVideoDiagnostics { <init>(); }
+-keep class org.telegram.utils.recorder.round.RoundVideoMp4Writer {
     <init>(...);
-    *** videoFile;
-    *** videoWidth;
-    *** videoHeight;
-    *** videoEncoder;
-    *** audioEncoder;
-    *** videoBufferInfo;
-    *** audioBufferInfo;
-    *** firstEncode;
-    *** mediaMuxer;
-    void drainEncoder(boolean);
-    void didWriteData(java.io.File,long,boolean);
+    void finish();
+    void closeForReplacement();
+    long getDurationMs();
 }
--keep class org.telegram.messenger.video.Mp4Movie {
-    <init>();
-    public void setCacheFile(java.io.File);
-    public void setRotation(int);
-    public void setSize(int,int);
+-keep interface org.telegram.utils.recorder.round.RoundVideoMp4Writer$Listener { *; }
+-keep class org.telegram.utils.recorder.round.RoundVideoCodecRecorder {
+    <init>(...);
+    *** videoCodec;
+    *** audioCodec;
+    void resetStats();
+    boolean drainVideoOutput(...);
+    boolean drainAudioOutput(...);
 }
--keep class org.telegram.messenger.video.MP4Builder {
-    <init>();
-    *** fos;
-    public *** createMovie(org.telegram.messenger.video.Mp4Movie,boolean,boolean);
-    public void finishMovie();
-}
+-keep interface org.telegram.utils.recorder.round.RoundVideoCodecRecorder$ErrorListener { *; }

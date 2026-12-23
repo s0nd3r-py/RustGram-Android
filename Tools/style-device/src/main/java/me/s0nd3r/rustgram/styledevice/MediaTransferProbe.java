@@ -2,7 +2,6 @@ package me.s0nd3r.rustgram.styledevice;
 
 import android.app.Activity;
 import android.app.Instrumentation;
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaCodec;
@@ -11,11 +10,10 @@ import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.os.SystemClock;
 import android.util.SparseIntArray;
-import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -38,7 +36,8 @@ final class MediaTransferProbe {
     private static final String APP = "org.telegram.messenger.";
     private static final String NET = "org.telegram.tgnet.";
     private static final String TL = NET + "TLRPC$";
-    private static final String CAMERA = "org.telegram.ui.Components.InstantCameraView";
+    private static final String ROUND = "org.telegram.utils.recorder.round.";
+    private static final String UPLOAD = "org.telegram.ui.Components.TelegramRoundVideoUpload";
     private static final int EDGE = 240;
     private static final int AVATAR = 640;
     private static final int ACCOUNT = 0;
@@ -149,7 +148,7 @@ final class MediaTransferProbe {
 
     // Only answer tokens read from our own transfer. Java copies the borrowed TL response
     // before returning. Rust did not receive a packet, so retire its separate transport lease.
-    private void reply(int token, byte[] jpeg, int offset, int length, boolean migrate) throws Exception {
+    private void reply(int token, byte[] jpeg, int offset, int length, String error) throws Exception {
         require(token != 0 && answered.add(token), "invalid or repeated token");
         await("pending token " + token, () -> {
             long bits = transport(token);
@@ -158,8 +157,9 @@ final class MediaTransferProbe {
         Class<?> buffer = type(NET + "NativeByteBuffer");
         Object data = null;
         try {
-            if (migrate) {
-                complete.invoke(null, ACCOUNT, token, 0L, 303, "FILE_MIGRATE_2", 0, 0L, 0L, 2);
+            if (error != null) {
+                int code = error.startsWith("FILE_MIGRATE_") ? 303 : 400;
+                complete.invoke(null, ACCOUNT, token, 0L, code, error, 0, 0L, 0L, 2);
             } else {
                 int size = jpeg == null ? 4 : 12 + ((length + (length < 254 ? 1 : 4) + 3) & ~3);
                 data = buffer.getConstructor(int.class).newInstance(size);
@@ -184,33 +184,41 @@ final class MediaTransferProbe {
         released(token);
     }
 
-    private Object newCamera() throws Exception {
-        FutureTask<Object> task = new FutureTask<>(() -> {
-            Class<?> delegateType = type(CAMERA + "$Delegate");
-            FrameLayout root = new FrameLayout(activity);
-            Object delegate = Proxy.newProxyInstance(classes, new Class<?>[]{delegateType}, (self, method, args) -> {
-                switch (method.getName()) {
-                    case "getFragmentView": return root;
-                    case "getParentActivity": return activity;
-                    case "getClassGuid": return 777;
-                    case "getDialogId": return 777L;
-                    default: return method.getReturnType() == boolean.class ? false : null;
-                }
-            });
-            Object camera = type(CAMERA).getConstructor(Context.class, delegateType,
-                    type("org.telegram.ui.ActionBar.Theme$ResourcesProvider"), boolean.class)
-                    .newInstance(activity, delegate, null, true);
-            set(camera, "allowSendingWhileRecording", true);
-            return camera;
-        });
+    private static Method method(Class<?> type, String name, Class<?>... signature) throws Exception {
+        Method result = type.getDeclaredMethod(name, signature);
+        result.setAccessible(true);
+        return result;
+    }
+
+    private static Constructor<?> constructor(Class<?> type, Class<?>... signature) throws Exception {
+        Constructor<?> result = type.getDeclaredConstructor(signature);
+        result.setAccessible(true);
+        return result;
+    }
+
+    private <T> T ui(Callable<T> action) throws Exception {
+        FutureTask<T> task = new FutureTask<>(action);
         instrumentation.runOnMainSync(task);
         return task.get();
     }
 
-    private Object recorder(Object camera) throws Exception {
-        Constructor<?> constructor = type(CAMERA + "$VideoRecorder").getDeclaredConstructor(type(CAMERA));
-        constructor.setAccessible(true);
-        return constructor.newInstance(camera);
+    private static void release(Object upload, boolean cancel) throws Exception {
+        method(upload.getClass(), "release", boolean.class).invoke(upload, cancel);
+    }
+
+    private static void started(Object upload, long id, File file) throws Exception {
+        method(upload.getClass(), "onOutputStarted", long.class, File.class).invoke(upload, id, file);
+    }
+
+    private static void available(Object upload, long id, File file, long from, long to) throws Exception {
+        require(to > from && to <= file.length(), "unwritten MP4 range");
+        method(upload.getClass(), "onBytesAvailable", long.class, File.class, long.class, long.class)
+                .invoke(upload, id, file, from, to - from);
+    }
+
+    private static void completed(Object upload, long id, File file, long duration) throws Exception {
+        method(upload.getClass(), "onOutputCompleted", long.class, File.class, long.class, long.class, boolean.class)
+                .invoke(upload, id, file, file.length(), duration, true);
     }
 
     private static boolean feed(MediaCodec codec, byte[] bytes, long pts, boolean end) {
@@ -225,7 +233,7 @@ final class MediaTransferProbe {
     }
 
     // No camera, microphone or user file. Feed moving luma in a circle and silent PCM to
-    // Android's AVC/AAC encoders. Production drainEncoder owns both tracks and all writes.
+    // Android's AVC/AAC encoders. The chat recorder drains both tracks and writes the MP4.
     private void encode(Object recording, MediaCodec video, MediaCodec audio) throws Exception {
         String mime = MediaFormat.MIMETYPE_VIDEO_AVC;
         int format = 0;
@@ -243,20 +251,18 @@ final class MediaTransferProbe {
         v.setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000);
         v.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
         v.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-        MediaFormat a = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44_100, 1);
+        MediaFormat a = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 48_000, 1);
         a.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
         a.setInteger(MediaFormat.KEY_BIT_RATE, 64_000);
         a.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 8192);
         video.configure(v, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         audio.configure(a, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         MediaCodec.BufferInfo vi = new MediaCodec.BufferInfo(), ai = new MediaCodec.BufferInfo();
-        set(recording, "videoEncoder", video);
-        set(recording, "audioEncoder", audio);
-        set(recording, "videoBufferInfo", vi);
-        set(recording, "audioBufferInfo", ai);
-        set(recording, "firstEncode", true);
-        Method drain = recording.getClass().getDeclaredMethod("drainEncoder", boolean.class);
-        drain.setAccessible(true);
+        set(recording, "videoCodec", video);
+        set(recording, "audioCodec", audio);
+        method(recording.getClass(), "resetStats").invoke(recording);
+        Method drainVideo = method(recording.getClass(), "drainVideoOutput", MediaCodec.BufferInfo.class, long.class);
+        Method drainAudio = method(recording.getClass(), "drainAudioOutput", MediaCodec.BufferInfo.class, long.class);
         video.start();
         audio.start();
         Random random = new Random(20261223);
@@ -267,7 +273,7 @@ final class MediaTransferProbe {
         while (!videoDone || !audioDone) {
             require(SystemClock.uptimeMillis() < deadline, "encoder stalled at " + frame + "/" + packet);
             long videoTime = frame * 1_000_000L / 30;
-            long audioTime = packet * 1_024_000_000L / 44_100;
+            long audioTime = packet * 1_024_000_000L / 48_000;
             if (frame <= 90 && videoTime <= audioTime + 25_000) {
                 random.nextBytes(yuv);
                 Arrays.fill(yuv, EDGE * EDGE, yuv.length, (byte) 128);
@@ -279,31 +285,37 @@ final class MediaTransferProbe {
                 }
                 if (feed(video, yuv, videoTime, frame == 90)) frame++;
             }
-            if (packet <= 130 && audioTime <= videoTime + 35_000
-                    && feed(audio, pcm, audioTime, packet == 130)) packet++;
-            // The public surface-mode EOS path would call signalEndOfInputStream. Our
-            // byte-buffer encoders instead received explicit empty EOS input buffers.
-            drain.invoke(recording, false);
-            videoDone |= (vi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-            audioDone |= (ai.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            if (packet <= 141 && audioTime <= videoTime + 35_000
+                    && feed(audio, pcm, audioTime, packet == 141)) packet++;
+            if (!videoDone) videoDone = (boolean) drainVideo.invoke(recording, vi, 2_000L);
+            if (!audioDone) audioDone = (boolean) drainAudio.invoke(recording, ai, 2_000L);
         }
-        require(frame == 91 && packet == 131, "premature EOS");
+        require(frame == 91 && packet == 142, "premature EOS");
     }
 
-    private Object startRecording(Object recording, File file) throws Exception {
-        Class<?> movieType = type(APP + "video.Mp4Movie");
-        Object movie = movieType.getConstructor().newInstance();
-        movieType.getMethod("setCacheFile", File.class).invoke(movie, file);
-        movieType.getMethod("setRotation", int.class).invoke(movie, 0);
-        movieType.getMethod("setSize", int.class, int.class).invoke(movie, EDGE, EDGE);
-        Object muxer = type(APP + "video.MP4Builder").getConstructor().newInstance();
-        set(recording, "videoFile", file);
-        set(recording, "videoWidth", EDGE);
-        set(recording, "videoHeight", EDGE);
-        set(recording, "mediaMuxer", muxer);
+    private Object startRecording(Object upload, File file) throws Exception {
+        started(upload, 2L, file);
+        Class<?> diag = type(ROUND + "RoundVideoDiagnostics");
+        Object diagnostics = constructor(diag).newInstance();
+        Class<?> writerType = type(ROUND + "RoundVideoMp4Writer");
+        Class<?> listenerType = type(ROUND + "RoundVideoMp4Writer$Listener");
+        long[] written = {0};
+        Object listener = Proxy.newProxyInstance(classes, new Class<?>[]{listenerType}, (self, call, args) -> {
+            long size = (long) args[0];
+            available(upload, 2L, file, written[0], size);
+            written[0] = size;
+            return null;
+        });
+        Object writer = constructor(writerType, File.class, int.class, boolean.class, boolean.class, diag, listenerType)
+                .newInstance(file, EDGE, true, false, diagnostics, listener);
+        Class<?> codec = type(ROUND + "RoundVideoCodecRecorder");
+        Class<?> errorType = type(ROUND + "RoundVideoCodecRecorder$ErrorListener");
+        Object onError = Proxy.newProxyInstance(classes, new Class<?>[]{errorType}, (self, call, args) -> {
+            throw new AssertionError("Round recorder failure", (Throwable) args[0]);
+        });
+        Object recording = constructor(codec, writerType, long.class, int.class, int.class, int.class,
+                diag, errorType, errorType).newInstance(writer, 0L, EDGE, 4_000_000, 30, diagnostics, onError, onError);
         try {
-            muxer.getClass().getMethod("createMovie", movieType, boolean.class, boolean.class)
-                    .invoke(muxer, movie, false, false);
             MediaCodec video = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
             try {
                 MediaCodec audio = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
@@ -316,15 +328,23 @@ final class MediaTransferProbe {
                 video.release();
             }
             Object op = await("growing MP4", () -> uploads.get(file.getAbsolutePath()));
+            queued(loaderQueue, () -> null);
             stage(() -> {
                 require(number(op, "state") == 1 && number(op, "estimatedSize") > 0, "non-streaming upload");
                 return null;
             });
-            muxer.getClass().getMethod("finishMovie").invoke(muxer);
+            method(writerType, "finish").invoke(writer);
+            long duration = (long) method(writerType, "getDurationMs").invoke(writer);
+            require(written[0] == file.length() && duration >= 2800 && duration <= 3300, "bad recording end");
+            completed(upload, 2L, file, duration);
             return op;
-        } finally {
-            FileOutputStream stream = (FileOutputStream) get(muxer, "fos");
-            if (stream != null) stream.close();
+        } catch (Exception | AssertionError failure) {
+            try {
+                method(writerType, "closeForReplacement").invoke(writer);
+            } catch (Exception close) {
+                failure.addSuppressed(close);
+            }
+            throw failure;
         }
     }
 
@@ -357,19 +377,47 @@ final class MediaTransferProbe {
         return tokens.size() == 0 ? -1 : tokens.valueAt(tokens.size() - 1);
     }
 
+    private void abortedRecording(Object upload, Method take, File dir) throws Exception {
+        File empty = File.createTempFile("rg-empty-", ".mp4", dir);
+        String path = empty.getAbsolutePath();
+        try {
+            Files.write(empty.toPath(), new byte[64]);
+            started(upload, 1L, empty);
+            available(upload, 1L, empty, 0L, 64L);
+            Object op = await("interrupted MP4 upload", () -> uploads.get(path));
+            queued(loaderQueue, () -> null);
+            require(stage(() -> number(op, "state")) == 1, "missing streaming upload");
+            method(upload.getClass(), "onOutputError", long.class, Exception.class)
+                    .invoke(upload, 1L, new IOException("interrupted fixture"));
+            completed(upload, 1L, empty, 1L); // Late completion must not resurrect the abandoned file.
+            queued(loaderQueue, () -> null);
+            await("retired upload", () -> !uploads.containsKey(path) && number(op, "state") == 2 ? true : null);
+            stage(() -> null);
+            require(get(op, "stream") == null && number(op, "inFlight") == 0
+                    && take.invoke(loader, path, 64L) == null, "aborted upload leaked or published");
+        } finally {
+            if (uploads.containsKey(path)) {
+                loader.getClass().getMethod("cancelFileUpload", String.class, boolean.class).invoke(loader, path, false);
+                queued(loaderQueue, () -> null);
+            }
+            Files.deleteIfExists(empty.toPath());
+        }
+    }
+
     private String recordAndUpload() throws Exception {
-        Object camera = newCamera();
-        Object recording = recorder(camera);
-        Method write = recording.getClass().getDeclaredMethod("didWriteData", File.class, long.class, boolean.class);
-        write.setAccessible(true);
         File dir = activity.getExternalCacheDir();
         require(dir != null, "missing external cache");
         File file = File.createTempFile("rg-note-", ".mp4", dir);
         String path = file.getAbsolutePath();
         Method take = loader.getClass().getMethod("takeRoundVideoUpload", String.class, long.class);
+        Object upload = ui(() -> constructor(type(UPLOAD), int.class, boolean.class).newInstance(ACCOUNT, false));
         try {
-            Object op = startRecording(recording, file);
-            write.invoke(recording, file, 0L, true);
+            abortedRecording(upload, take, dir);
+            Object op = startRecording(upload, file);
+            Object info = method(upload.getClass(), "getUploadInfo", long.class, File.class).invoke(upload, 2L, file);
+            require(file.equals(get(info, "file")) && number(info, "size") == file.length()
+                    && get(info, "inputFile") == null, "early video handoff");
+            ui(() -> { release(upload, false); return null; });
             int duration = checkMp4(file);
             long size = file.length();
             int count = 0;
@@ -381,7 +429,7 @@ final class MediaTransferProbe {
                 if (token == 0) break;
                 require(++count <= 64, "unbounded upload retries");
                 // Reply in reverse order within each batch. Completion must wait for every part.
-                reply(token, null, 0, 0, false);
+                reply(token, null, 0, 0, null);
             }
             queued(loaderQueue, () -> null);
             require(!uploads.containsKey(path), "finished upload retained");
@@ -396,6 +444,7 @@ final class MediaTransferProbe {
             require(take.invoke(loader, path, size) == null, "duplicate video handoff");
             return "round-" + duration + "ms-" + size + "bytes-" + count + "parts";
         } finally {
+            ui(() -> { release(upload, true); return null; });
             queued(loaderQueue, () -> null);
             if (uploads.containsKey(path)) {
                 loader.getClass().getMethod("cancelFileUpload", String.class, boolean.class).invoke(loader, path, false);
@@ -467,7 +516,7 @@ final class MediaTransferProbe {
         set(location, "local_id", 23);
         set(image, "location", location);
         set(image, "photoPeer", type(TL + "TL_inputPeerSelf").getConstructor().newInstance());
-        set(image, "photoPeerType", 1);
+        set(image, "photoPeerType", 0); // ImageLocation.TYPE_BIG
         set(image, "photoId", volume);
         set(image, "dc_id", 0);
         set(image, "currentSize", (long) jpeg.length);
@@ -481,7 +530,7 @@ final class MediaTransferProbe {
             temp = (File) get(initial, "cacheFileTemp");
             file = (File) get(initial, "cacheFileFinal");
             require(temp.getName().equals(key + ".temp") && file.getName().equals(name), "unexpected cache keys");
-            reply(first.token, jpeg, 0, first.size, false);
+            reply(first.token, jpeg, 0, first.size, null);
             require(stage(() -> number(initial, "downloadedBytes")) == first.size && temp.length() == first.size,
                     "first chunk not committed");
             List<Part> old = pending(initial);
@@ -490,17 +539,27 @@ final class MediaTransferProbe {
             for (Part part : old) released(part.token);
             require(temp.length() == first.size, "partial avatar discarded");
 
+            Object failed = load(image, name);
+            List<Part> rejected = pending(failed);
+            require(failed != initial && rejected.get(0).offset == first.size, "resume lost committed offset");
+            reply(rejected.get(0).token, null, 0, 0, "OFFSET_INVALID");
+            await("failed avatar", () -> !downloads.containsKey(name) && number(failed, "state") == 2 ? true : null);
+            for (Part part : rejected) released(part.token);
+            require(!file.exists() && temp.length() == first.size, "published or discarded incomplete avatar");
+
             Object resumed = load(image, name);
-            Part redirect = pending(resumed).get(0);
-            require(resumed != initial && redirect.offset == first.size, "resume lost committed offset");
-            reply(redirect.token, null, 0, 0, true);
+            List<Part> migrating = pending(resumed);
+            Part redirect = migrating.get(0);
+            require(resumed != failed && redirect.offset == first.size, "retry lost committed offset");
+            reply(redirect.token, null, 0, 0, "FILE_MIGRATE_2");
+            for (Part part : migrating) released(part.token);
             int cursor = first.size, count = 1;
             while (cursor < jpeg.length) {
                 Part part = pending(resumed).get(0);
                 require(part.dc == 2 && part.offset == cursor && part.size > 0, "migration lost cursor or DC");
                 int length = Math.min(part.size, jpeg.length - cursor);
                 require(++count <= 64, "unbounded avatar retries");
-                reply(part.token, jpeg, cursor, length, false);
+                reply(part.token, jpeg, cursor, length, null);
                 cursor += length;
             }
             Method loading = loader.getClass().getMethod("isLoadingFile", String.class);
