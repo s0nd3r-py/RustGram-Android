@@ -268,6 +268,7 @@ if __name__ == '__main__':
     if (root / 'candidate-first.txt').exists():
         first = (root / 'candidate-first.txt').read_text().strip() == 'true'
         order.insert(1 if first else 0, (root / 'baseline', Path('device-probe/base.apk')))
+    failed = []
     for index, (OUT, APK) in enumerate(order):
         if index:
             network(False)
@@ -276,4 +277,12 @@ if __name__ == '__main__':
             sh('input keyevent KEYCODE_HOME')
         SAMPLES.clear()
         save('order.txt', str(index))
-        run()
+        try:
+            run()
+        except Exception as error:
+            # Never proceed beyond an incomplete emulator or offline setup.
+            if not (OUT / 'after.json').is_file():
+                raise
+            failed.append(error)
+    if failed:
+        raise RuntimeError(f'{len(failed)} AVD run(s) failed after measurements') from failed[0]

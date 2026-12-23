@@ -436,18 +436,40 @@ public final class StyleProbe extends Instrumentation {
         sync("snapshot", "settings-returned");
         sync("memory", "after");
         if (!baseline) {
-            main(this::checkOffline);
-            mark("media-" + MediaTransferProbe.run(this, activity));
-            main(this::checkOffline);
-            Class<?> plugins = type("me.s0nd3r.rustgram.plugins.PluginProbe");
-            mark("avd-plugins-" + plugins.getMethod("run").invoke(null));
-            main(this::checkOffline);
-            stressIosTheme();
-            stressProfileCustomization();
-            PaletteProbe.run(this, this::mark);
-            mark("avd-icons-" + plugins.getMethod("icons").invoke(null));
-            main(this::checkOffline);
+            checkIndependent("media", () -> mark("media-" + MediaTransferProbe.run(this, activity)));
+            checkIndependent("plugins", () -> mark("avd-plugins-" +
+                    type("me.s0nd3r.rustgram.plugins.PluginProbe").getMethod("run").invoke(null)));
+            checkIndependent("ios", this::stressIosTheme);
+            checkIndependent("profile", this::stressProfileCustomization);
+            checkIndependent("palette", () -> PaletteProbe.run(this, this::mark));
+            checkIndependent("icons", () -> mark("avd-icons-" +
+                    type("me.s0nd3r.rustgram.plugins.PluginProbe").getMethod("icons").invoke(null)));
+            if (scenarioFailure != null) throw scenarioFailure;
         }
+    }
+
+    private AssertionError scenarioFailure;
+
+    private void checkIndependent(String name, Step step) throws Exception {
+        main(this::checkOffline);
+        mark("checking-" + name);
+        try {
+            step.run();
+            mark("passed-" + name);
+        } catch (Exception | AssertionError error) {
+            Throwable cause = appFailure(error);
+            if (cause instanceof VirtualMachineError) throw (VirtualMachineError) cause;
+            java.io.StringWriter trace = new java.io.StringWriter();
+            cause.printStackTrace(new PrintWriter(trace));
+            Bundle failure = new Bundle();
+            failure.putString("failed", name);
+            failure.putString("trace", trace.toString().substring(0, Math.min(4096, trace.getBuffer().length())));
+            sendStatus(1, failure);
+            AssertionError described = new AssertionError(name + " failed at " + stage, cause);
+            if (scenarioFailure == null) scenarioFailure = described;
+            else scenarioFailure.addSuppressed(described);
+        }
+        main(this::checkOffline);
     }
 
     private int profileTap;
