@@ -67,6 +67,16 @@ data class UserCosmetics(
     // RecyclerView binding. Zero represents the inherited colour, including for an absent profile.
     val nameColor = parseNameColor(color.trim())
     val nameColor2 = if (nameColor != 0) parseNameColor(color2.trim()) else 0
+
+    /** The server may refresh any field between opening the picker and tapping Apply. */
+    internal fun applyNameEdit(preview: UserCosmetics, fontChosen: Boolean, colorsChosen: Boolean): UserCosmetics {
+        if (preview.uid != uid || !fontChosen && !colorsChosen) return this
+        return copy(
+            font = if (fontChosen) preview.font else font,
+            color = if (colorsChosen) preview.color else color,
+            color2 = if (colorsChosen) preview.color2 else color2
+        )
+    }
 }
 
 /** Editor and older drafts also accept bare RRGGBB. The wire format requires a leading '#'. */

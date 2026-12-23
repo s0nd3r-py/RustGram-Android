@@ -189,6 +189,13 @@ fun main() {
         val cleared = styled.copy(color = invalid)
         check(cleared.nameColor == 0 && cleared.nameColor2 == 0)
     }
+    val remote = styled.copy(avatarShape = "heart", font = "serif", updatedAt = 3L)
+    val draft = styled.copy(font = "geologica", color = "#112233", color2 = "")
+    check(remote.applyNameEdit(draft, true, false) == remote.copy(font = draft.font))
+    check(remote.applyNameEdit(draft, false, true) == remote.copy(color = draft.color, color2 = ""))
+    check(remote.applyNameEdit(draft, true, true) == draft.copy(avatarShape = "heart", updatedAt = 3L))
+    check(remote.applyNameEdit(draft, false, false) === remote)
+    check(remote.applyNameEdit(draft.copy(uid = 2L), true, true) === remote)
     val diskStyle = profile(105, "heart")
     val peer = profile(4, "diamond")
     val self = profile(101, "cookie")

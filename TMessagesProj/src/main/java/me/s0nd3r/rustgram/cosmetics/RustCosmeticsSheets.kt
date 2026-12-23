@@ -23,15 +23,18 @@ import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.ImageLocation
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
+import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.BottomSheet
 import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.Cells.HeaderCell
 import org.telegram.ui.Cells.RadioCell
 import org.telegram.ui.Cells.ThemePreviewMessagesCell
 import org.telegram.ui.Components.AvatarDrawable
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.EditTextBoldCursor
+import org.telegram.ui.Stories.recorder.ButtonWithCounterView
 
 object RustCosmeticsSheets {
     @JvmStatic fun fontLabel(id: String): String = CosmeticsDefaults.catalog.fonts
@@ -72,37 +75,49 @@ object RustCosmeticsSheets {
         fun color(key: Int) = Theme.getColor(key, provider)
 
         fun choices(label: Int): LinearLayout {
-            root.addView(TextView(context).apply {
-                text = getString(label)
-                typeface = AndroidUtilities.bold()
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-                setTextColor(color(Theme.key_dialogTextBlue2))
-                setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
-            })
+            root.addView(HeaderCell(context, Theme.key_dialogTextBlue2, 20, 7, false, provider).apply {
+                setText(getString(label))
+            }, MATCH_PARENT, WRAP_CONTENT)
             val row = LinearLayout(context).apply { setPadding(dp(8f), 0, dp(8f), 0) }
             root.addView(HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
+                isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(12f))
                 addView(row)
+                addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int,
+                                                oldL: Int, oldT: Int, oldR: Int, oldB: Int) {
+                        if (r <= l) return
+                        v.removeOnLayoutChangeListener(this)
+                        for (i in 0 until row.childCount) {
+                            val child = row.getChildAt(i)
+                            if (child.isSelected) {
+                                scrollTo((child.left + child.right - width) / 2, 0)
+                                break
+                            }
+                        }
+                    }
+                })
             }, MATCH_PARENT, WRAP_CONTENT)
             return row
         }
 
         fun show(change: (UserCosmetics) -> UserCosmetics) {
             if (initial.uid <= 0L) return
-            val submit = TextView(context).apply {
-                text = getString(R.string.Apply)
-                gravity = Gravity.CENTER
-                typeface = AndroidUtilities.bold()
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-                setTextColor(color(Theme.key_featuredStickers_buttonText))
-                background = Theme.createSimpleSelectorRoundRectDrawable(dp(8f),
-                    color(Theme.key_featuredStickers_addButton), color(Theme.key_featuredStickers_addButtonPressed))
+            val submit = ButtonWithCounterView(context, provider).apply {
+                setText(getString(R.string.Apply), false)
                 setOnClickListener {
-                    if (fragment.currentAccount != account || fragment.userConfig.clientUserId != initial.uid) {
+                    if (fragment.isFinished || fragment.isPaused() || UserConfig.selectedAccount != account ||
+                        fragment.currentAccount != account || fragment.userConfig.clientUserId != initial.uid) {
                         sheet.dismiss()
                         return@setOnClickListener
                     }
-                    val data = change(RustCosmeticsManager.getSelfCosmetics(account))
+                    val current = RustCosmeticsManager.getSelfCosmetics(account)
+                    val data = change(current)
+                    if (data == current) {
+                        sheet.dismiss()
+                        return@setOnClickListener
+                    }
                     if (RustCosmeticsManager.saveLocal(account, data)) {
                         sheet.dismiss()
                         onApplied?.invoke()
@@ -123,6 +138,7 @@ object RustCosmeticsSheets {
         val picker = Picker(fragment, context, R.string.RG_AvatarShape, onApplied)
         val location = ImageLocation.getForUser(user, ImageLocation.TYPE_SMALL)
         var selected = picker.initial.avatarShape
+        var shapeChosen = false
         val title = TextView(context).apply {
             gravity = Gravity.CENTER
             setTextColor(picker.color(Theme.key_dialogTextBlack))
@@ -180,7 +196,10 @@ object RustCosmeticsSheets {
                     setImage(location, "50_50", placeholder, user)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, FrameLayout.LayoutParams(dp(52f), dp(52f), Gravity.CENTER))
-                tile.setOnClickListener { select(shape.id) }
+                tile.setOnClickListener {
+                    shapeChosen = true
+                    if (selected != shape.id) select(shape.id)
+                }
                 tiles[shape.id] = tile
                 row.addView(tile, LinearLayout.LayoutParams(0, dp(68f), 1f))
             }
@@ -188,7 +207,7 @@ object RustCosmeticsSheets {
         }
         picker.root.addView(title, MATCH_PARENT, WRAP_CONTENT)
         select(selected)
-        picker.show { it.copy(avatarShape = selected) }
+        picker.show { if (shapeChosen) it.copy(avatarShape = selected) else it }
     }
 
     @JvmStatic
@@ -197,6 +216,8 @@ object RustCosmeticsSheets {
         val picker = Picker(fragment, context, R.string.RG_CosmeticsName, onApplied)
         val catalog = RustCosmeticsManager.currentCatalog
         var style = picker.initial
+        var fontChosen = false
+        var colorsChosen = false
         val preview = ThemePreviewMessagesCell(context, fragment.parentLayout, ThemePreviewMessagesCell.TYPE_COSMETICS,
             style.uid, picker.provider, picker.account)
         picker.root.addView(preview, MATCH_PARENT, WRAP_CONTENT)
@@ -215,6 +236,12 @@ object RustCosmeticsSheets {
             colorViews.forEach { (id, view) -> view.isSelected = id == colorId }
             preview.setPreviewNameStyle(style)
         }
+        fun chooseColors(first: String, second: String) {
+            colorsChosen = true
+            if (style.color.equals(first, true) && style.color2.equals(second, true)) return
+            style = style.copy(color = first, color2 = second)
+            update()
+        }
         for (font in catalog.fonts) {
             val sample = TextView(context).apply {
                 text = fontLabel(font.id)
@@ -224,6 +251,8 @@ object RustCosmeticsSheets {
                 typeface = RustNameStyleHelper.cachedTypeface(font.id) ?: AndroidUtilities.bold()
                 background = Theme.getSelectorDrawable(false)
                 setOnClickListener {
+                    fontChosen = true
+                    if (style.font == font.id) return@setOnClickListener
                     style = style.copy(font = font.id)
                     update()
                 }
@@ -235,24 +264,20 @@ object RustCosmeticsSheets {
             val view = Swatch(context, color, picker.provider)
             view.setOnClickListener {
                 if (color.id == "custom") {
-                    pickHex(picker, style) { first, second ->
-                        style = style.copy(color = first, color2 = second)
-                        update()
-                    }
+                    pickHex(picker, style, ::chooseColors)
                 } else {
-                    style = style.copy(color = color.color, color2 = color.color2)
-                    update()
+                    chooseColors(color.color, color.color2)
                 }
             }
             colorViews[color.id] = view
             colors.addView(view, dp(52f), dp(52f))
         }
         update()
-        picker.show { it.copy(font = style.font, color = style.color, color2 = style.color2) }
+        picker.show { it.applyNameEdit(style, fontChosen, colorsChosen) }
         RustNameStyleHelper.preload(fontViews.keys) { ready ->
             if (picker.sheet.isShowing) {
                 for (id in ready) fontViews[id]?.typeface = RustNameStyleHelper.cachedTypeface(id)
-                preview.setPreviewNameStyle(style)
+                if (style.font in ready) preview.setPreviewNameStyle(style)
             }
         }
     }
@@ -280,6 +305,8 @@ object RustCosmeticsSheets {
         }
 
         init {
+            background = Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, provider),
+                Theme.RIPPLE_MASK_CIRCLE_TO_BOUND_EDGE)
             contentDescription = when (asset.id) {
                 "none" -> getString(R.string.Default)
                 "custom" -> getString(R.string.RG_CosmeticsHex)
@@ -305,7 +332,8 @@ object RustCosmeticsSheets {
         fun field(value: String, label: String) = EditTextBoldCursor(context).apply {
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(7))
+            // Keep one extra character so a pasted 8-digit value cannot become valid by truncation.
+            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(8))
             background = Theme.createEditTextDrawable(context, true)
             setHintText(label)
             setHintColor(picker.color(Theme.key_dialogTextGray2))
@@ -323,8 +351,8 @@ object RustCosmeticsSheets {
                 val a = RustNameStyleHelper.normalizeHex(first.text?.toString())
                 val b = RustNameStyleHelper.normalizeHex(end.text?.toString())
                 val invalid = when {
-                    a.isEmpty() -> first
-                    !end.text.isNullOrBlank() && b.isEmpty() -> end
+                    first.length() > 7 || a.isEmpty() -> first
+                    end.length() > 7 || !end.text.isNullOrBlank() && b.isEmpty() -> end
                     else -> null
                 }
                 if (invalid != null) {
@@ -348,6 +376,7 @@ object RustCosmeticsSheets {
         val context = fragment.parentActivity ?: return
         val picker = Picker(fragment, context, R.string.RG_CosmeticsParticles, onApplied)
         var selected = picker.initial.bannerEffect
+        var effectChosen = false
         val frame = FrameLayout(context).apply { setBackgroundColor(picker.color(Theme.key_featuredStickers_addButton)) }
         val particles = RustBannerParticlesView(context).apply { setEffect(selected) }
         frame.addView(particles, MATCH_PARENT, MATCH_PARENT)
@@ -359,6 +388,8 @@ object RustCosmeticsSheets {
                 setText(effectLabel(effect.id), effect.id == selected, effect != effects.last())
                 background = Theme.getSelectorDrawable(false)
                 setOnClickListener {
+                    effectChosen = true
+                    if (selected == effect.id) return@setOnClickListener
                     selected = effect.id
                     particles.setEffect(selected)
                     cells.forEach { (id, radio) -> radio.setChecked(id == selected, true) }
@@ -367,6 +398,6 @@ object RustCosmeticsSheets {
             cells[effect.id] = cell
             picker.root.addView(cell, MATCH_PARENT, WRAP_CONTENT)
         }
-        picker.show { it.copy(bannerEffect = selected) }
+        picker.show { if (effectChosen) it.copy(bannerEffect = selected) else it }
     }
 }
