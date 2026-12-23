@@ -65,7 +65,7 @@ def setup():
         require(float(sh(f'settings get global {setting}')) == 1, 'Animations required')
     sh('settings put secure show_ime_with_hard_keyboard 1')
     save('display.txt', sh('getprop ro.build.fingerprint; wm size; wm density; dumpsys display'))
-    print(adb('install', '--abi', 'arm64-v8a', 'device-probe/app.apk', timeout=180))
+    print(adb('install', '--abi', 'arm64-v8a', str(APK), timeout=180))
     print(adb('install', 'device-probe/probe.apk', timeout=90))
     for perm in ('READ_CONTACTS', 'POST_NOTIFICATIONS'):
         sh(f'pm grant {PACKAGE} android.permission.{perm}')
@@ -263,4 +263,17 @@ def run():
 
 
 if __name__ == '__main__':
-    run()
+    root = OUT
+    order = [(root, Path('device-probe/app.apk'))]
+    if (root / 'candidate-first.txt').exists():
+        first = (root / 'candidate-first.txt').read_text().strip() == 'true'
+        order.insert(1 if first else 0, (root / 'baseline', Path('device-probe/base.apk')))
+    for index, (OUT, APK) in enumerate(order):
+        if index:
+            network(False)
+            for package in (PACKAGE + '.styledevice', PACKAGE):
+                require(adb('uninstall', package, timeout=90) == 'Success', 'Unable to reset ' + package)
+            sh('input keyevent KEYCODE_HOME')
+        SAMPLES.clear()
+        save('order.txt', str(index))
+        run()

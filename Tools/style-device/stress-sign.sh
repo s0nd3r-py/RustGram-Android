@@ -16,9 +16,16 @@ signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | ta
 "$signer" verify "${apps[0]}"
 "$signer" sign --ks "$store" --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
   --out device-probe/app.apk "${apps[0]}"
+if [[ -d device-base ]]; then
+  mapfile -t bases < <(find device-base -type f -name 'RustGram-*-arm64-v8a.apk')
+  [[ ${#bases[@]} == 1 ]]
+  "$signer" verify "${bases[0]}"
+  "$signer" sign --ks "$store" --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD --out device-probe/base.apk "${bases[0]}"
+  sha256sum "${bases[0]}" device-probe/base.apk > device-results/baseline/apk-sha256.txt
+fi
 bash gradlew -p Tools/style-device assembleRelease --no-daemon --max-workers=2
 cp Tools/style-device/build/outputs/apk/release/*.apk device-probe/probe.apk
-for a in device-probe/{app,probe}.apk; do
+for a in device-probe/*.apk; do
   # The app and the probe can use different v2/v3 schemes. Compare the actual certificates.
   digest=$("$signer" verify --print-certs "$a" | awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
   [[ $digest =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Expected one signing certificate for $a"; exit 1; }

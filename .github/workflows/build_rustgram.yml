@@ -31,6 +31,14 @@ on:
         description: 'Replay the API 36 stress probe against a disposable manual build run ID, without rebuilding the app'
         type: string
         default: ''
+      stress_base:
+        description: 'Optional baseline APK run ID for a second measurement on the same emulator'
+        type: string
+        default: ''
+      candidate_first:
+        description: 'Measure the candidate first in a paired test'
+        type: boolean
+        default: false
       stress_gpu:
         description: 'Software renderer for paired API 36 tests'
         type: choice
@@ -1138,7 +1146,7 @@ jobs:
   stress-device:
     if: github.event_name == 'workflow_dispatch' && inputs.stress_run != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 48
     permissions:
       actions: read
       contents: read
@@ -1166,6 +1174,21 @@ jobs:
           ' "$RUNNER_TEMP/build.json"
           jq --arg harness "$GITHUB_SHA" '{id, head_sha, head_branch, run_number, harness: $harness}' "$RUNNER_TEMP/build.json" > device-results/build.json
           gh run download "$RUN" --name RustGram-Release-APK --dir device-app
+      - name: Select the comparison APK
+        if: inputs.stress_base != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.stress_base }}
+          FIRST: ${{ inputs.candidate_first }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[1-9][0-9]{0,17}$ ]]
+          mkdir -p device-results/baseline
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE" > "$RUNNER_TEMP/base.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name == $repo and .event == "workflow_dispatch" and .path == ".github/workflows/build_rustgram.yml" and .conclusion == "success" and .head_branch == "codex/avd-baseline"' "$RUNNER_TEMP/base.json"
+          jq --arg harness "$GITHUB_SHA" '{id, head_sha, head_branch, run_number, harness: $harness}' "$RUNNER_TEMP/base.json" > device-results/baseline/build.json
+          printf '%s\n' "$FIRST" > device-results/candidate-first.txt
+          gh run download "$BASE" --name RustGram-Release-APK --dir device-base
       - name: Sign the probe and disposable APK with a fresh temporary key
         run: bash Tools/style-device/stress-sign.sh
       - name: Enable KVM
