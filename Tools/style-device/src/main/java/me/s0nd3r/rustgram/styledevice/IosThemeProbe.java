@@ -11,6 +11,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -100,10 +101,16 @@ final class IosThemeProbe {
             Collections.sort(actual);
             Collections.sort(declared);
             require(actual.equals(declared) && new HashSet<>(declared).size() == 3, "Theme asset set differs from manifest");
-            runGradientTransition(expected.getJSONObject(0));
-            runPattern(true);
-            runPattern(false);
-            for (int i = 0; i < expected.length(); i++) runFixture(expected.getJSONObject(i));
+            JSONArray errors = new JSONArray();
+            for (int i = 0; i < expected.length(); i++) {
+                JSONObject entry = expected.getJSONObject(i);
+                scenario(entry.getString("file"), errors, () -> runFixture(entry));
+            }
+            scenario("gradientTransition", errors, () -> runGradientTransition(expected.getJSONObject(0)));
+            scenario("nightPattern", errors, () -> runPattern(true));
+            scenario("zeroPattern", errors, () -> runPattern(false));
+            scenario("cachedPhoto", errors, this::runCachedPhoto);
+            require(errors.length() == 0, "Failed theme scenarios: " + errors);
         } catch (Throwable error) {
             failure = error;
             report.put("failure", error.toString());
@@ -122,12 +129,32 @@ final class IosThemeProbe {
                     && report.optJSONObject("gradientTransition") != null
                     && report.getJSONObject("gradientTransition").optBoolean("passed")
                     && report.has("nightPattern") && report.getJSONObject("nightPattern").optBoolean("passed")
+                    && report.has("cachedPhoto") && report.getJSONObject("cachedPhoto").optBoolean("passed")
                     && report.has("zeroPattern") && report.getJSONObject("zeroPattern").optBoolean("passed"));
             try (FileOutputStream stream = new FileOutputStream(new File(output, "ios-theme-runtime.json"))) {
                 stream.write(report.toString(2).getBytes(StandardCharsets.UTF_8));
             }
         }
         if (failure != null) throw new Exception("Public iOS theme runtime fixture failed", failure);
+    }
+
+    private void scenario(String name, JSONArray errors, Step step) throws Exception {
+        try {
+            step.run();
+        } catch (Exception error) {
+            String shot = "ios-theme-failure-" + name + ".png";
+            JSONObject failure = new JSONObject().put("name", name).put("error", error.toString());
+            errors.put(failure);
+            report.put("scenarioErrors", errors);
+            try { screenshot(shot); failure.put("screenshot", shot); } catch (Exception ignored) { }
+            // Never continue with a pending import or a preview still on the stack.
+            closePreview();
+            main(() -> {
+                require(field(bridge, "localPreview") == null, "Theme import is still pending");
+                assertRestoredTheme();
+                assertOffline();
+            });
+        }
     }
 
     private void snapshot() throws Exception {
@@ -225,6 +252,35 @@ final class IosThemeProbe {
         runTheme(expected, bytes, name, null);
     }
 
+    private void runCachedPhoto() throws Exception {
+        String slug = "bi4aC5DLQFMUAAAAxtTgH0UOmOU";
+        byte[] bytes = ("basedOn: classic\nchat:\n  defaultWallpaper: " + slug + "\n").getBytes(StandardCharsets.UTF_8);
+        JSONObject expected = new JSONObject().put("file", "cached-photo.tgios-theme").put("dark", false)
+                .put("source", "-TATA- public slug with a local test image")
+                .put("sha256", sha256(bytes)).put("colors", new JSONObject()
+                        .put("chat_inBubble", "ffffffff").put("chat_outBubble", "ffe1ffc7"))
+                .put("wallpaper", new JSONObject().put("type", "photo").put("slug", slug).put("color", "ff386890"));
+        runTheme(expected, bytes, "cachedPhoto", null);
+    }
+
+    private void stagePhoto(Object parsed, JSONObject expected) throws Exception {
+        require(expected.getString("slug").equals(field(parsed, "slug")), "Photo slug changed during import");
+        File target = new File((String) field(parsed, "pathToWallpaper")).getCanonicalFile();
+        require(target.getParentFile().equals(new File(activity.getFilesDir(), "wallpaper").getCanonicalFile())
+                && target.getName().matches("[0-9A-Fa-f]{32}\\.wp") && target.createNewFile(), "Unsafe or occupied test wallpaper path");
+        stagedSources.add(target);
+        File image = new File(sourceDirectory, "sample.png");
+        stagedSources.add(image);
+        Bitmap pixels = Bitmap.createBitmap(96, 128, Bitmap.Config.ARGB_8888);
+        try (FileOutputStream stream = new FileOutputStream(image)) {
+            pixels.eraseColor(argb(expected.getString("color")));
+            require(pixels.compress(Bitmap.CompressFormat.PNG, 100, stream), "Cannot create local photo fixture");
+        } finally { pixels.recycle(); }
+        require((Boolean) parsed.getClass().getMethod("createBackground", File.class, String.class)
+                .invoke(parsed, image, target.getAbsolutePath()), "Telegram did not cache the photo");
+        require(target.length() > 0, "Photo cache is empty");
+    }
+
     private void runTheme(JSONObject expected, byte[] bytes, String scenario, Object solid) throws Exception {
         String name = expected.getString("file");
         require(name.matches("[A-Za-z0-9_.-]+\\.tgios-theme"), "Unsafe fixture filename");
@@ -243,7 +299,9 @@ final class IosThemeProbe {
         File converted = (File) bridge.getMethod("convertIfIosTheme", File.class, String.class).invoke(null, raw, name);
         require(converted != null && converted.isFile() && !converted.equals(raw), "Theme did not convert to Android");
         require(converted.getCanonicalFile().getParentFile().equals(convertedDirectory.getCanonicalFile()), "Unexpected converted theme path");
-        require(converted.getName().matches("[a-f0-9]{64}\\.attheme"), "Unexpected converted cache filename");
+        String outputHash = sha256(read(converted, 2 * 1024 * 1024));
+        require(converted.getName().equalsIgnoreCase(outputHash + ".attheme"), "Converted cache digest differs from its content");
+        result.put("convertedSha256", outputHash);
         if (!existingConverted.contains(converted.getName())) stagedConverted.add(converted.getCanonicalFile());
         Object parsed = theme.getMethod("fillThemeValues", File.class, String.class, type("org.telegram.tgnet.TLRPC$TL_theme"))
                 .invoke(null, converted, name, null);
@@ -265,6 +323,8 @@ final class IosThemeProbe {
             prepared.put(key, hex(value));
         }
         result.put("preparedColors", prepared);
+        JSONObject expectedWallpaper = expected.getJSONObject("wallpaper");
+        if ("photo".equals(expectedWallpaper.getString("type"))) stagePhoto(parsed, expectedWallpaper);
         openNativePreview(raw, name, result);
         SystemClock.sleep(1100);
         main(() -> {
@@ -304,6 +364,12 @@ final class IosThemeProbe {
             } else if ("gradient".equals(wallpaper.getString("type"))) {
                 require(!(background instanceof ColorDrawable), "Gradient wallpaper became solid");
                 assertWallpaperGradient(background, wallpaper, result);
+            } else if ("photo".equals(wallpaper.getString("type"))) {
+                require(background instanceof BitmapDrawable, "Cached photo was not displayed");
+                Bitmap photo = ((BitmapDrawable) background).getBitmap();
+                int center = photo.getPixel(photo.getWidth() / 2, photo.getHeight() / 2);
+                require(nearColor(center, argb(wallpaper.getString("color")), 4), "Cached photo pixels differ");
+                result.put("photoSlug", wallpaper.getString("slug")).put("photoCenter", hex(center));
             } else if ("pattern".equals(wallpaper.getString("type"))) {
                 assertPattern(background, wallpaper.getInt("intensity"), result);
             } else {

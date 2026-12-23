@@ -1512,6 +1512,28 @@ contextMenu:
         );
     }
 
+    // Public wallpaper fields from Psalms and -TATA- (see testdata/ios_theme/README.md).
+    #[test]
+    fn public_wallpapers_preserve_argb_stops_and_photo_slug() {
+        let convert = |value: &str| {
+            convert_ios_theme_to_attheme(&format!(
+                "basedOn: day\ndark: false\nchat:\n  defaultWallpaper: {value}\n"
+            ))
+            .unwrap()
+        };
+        let gradient = parse_attheme(&convert("fffff4e6 fffffdeb 0"));
+        assert_eq!(gradient["chat_wallpaper"], 0xffff_f4e6u32 as i32);
+        assert_eq!(gradient["chat_wallpaper_gradient_to"], 0xffff_fdebu32 as i32);
+        assert_eq!(gradient["chat_wallpaper_gradient_rotation"], 180);
+        assert!(!gradient.contains_key("key_chat_wallpaper_gradient_to2"));
+
+        let photo = convert("bi4aC5DLQFMUAAAAxtTgH0UOmOU");
+        assert!(photo.lines().any(|line| {
+            line == "WLS=https://attheme.org?slug=bi4aC5DLQFMUAAAAxtTgH0UOmOU&intensity=50"
+        }));
+        assert!(!parse_attheme(&photo).contains_key("chat_wallpaper"));
+    }
+
     #[test]
     fn converts_photo_slug_only_wallpaper_to_wls() {
         let input = r#"

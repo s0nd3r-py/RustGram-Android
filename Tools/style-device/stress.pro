@@ -81,6 +81,8 @@
 }
 -keepclassmembers class org.telegram.ui.ActionBar.Theme$BackgroundDrawableSettings { *** wallpaper; }
 -keepclassmembers class org.telegram.ui.ActionBar.Theme$ThemeInfo {
+    *** pathToWallpaper;
+    public boolean createBackground(java.io.File,java.lang.String);
     *** preparedColors;
     *** isMotion;
     *** slug;
@@ -243,8 +245,14 @@
     public void setTop(int,int,int,boolean,boolean);
     public android.graphics.Shader getGradientShader();
 }
--keepclassmembers class org.telegram.ui.Cells.ChatMessageCell { *** currentBackgroundDrawable; }
--keepclassmembers class androidx.viewpager.widget.ViewPager { public void setCurrentItem(int,boolean); }
+-keep class org.telegram.ui.Cells.ChatMessageCell {
+    *** currentBackgroundDrawable;
+    public *** getMessageObject();
+}
+-keep class org.telegram.messenger.MessageObject { public boolean isOutOwner(); }
+-keep class org.telegram.ui.Cells.DialogCell
+-keep interface org.telegram.ui.ActionBar.INavigationLayout { public boolean isTransitionAnimationInProgress(); }
+-keep class androidx.viewpager.widget.ViewPager { public void setCurrentItem(int,boolean); }
 -keepclassmembers class org.telegram.ui.ActionBar.Theme {
     public static *** getPreviousTheme();
     public static void applyTheme(org.telegram.ui.ActionBar.Theme$ThemeInfo,boolean,boolean);

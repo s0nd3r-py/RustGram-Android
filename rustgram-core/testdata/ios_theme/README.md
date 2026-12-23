@@ -42,3 +42,12 @@ The iOS decoder uses `clear` or hex, with alpha in the high byte. Android's
 linear wallpaper angle is shifted by 180 degrees. A four-color pattern or a
 photo remains a Telegram wallpaper link. Android resolves the slug through
 its existing wallpaper loader.
+
+## Additional wallpaper samples
+
+The regression tests also use the two literal `chat.defaultWallpaper` fields from
+[Psalms and -TATA-](https://github.com/extratone/t/tree/63df51b4896f06914c9f23289560cbb925692a11/ios-themes).
+Psalms exports two ARGB stops followed by a zero rotation. -TATA- refers to a
+photo by its case-sensitive Telegram slug. The offline emulator stages a small
+local image for that slug using the production wallpaper writer. No remote
+photo, Telegram credentials or additional full theme files are bundled.
