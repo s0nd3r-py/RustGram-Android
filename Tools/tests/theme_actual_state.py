@@ -39,7 +39,10 @@ methods = '\n'.join(method(controller, signature) for signature in (
     'fun clearCustomSchemeForStockTheme()', 'fun prepareForDayNightToggle()',
     'fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView:',
     'fun applyActiveColorSchemeToSparseArray(',
+    'private fun applyRustPalette(',
 ))
+palette_mapping = method(controller, 'private fun mapRustPalette(')
+palette_entry = palette_mapping[:palette_mapping.index('        if (!RustEventDispatcher.ensureInitialized())')]
 selected = controller[controller.index('    fun selectedPickerId()'):controller.index('    private fun family')]
 
 source = r'''
@@ -58,14 +61,14 @@ class Store(val disk: MutableMap<String, Any>) {
 }
 class Settings(val sharedPreferences: Store, var uiStyle: Int = 2) {
  companion object {
-  const val UI_STYLE_MIUIX = 1; const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
+  const val UI_STYLE_DEFAULT = 0; const val UI_STYLE_MIUIX = 1; const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
  }
  PREFS
  FONT
 }
 lateinit var CherrygramAppearanceConfig: Settings
 object RustFontController { const val FONT_DEFAULT = 0; const val FONT_UNBOUNDED = 6 }
-object Appearance { const val UI_STYLE_MATERIAL3 = 3 }
+object Appearance { const val UI_STYLE_DEFAULT = Settings.UI_STYLE_DEFAULT; const val UI_STYLE_MATERIAL3 = 3 }
 data class Color(val value: Int) {
  companion object { val White = Color(0xffffff) }
  fun readableOn(background: Color) = this
@@ -133,6 +136,7 @@ class Context {
 object LaunchActivity { val instance: Any? = null }
 object Controller {
  const val SCHEME_AUTO_RUST = "rust_auto"
+ const val UI_STYLE_DEFAULT = Settings.UI_STYLE_DEFAULT
  var lastTheme: Theme.ThemeInfo? = null
  var lastDark = false
  var nativeCalls = 0
@@ -142,14 +146,24 @@ object Controller {
  private fun animateSmoothCrossfade(fragment: BaseFragment?, theme: Theme.ThemeInfo?, dark: Boolean) {
   lastTheme = theme; lastDark = dark
  }
- private fun applyRustPalette(colors: SparseIntArray, dark: Boolean) {
+ private fun autoPresetId(dark: Boolean) = if (dark) "dark" else "light"
+ PALETTE_ENTRY
   // The native compiler itself is covered by palette_settings.py.
-  if (selectedPickerId().isNotEmpty()) { nativeCalls++; colors.value = 300 }
+  nativeCalls++; colors.value = 300
  }
 }
 fun main() {
  val disk = mutableMapOf<String, Any>("RG_CustomFont_v2" to 4)
  fun restart(style: Int) { CherrygramAppearanceConfig = Settings(Store(disk), style) }
+ restart(Settings.UI_STYLE_DEFAULT)
+ check(Controller.selectedPickerId() == "rust_auto")
+ for (dark in listOf(false, true)) {
+  Theme.dark = dark
+  val colors = SparseIntArray(999)
+  val nativeCalls = Controller.nativeCalls
+  Controller.applyActiveColorSchemeToSparseArray(colors)
+  check(colors.value == 999 && Controller.nativeCalls == nativeCalls)
+ }
  for (style in listOf(2, 3)) {
   restart(style)
   check(Controller.selectedPickerId() == "rust_auto")
@@ -219,7 +233,7 @@ fun main() {
  println("PASS: production controller/preferences: styles × day/night × paired/Auto, theme identity, night policy, font, suspension/restart/restore and stock color bridge")
 }
 '''.replace('PREFS', prefs).replace('FONT\n', font + '\n').replace('SELECTED', selected).replace('METHODS', methods)
-source = source.replace('MATERIAL_MAPPING', material)
+source = source.replace('MATERIAL_MAPPING', material).replace('PALETTE_ENTRY', palette_entry)
 
 # Telegram and legacy shortcuts must reach the same native Appearance page.
 appearance = (java / 'uz/unnarsx/cherrygram/preferences/AppearancePreferencesEntry.java').read_text()
