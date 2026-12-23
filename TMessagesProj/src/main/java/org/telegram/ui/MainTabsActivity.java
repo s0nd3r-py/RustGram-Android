@@ -861,7 +861,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /** [NEWS-SETTINGS] A long press on News opens its settings, through the feed when it is open (it follows a change). */
     private boolean openNewsSettings(View anchor) {
-        if (getContext() == null || getParentActivity() == null || !newsTabShown) return false;
+        if (getContext() == null || getParentActivity() == null || !getTabTypes().contains(MainTabsManager.TabType.NEWS)) return false;
         anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
             final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
