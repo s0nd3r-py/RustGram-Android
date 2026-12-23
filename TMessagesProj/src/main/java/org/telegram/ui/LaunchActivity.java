@@ -1404,28 +1404,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         updateCurrentConnectionState(currentAccount);
 
-        View switchView = actionBarLayout != null ? actionBarLayout.getView() : null;
-        if (switchView != null && switchView.getWidth() > 0 && switchView.getHeight() > 0) {
-            switchView.animate().cancel();
+        View switchView = mainTabsActivity.viewPager;
+        if (actionBarLayout.getLastFragment() == mainTabsActivity
+                && switchView != null && switchView.isAttachedToWindow() && switchView.isShown()
+                && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
+                && MessagesController.getGlobalMainSettings().getBoolean("view_animations", true)) {
             switchView.setAlpha(0f);
-            switchView.setScaleX(0.965f);
-            switchView.setScaleY(0.965f);
-            switchView.setTranslationY(dp(10));
-            switchView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .translationY(0f)
-                    .setDuration(260)
-                    .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
-                    .withLayer()
-                    .withEndAction(() -> {
-                        switchView.setAlpha(1f);
-                        switchView.setScaleX(1f);
-                        switchView.setScaleY(1f);
-                        switchView.setTranslationY(0f);
-                    })
-                    .start();
+            switchView.animate().alpha(1f).setDuration(180)
+                    .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
         }
 
         switchingAccount = false;
