@@ -725,7 +725,7 @@ public class MessageDrawable extends Drawable {
             return 0;
         }
         // Only apply a subtle 1px/0.75dp Liquid Glass hairline when the bubble blends with the background.
-        if (ColorUtils.calculateContrast(bubbleColor, wallpaper) >= 1.25) {
+        if (ColorUtils.calculateContrast(bubbleColor, ColorUtils.setAlphaComponent(wallpaper, 255)) >= 1.25) {
             return 0;
         }
         boolean darkBg = ColorUtils.calculateLuminance(wallpaper) < 0.45;
