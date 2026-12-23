@@ -17,7 +17,8 @@ import java.util.List;
 class DispatchQueue2 {
     final List<Runnable> pending = new ArrayList<>();
     void cancelRunnable(Runnable runnable) { pending.remove(runnable); }
-    void postRunnable(Runnable runnable, long delay) { pending.add(runnable); }
+    boolean reject;
+    boolean postRunnable(Runnable runnable, long delay) { return !reject && pending.add(runnable); }
     void clear() { pending.clear(); }
     void drain() { while (!pending.isEmpty()) pending.remove(0).run(); }
 }
@@ -75,6 +76,8 @@ public final class FileQueueStage4Harness {
         queue.add(first);
         queue.add(tied);
         queue.add(high);
+        queue.add(first);
+        check(queue.getCount() == 3, "repeated stream attachment duplicated a slot");
         check(queue.allOperations.get(0) == high, "higher priority must sort first");
         check(queue.allOperations.get(1) == first && queue.allOperations.get(2) == tied,
                 "equal priorities must preserve insertion order");
@@ -113,6 +116,47 @@ public final class FileQueueStage4Harness {
         worker.clear();
     }
 
+    static void pausedDownloadsDoNotStealStorySlots() {
+        MessagesController.INSTANCE.config.largeQueueMaxActiveOperations.set(2);
+        DownloadSpeedEstimator.fast = true;
+        for (boolean related : new boolean[] {false, true}) {
+            DispatchQueue2 worker = new DispatchQueue2();
+            FileLoaderPriorityQueue queue = new FileLoaderPriorityQueue(0, "related", FileLoaderPriorityQueue.TYPE_LARGE, worker);
+            FileLoadOperation done = new FileLoadOperation(Integer.MAX_VALUE);
+            done.preFinished = true;
+            FileLoadOperation story = new FileLoadOperation(FileLoaderPriorityQueue.PRIORITY_VALUE_MAX);
+            story.isStory = true;
+            FileLoadOperation other = new FileLoadOperation(FileLoaderPriorityQueue.PRIORITY_VALUE_MAX - 1);
+            FileLoadOperation sibling = new FileLoadOperation(FileLoaderPriorityQueue.PRIORITY_VALUE_NORMAL);
+            if (related) story.parentObject = sibling.parentObject = new Object();
+            queue.add(done); queue.add(story); queue.add(other); queue.add(sibling);
+            queue.checkLoadingOperations(true);
+            check(done.starts == 0 && story.starts == 1 && other.starts == 0, "completed entry hid a visible story");
+            check(sibling.starts == (related ? 1 : 0), "paused download occupied the companion slot or null parents matched");
+            story.storyStartData = true;
+            worker.drain();
+            check(other.starts == 1, "regular download did not resume after story buffered");
+        }
+        DownloadSpeedEstimator.fast = false;
+    }
+
+    static void cancellationDuringStartSchedulesAnotherPass() {
+        MessagesController.INSTANCE.config.smallQueueMaxActiveOperations.set(1);
+        DispatchQueue2 worker = new DispatchQueue2();
+        FileLoaderPriorityQueue queue = new FileLoaderPriorityQueue(0, "reentrant", FileLoaderPriorityQueue.TYPE_SMALL, worker);
+        FileLoadOperation active = new FileLoadOperation(2) {
+            @Override void start() { queue.cancel(this); }
+        };
+        FileLoadOperation waiting = new FileLoadOperation(1);
+        queue.add(active); queue.add(waiting);
+        worker.reject = true;
+        queue.checkLoadingOperations();
+        worker.reject = false;
+        queue.checkLoadingOperations();
+        worker.drain();
+        check(active.cancels == 1 && waiting.starts == 1, "lost queue wakeup on failed post or cancellation during start");
+    }
+
     static void cancelReleasesTheNextOperation() {
         MessagesController.INSTANCE.config.smallQueueMaxActiveOperations.set(1);
         DispatchQueue2 worker = new DispatchQueue2();
@@ -132,6 +176,8 @@ public final class FileQueueStage4Harness {
         priorityTiesRemainStable();
         activeCapAndPreFinishedUseTheJavaPlan();
         visibleStoryPausesOtherLargeWork();
+        pausedDownloadsDoNotStealStorySlots();
+        cancellationDuringStartSchedulesAnotherPass();
         cancelReleasesTheNextOperation();
         System.out.println("FileLoaderPriorityQueue Stage 4 invariants: OK");
     }

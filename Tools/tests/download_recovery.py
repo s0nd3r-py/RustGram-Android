@@ -26,7 +26,7 @@ import java.util.*;
 class DispatchQueue2 {
     final List<Runnable> work = new ArrayList<>();
     void cancelRunnable(Runnable r) { work.remove(r); }
-    void postRunnable(Runnable r, long delay) { work.add(r); }
+    boolean postRunnable(Runnable r, long delay) { return work.add(r); }
     void drain() { while (!work.isEmpty()) work.remove(0).run(); }
 }
 class MessagesController {
@@ -97,7 +97,8 @@ class FileLoadOperation {
     int state = stateDownloading, currentDownloadChunkSize = CHUNK, preloadPrefixSize;
     boolean isStory, preFinished, paused, forceSmallChunk, isCdn, isPreloadVideoOperation;
     long requestedBytesCount, downloadedBytes, totalBytesCount, totalPreloadedBytes, preloadNotRequestedBytesCount;
-    long streamPriorityStartOffset, streamStartOffset;
+    __PRIORITY_FIELD__
+    long streamStartOffset;
     Object parentObject;
     String fileName = "fixture";
     File cacheFileFinal, cacheFileTemp, cacheFileParts;
@@ -124,6 +125,7 @@ class FileLoadOperation {
         if (isPreloadVideoOperation || preload) preloads++; else finishes++;
     }
     void startDownloadRequest(int connectionType) {
+        __REQUEST_STATE__
         for (int i = 0; i < 1; i++) {
             long downloadOffset;
             if (isPreloadVideoOperation) { downloadOffset = 0;
@@ -321,6 +323,33 @@ class FileLoadOperation {
         try { writeFully(writer, java.nio.ByteBuffer.allocate(1)); throw new AssertionError("zero write accepted"); }
         catch (IOException expected) {}
     }
+    static void cancelledOperationsStayTerminal() {
+        for (int terminal : new int[]{stateCancelling, stateCanceled, stateFailed, stateFinished}) {
+            for (boolean success : new boolean[]{false, true}) {
+                FileLoadOperation op = new FileLoadOperation();
+                RequestInfo req = op.pending(88, 0, CHUNK);
+                op.state = terminal;
+                op.startDownloadRequest(-1);
+                check(op.state == terminal && op.sends.isEmpty(), "timer resumed a terminal request");
+                int[] completions = {0};
+                req.whenCancelled = () -> { req.whenCancelled = null; completions[0]++; };
+                op.callback(req, success ? null : new TLRPC.TL_error());
+                op.callback(req, null);
+                check(completions[0] == 1 && op.accepted.isEmpty() && op.sends.isEmpty(), "late chunk wrote after cancellation or stranded a listener");
+            }
+        }
+        FileLoadOperation seek = new FileLoadOperation(); seek.ranged();
+        seek.totalBytesCount = 2 * CHUNK;
+        seek.notRequestedBytesRanges.add(new Range(0, 2 * CHUNK));
+        seek.streamStartOffset = CHUNK;
+        seek.startDownloadRequest(-1);
+        seek.streamPriorityStartOffset = 0;
+        seek.startDownloadRequest(-1);
+        check(seek.sends.equals(List.of((long) CHUNK, 0L)), "priority seek to the first frame was mistaken for an unset offset");
+        seek.priorityRequestInfo = seek.pending(89, 0, CHUNK);
+        seek.clearOperation(null, false, false);
+        check(seek.priorityRequestInfo == null, "a migration retained an obsolete priority request");
+    }
     static void recovery() {
         FileLoadOperation op = new FileLoadOperation(); op.totalBytesCount = 1234;
         RequestInfo only = op.priorityRequestInfo = op.pending(1, 0, CHUNK);
@@ -415,7 +444,7 @@ class FileLoadOperation {
         check(complete.finishes == 1 && complete.preloads == 0, "confirmed complete ranges were stranded");
     }
     public static void main(String[] args) throws Exception {
-        policyChecks(); queue(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
+        policyChecks(); queue(); cancelledOperationsStayTerminal(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
 }
@@ -431,6 +460,8 @@ pieces = {
     'RECOVERY': source[failure_end:source.index('    private void requestReference(')],
     'CANCEL': section('    private void cancelRequests(', '    private void cleanup()'),
     'FLOOR': section('    public static long floorDiv(', '\n    }\n') + '\n    }',
+    'PRIORITY_FIELD': next(line for line in source.splitlines() if 'private long streamPriorityStartOffset' in line),
+    'REQUEST_STATE': section('        if (state != stateDownloading)', '        if (paused || reuploadingCdn', '    protected void startDownloadRequest('),
     'OFFSET': section('            } else {', '            if (!isPreloadVideoOperation && notRequestedBytesRanges', 'preloadNotRequestedBytesCount -= currentDownloadChunkSize;'),
     'CALLBACK': section('                if (requestInfo.cancelled)', '                    requestReference(requestInfo);', 'sendRequestSync(request,'),
     'REMOVE': section('        final int requestToken = requestInfo.requestToken;', '        if (error == null)', '    protected boolean processRequestResult('),

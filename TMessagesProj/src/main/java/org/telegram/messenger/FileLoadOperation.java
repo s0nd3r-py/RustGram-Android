@@ -53,7 +53,6 @@ public class FileLoadOperation {
     private boolean paceDocumentRequests;
     private DownloadRequestPacer downloadRequestPacer;
     private final Runnable pacedDownloadRequest = () -> {
-        // Unlike response callbacks, a timer must never restart a cancelling operation.
         if (this.state == stateDownloading && !this.paused) {
             startDownloadRequest(-1);
         }
@@ -224,7 +223,7 @@ public class FileLoadOperation {
     public long totalBytesCount;
     private long bytesCountPadding;
     private long streamStartOffset;
-    private long streamPriorityStartOffset;
+    private long streamPriorityStartOffset = -1; // Offset zero requests the first frame.
     private RequestInfo priorityRequestInfo;
     private FileLoadOperationDelegate delegate;
     private byte[] key;
@@ -1705,7 +1704,7 @@ public class FileLoadOperation {
     }
 
     private void onFinishLoadingFile(final boolean increment, int finishCode, boolean preload) {
-        if (state != stateDownloading && state != stateCancelling) {
+        if (state != stateDownloading) {
             return;
         }
         state = stateFinished;
@@ -1936,6 +1935,7 @@ public class FileLoadOperation {
         req.file_token = cdnToken;
         req.offset = offset;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
+            if (state != stateDownloading) return;
             if (error != null) {
                 onFail(false, 0);
             } else if (response instanceof Vector) {
@@ -1974,7 +1974,7 @@ public class FileLoadOperation {
     }
 
     protected boolean processRequestResult(RequestInfo requestInfo, TLRPC.TL_error error) {
-        if (state != stateDownloading && state != stateCancelling) {
+        if (state != stateDownloading) {
             if (BuildVars.DEBUG_VERSION && state == stateFinished) {
                 FileLog.e(new FileLog.IgnoreSentException("trying to write to finished file " + fileName + " offset " + requestInfo.offset + " " + totalBytesCount + " reqToken="+requestInfo.requestToken+" (state=" + state + ")"));
             }
@@ -2398,6 +2398,7 @@ public class FileLoadOperation {
                 }
             }
         }
+        priorityRequestInfo = null;
         if (!DownloadSpeedEstimator.isFast()) discardBackloggedDownloads(currentInfo);
         requestInfos.clear();
         AndroidUtilities.runOnUIThread(() -> uiRequestTokens.clear());
@@ -2460,11 +2461,11 @@ public class FileLoadOperation {
         if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
             FileLog.d(fileName + " startDownloadRequest");
         }
-        if (state == stateCancelling) {
-            state = stateDownloading;
+        if (state != stateDownloading) {
+            return;
         }
-        if (paused || reuploadingCdn || state != stateDownloading || requestingReference ||
-                (!isStory && streamPriorityStartOffset == 0 && (!nextPartWasPreloaded && (requestInfos.size() + delayedRequestInfos.size() >= currentMaxDownloadRequests))) ||
+        if (paused || reuploadingCdn || requestingReference ||
+                (!isStory && streamPriorityStartOffset < 0 && (!nextPartWasPreloaded && (requestInfos.size() + delayedRequestInfos.size() >= currentMaxDownloadRequests))) ||
                 (isPreloadVideoOperation && (requestedBytesCount > preloadMaxBytes || moovFound != 0 && requestInfos.size() > 0))) {
             if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
                 FileLog.d(fileName + " can't start request wrong state: paused=" + paused + " reuploadingCdn=" + reuploadingCdn + " state=" + state + " requestingReference=" + requestingReference);
@@ -2475,7 +2476,7 @@ public class FileLoadOperation {
         if (isStory) {
             count = Math.max(0, currentMaxDownloadRequests - requestInfos.size());
         } else {
-            if (streamPriorityStartOffset == 0 && !nextPartWasPreloaded && (!isPreloadVideoOperation || moovFound != 0) && totalBytesCount > 0) {
+            if (streamPriorityStartOffset < 0 && !nextPartWasPreloaded && (!isPreloadVideoOperation || moovFound != 0) && totalBytesCount > 0) {
                 count = Math.max(0, currentMaxDownloadRequests - requestInfos.size() -
                         (useDownloadByteBudget ? delayedRequestInfos.size() : 0));
             }
@@ -2539,7 +2540,7 @@ public class FileLoadOperation {
                 preloadNotRequestedBytesCount -= currentDownloadChunkSize;
             } else {
                 if (notRequestedBytesRanges != null) {
-                    long streamOffset = streamPriorityStartOffset != 0 ? streamPriorityStartOffset : streamStartOffset;
+                    long streamOffset = streamPriorityStartOffset >= 0 ? streamPriorityStartOffset : streamStartOffset;
                     int size = notRequestedBytesRanges.size();
                     long minStart = Long.MAX_VALUE;
                     long minStreamStart = Long.MAX_VALUE;
@@ -2664,11 +2665,11 @@ public class FileLoadOperation {
                 }
             }
 
-            if (streamPriorityStartOffset != 0) {
+            if (streamPriorityStartOffset >= 0) {
                 if (BuildVars.DEBUG_VERSION) {
                     FileLog.d("frame get offset = " + streamPriorityStartOffset);
                 }
-                streamPriorityStartOffset = 0;
+                streamPriorityStartOffset = -1;
                 priorityRequestInfo = requestInfo;
             }
             if (location instanceof TLRPC.TL_inputPeerPhotoFileLocation) {
@@ -2687,15 +2688,17 @@ public class FileLoadOperation {
             requestInfo.sentDatacenterId = datacenterId;
             final int requestToken = requestInfo.requestToken = ConnectionsManager.getInstance(currentAccount).sendRequestSync(request, (response, error) -> {
                 if (requestInfo.cancelled) {
-                    FileLog.e("received chunk but definitely cancelled offset=" + requestInfo.offset + " size=" + requestInfo.chunkSize + " token=" + requestInfo.requestToken);
                     return;
                 }
-                if (requestInfo.cancelling) {
-                    FileLog.e("received cancelled chunk after cancelRequests! offset=" + requestInfo.offset + " size=" + requestInfo.chunkSize + " token=" + requestInfo.requestToken);
+                // Only a paused operation may reuse an in-flight chunk. Terminal cancellation
+                // still owns the completion listener, but never the file or its replacement.
+                if (state != stateDownloading) {
+                    if (requestInfo.whenCancelled != null) requestInfo.whenCancelled.run();
+                    return;
                 }
                 if (!requestInfos.contains(requestInfo)) {
                     // Only a late successful chunk can satisfy a newer request for the same offset.
-                    if (error != null || state != stateDownloading) {
+                    if (error != null) {
                         if (requestInfo.whenCancelled != null) {
                             requestInfo.whenCancelled.run();
                         }
@@ -2739,7 +2742,6 @@ public class FileLoadOperation {
                 for (int i = 0; i < cancelledRequestInfos.size(); ++i) {
                     RequestInfo r = cancelledRequestInfos.get(i);
                     if (r != null && r != requestInfo && r.offset == requestInfo.offset && r.chunkSize == requestInfo.chunkSize) {
-                        FileLog.e("received new chunk faster than cancelled one! received=" + requestInfo.requestToken + " cancelled=" + r.requestToken);
                         cancelledRequestInfos.remove(i);
                         i--;
                     }
@@ -2822,6 +2824,7 @@ public class FileLoadOperation {
                         req.file_token = cdnToken;
                         req.request_token = res.request_token;
                         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response1, error1) -> {
+                            if (state != stateDownloading) return;
                             reuploadingCdn = false;
                             if (response1 instanceof Vector) {
                                 final Vector<TLRPC.TL_fileHash> vector = (Vector) response1;

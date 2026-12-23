@@ -27,7 +27,8 @@ for name in ("RequestFlagWithoutLogin", "RequestFlagListenAfterCancel", "Request
         raise AssertionError(f"production constant missing: {name}")
     constants.append(match.group(0))
 loader_source = (ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/FileLoadOperation.java").read_text()
-clear_operation = loader_source[loader_source.index("    private void clearOperation("):loader_source.index("    private void requestReference(")]
+clear_operation = loader_source[loader_source.index("    private void discardBackloggedDownloads("):loader_source.index("    private void cleanup()")]
+clear_operation += loader_source[loader_source.index("    private void clearOperation("):loader_source.index("    private void requestReference(")]
 
 # Service-boundary fake: runStorageTask always runs under the supplied token,
 # including stale/zero tokens. Acceptance is checked separately by the cache sink.
@@ -59,6 +60,9 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import me.s0nd3r.rustgram.core.RustEventDispatcher;
 public class CallbackTest {
+ static final class PluginHost {
+  static void request(int account, Object request, boolean complete, int errorCode) {}
+ }
  interface RequestDelegateInternal {
   void run(long response,int errorCode,String errorText,int networkType,long timestamp,long requestMsgId,int dcId);
  }
@@ -160,7 +164,7 @@ public class CallbackTest {
   }
   static class FileLoadOperation {
    static class RequestInfo {
-    long offset;int chunkSize=1024,requestToken,connectionType=ConnectionsManager.ConnectionTypeDownload;
+    long offset;int chunkSize=1024,requestToken,sentDatacenterId=2,connectionType=ConnectionsManager.ConnectionTypeDownload;
     boolean cancelling,cancelled;Runnable whenCancelled;
     TLRPC.TL_upload_file response;TLRPC.TL_upload_webFile responseWeb;TLRPC.TL_upload_cdnFile responseCdn;
    }
@@ -169,6 +173,7 @@ public class CallbackTest {
    final Map<Long,Boolean> requestedPreloadedBytesRanges=new HashMap<>();final Set<Integer> uiRequestTokens=new HashSet<>();
    final ArrayList<RequestInfo> requestInfos=new ArrayList<>(),cancelledRequestInfos=new ArrayList<>(),delayedRequestInfos=new ArrayList<>();
    void removePart(Object ranges,long start,long end){}int getMaxCancelledBytesPerConnection(){return 1024*1024;}
+   RequestInfo priorityRequestInfo;
    __CLEAR_OPERATION__
   }
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
