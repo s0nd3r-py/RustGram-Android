@@ -25,10 +25,13 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
         fragment.currentAccount == account && fragment.userConfig.clientUserId == uid &&
         !fragment.isFinished && !fragment.isPaused() && fragment.parentActivity != null
 
-    private fun spinner(): AlertDialog? {
+    private fun spinner(login: CosmeticsSession.Login? = null): AlertDialog? {
         val context = fragment.parentActivity ?: return null
         val dialog = AlertDialog(context, AlertDialog.ALERT_TYPE_SPINNER, provider)
-        return if (fragment.showDialog(dialog) != null) dialog else null
+        val shown = fragment.showDialog(dialog) {
+            if (login != null) CosmeticsSession.cancelSignIn(account, login)
+        }
+        return if (shown != null) dialog else null
     }
 
     private fun complete(dialog: AlertDialog): Boolean {
@@ -69,7 +72,7 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Continue)) { _, _ ->
                     if (!current()) return@setPositiveButton
-                    val auth = spinner() ?: return@setPositiveButton
+                    val auth = spinner(login) ?: return@setPositiveButton
                     CosmeticsSession.signIn(account, login) { ok ->
                         if (!complete(auth)) return@signIn
                         refresh?.invoke()

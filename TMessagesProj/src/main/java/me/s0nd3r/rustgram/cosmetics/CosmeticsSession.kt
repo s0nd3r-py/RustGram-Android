@@ -26,7 +26,9 @@ internal object CosmeticsSession {
     private val usernamePattern = Regex("[A-Za-z0-9_]{5,32}")
     private val tokenPattern = Regex("[a-f0-9]{64}")
 
-    private fun owner(account: Int) = UserConfig.getInstance(account).clientUserId
+    private fun owner(account: Int) = UserConfig.getInstance(account).getClientUserId()
+    private fun selected(account: Int, uid: Long) = account == UserConfig.selectedAccount &&
+        uid == owner(account) && RustCosmeticsManager.isEnabled()
     private fun now() = System.currentTimeMillis() / 1000
     private fun session(account: Int) = sessions[account]?.takeIf {
         it.uid == owner(account) && it.expiresAt > now() + 10
@@ -47,10 +49,10 @@ internal object CosmeticsSession {
     fun prepare(account: Int, done: (Login?) -> Unit) {
         val uid = owner(account)
         if (uid <= 0L || !CosmeticsApi.enabled) return done(null)
-        CosmeticsApi.request("GET", "/v1/login") { response ->
+        CosmeticsApi.request("GET", "/v1/login", allowed = { selected(account, uid) }) { response ->
             val id = response.json.optLong("bot_id")
             val name = response.json.optString("bot_username")
-            done(if (response.ok && uid == owner(account) && id > 0 && usernamePattern.matches(name)) {
+            done(if (response.ok && selected(account, uid) && id > 0 && usernamePattern.matches(name)) {
                 Login(uid, id, name)
             } else null)
         }
@@ -58,10 +60,17 @@ internal object CosmeticsSession {
 
     /** Called only after the user explicitly approves the named bot. Never launches a WebView. */
     fun signIn(account: Int, login: Login, done: (Boolean) -> Unit) {
-        if (owner(account) != login.uid || attempts.containsKey(account)) return done(false)
+        if (!selected(account, login.uid) || attempts.containsKey(account)) return done(false)
         val attempt = Attempt(account, login, done)
         attempts[account] = attempt
         attempt.start()
+    }
+
+    fun cancelSignIn(account: Int, login: Login) {
+        val attempt = attempts[account] ?: return
+        if (attempt.login !== login) return
+        attempts.remove(account)
+        attempt.cancel()
     }
 
     private class Attempt(val account: Int, val login: Login, val done: (Boolean) -> Unit) {
@@ -75,8 +84,7 @@ internal object CosmeticsSession {
             }
         }
 
-        private fun valid() = !cancelled && attempts[account] === this && login.uid == owner(account) &&
-            account == UserConfig.selectedAccount && RustCosmeticsManager.isEnabled()
+        private fun valid() = !cancelled && attempts[account] === this && selected(account, login.uid)
         fun cancel() {
             cancelled = true
             AndroidUtilities.cancelRunOnUIThread(timeout)
@@ -130,12 +138,12 @@ internal object CosmeticsSession {
             val payload = JSONObject().put("user_id", login.uid.toString())
                 .put("verifier", verifier).put("init_data", proof)
             CosmeticsApi.request("POST", "/v1/session", payload, allowed = {
-                !cancelled && account == UserConfig.selectedAccount && RustCosmeticsManager.isEnabled()
+                !cancelled && selected(account, login.uid)
             }) { result ->
                 val token = result.json.optString("token")
                 val expires = result.json.optLong("expires_at")
                 if (!result.ok || !tokenPattern.matches(token)) return@request finish(false)
-                if (!valid() || result.json.optLong("user_id") != login.uid || expires <= now()) {
+                if (!valid() || result.json.optString("user_id") != login.uid.toString() || expires <= now()) {
                     revoke(token)
                     return@request finish(false)
                 }
@@ -159,11 +167,24 @@ internal object CosmeticsSession {
     fun request(account: Int, method: String, path: String, body: JSONObject?, done: (CosmeticsApi.Response) -> Unit) {
         val current = session(account) ?: return done(CosmeticsApi.Response(401))
         CosmeticsApi.request(method, path, body, token = current.token, allowed = {
-            !current.revoked && current.expiresAt > now() && account == UserConfig.selectedAccount && RustCosmeticsManager.isEnabled()
+            !current.revoked && current.expiresAt > now() && selected(account, current.uid)
         }) { result ->
-            if (sessions[account] !== current || owner(account) != current.uid) {
+            if (sessions[account] !== current || !selected(account, current.uid)) {
                 done(CosmeticsApi.Response(401))
             } else {
+                val entitlement = result.json.optJSONObject("entitlement")
+                if (result.ok) {
+                    val returnedUid = when (path) {
+                        "/v1/session" -> result.json.optString("user_id")
+                        "/v1/verify-support" -> entitlement?.optString("user_id")
+                        "/v1/cosmetics/me" -> result.json.optJSONObject("cosmetics")?.optString("uid")
+                        else -> null
+                    }
+                    if (returnedUid != current.uid.toString()) {
+                        close(account)
+                        return@request done(CosmeticsApi.Response(401))
+                    }
+                }
                 when {
                     result.code == 401 -> {
                         current.revoked = true
@@ -171,7 +192,7 @@ internal object CosmeticsSession {
                     }
                     result.code == 403 -> current.pro = false
                     result.ok && result.json.has("tier") -> current.pro = result.json.optString("tier") == "pro"
-                    result.ok && result.json.optJSONObject("entitlement")?.optString("tier") == "pro" -> current.pro = true
+                    result.ok && entitlement?.optString("tier") == "pro" -> current.pro = true
                 }
                 done(result)
             }
