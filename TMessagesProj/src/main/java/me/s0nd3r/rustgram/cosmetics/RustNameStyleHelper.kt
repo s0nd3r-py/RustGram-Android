@@ -1,6 +1,5 @@
 package me.s0nd3r.rustgram.cosmetics
 
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,13 +17,8 @@ import java.util.concurrent.ConcurrentHashMap
 /** Only assets bundled with this APK can affect a name. No downloadable code or Unicode lookalikes. */
 object RustNameStyleHelper {
     private val typefaces = ConcurrentHashMap<String, Typeface>()
-    private val hex = Regex("#[0-9a-fA-F]{6}")
 
-    fun parseHexOrNull(raw: String?): Int? {
-        if (raw.isNullOrBlank()) return null
-        val value = raw.trim().let { if (it.startsWith('#')) it else "#$it" }
-        return if (hex.matches(value)) Color.parseColor(value) else null
-    }
+    fun parseHexOrNull(raw: String?): Int? = raw?.let { parseNameColor(it.trim()) }?.takeIf { it != 0 }
 
     fun normalizeHex(raw: String?) = parseHexOrNull(raw)?.let { "#%06X".format(0xFFFFFF and it) }.orEmpty()
 
@@ -51,6 +45,9 @@ object RustNameStyleHelper {
 
     internal fun cachedTypeface(id: String) = typefaces[id]
 
+    @JvmStatic fun nameTypeface(style: UserCosmetics?): Typeface? =
+        if (style == null || style.font == "default") null else typefaces[style.font]
+
     internal fun preload(ids: Set<String>, ready: (Set<String>) -> Unit) {
         val needed = ids.filterTo(mutableSetOf()) { asset(it) != null && !typefaces.containsKey(it) }
         if (needed.isEmpty()) return
@@ -63,7 +60,7 @@ object RustNameStyleHelper {
     }
 
     private class NameSpan(
-        private val face: Typeface?, private val color: Int?, private val gradient: Shader?,
+        private val face: Typeface?, private val color: Int, private val gradient: Shader?,
         private val original: UserCosmetics, private val textSize: Float, private val baseFace: Typeface?
     ) : MetricAffectingSpan() {
         fun matches(style: UserCosmetics, paint: TextPaint): Boolean =
@@ -76,7 +73,7 @@ object RustNameStyleHelper {
 
         override fun updateDrawState(paint: TextPaint) {
             updateMeasureState(paint)
-            if (color != null) {
+            if (color != 0) {
                 val alpha = paint.alpha
                 paint.color = color
                 paint.shader = gradient
@@ -86,14 +83,14 @@ object RustNameStyleHelper {
     }
 
     /** A span isolates the sender's style from bot attribution, badges, other cells and shared Theme paints. */
-    @JvmStatic
-    fun styledName(text: CharSequence, cosmetics: UserCosmetics?, paint: TextPaint, maxWidth: Int): CharSequence {
-        if (cosmetics == null || text.isEmpty() || cosmetics.font == "default" && cosmetics.color.isEmpty()) return text
-        val face = typefaces[cosmetics.font]
-        val color = parseHexOrNull(cosmetics.color)
-        val end = parseHexOrNull(cosmetics.color2)
-        if (face == null && color == null) return text
-        val gradient = if (color != null && end != null && color != end) {
+    @JvmStatic @JvmOverloads
+    fun styledName(text: CharSequence, cosmetics: UserCosmetics?, paint: TextPaint, maxWidth: Int,
+                   face: Typeface? = nameTypeface(cosmetics)): CharSequence {
+        if (cosmetics == null || text.isEmpty()) return text
+        val color = cosmetics.nameColor
+        val end = cosmetics.nameColor2
+        if (face == null && color == 0) return text
+        val gradient = if (end != 0 && color != end) {
             val metrics = TextPaint(paint).also { if (face != null) it.typeface = face }
             val width = minOf(Layout.getDesiredWidth(text, metrics), maxWidth.toFloat()).coerceAtLeast(1f)
             LinearGradient(0f, 0f, width, 0f, color, end, Shader.TileMode.CLAMP)

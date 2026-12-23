@@ -181,6 +181,14 @@ private fun catalog(gift: Any? = 275): JSONObject {
 }
 
 fun main() {
+    val styled = UserCosmetics(1, color = "#000000", color2 = "#abFD09")
+    check(styled.nameColor == 0xff000000.toInt() && styled.nameColor2 == 0xffabfd09.toInt())
+    check(styled.copy(avatarShape = "heart").nameColor2 == styled.nameColor2)
+    check(styled.copy(color = "  FFFFFF ").nameColor == -1)
+    for (invalid in listOf("", "#FFF", "#1234567", "12-456", "#12345x", "#ff000000")) {
+        val cleared = styled.copy(color = invalid)
+        check(cleared.nameColor == 0 && cleared.nameColor2 == 0)
+    }
     val diskStyle = profile(105, "heart")
     val peer = profile(4, "diamond")
     val self = profile(101, "cookie")

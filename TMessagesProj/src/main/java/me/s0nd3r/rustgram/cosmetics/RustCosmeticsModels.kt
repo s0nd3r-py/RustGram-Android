@@ -62,7 +62,30 @@ data class UserCosmetics(
     val avatarShape: String = "circle",
     val bannerEffect: String = "none",
     val updatedAt: Long = 0L
-)
+) {
+    // Content from the wire and drafts is immutable. Parse each colour once, outside
+    // RecyclerView binding. Zero represents the inherited colour, including for an absent profile.
+    val nameColor = parseNameColor(color.trim())
+    val nameColor2 = if (nameColor != 0) parseNameColor(color2.trim()) else 0
+}
+
+/** Editor and older drafts also accept bare RRGGBB. The wire format requires a leading '#'. */
+internal fun parseNameColor(value: String): Int {
+    val offset = if (value.startsWith('#')) 1 else 0
+    if (value.length != 6 + offset) return 0
+    var rgb = 0
+    for (i in offset until value.length) {
+        val c = value[i]
+        val digit = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'a'..'f' -> c - 'a' + 10
+            in 'A'..'F' -> c - 'A' + 10
+            else -> return 0
+        }
+        rgb = (rgb shl 4) or digit
+    }
+    return rgb or 0xff000000.toInt()
+}
 
 object CosmeticsDefaults {
     val pricing = PricingConfig()

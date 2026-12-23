@@ -251,6 +251,9 @@ import java.util.Locale;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicReference;
 
+import me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager;
+import me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper;
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics;
 import uz.unnarsx.cherrygram.chats.filters.MessagesFilterHelper;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
@@ -1652,6 +1655,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private float summarizeButtonX, summarizeButtonY;
 
     StaticLayout nameLayout;
+    private boolean usesSenderStyle;
+    private Typeface senderNameTypeface;
+    private int senderNameColor, senderNameColor2;
     private int nameLayoutWidth;
     boolean adminLayoutIsAdmin, adminLayoutIsOwner, adminLayoutIsTag;
     private StaticLayout adminLayout;
@@ -6603,6 +6609,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             currentViaBotUser = null;
             instantViewLayout = null;
             drawNameLayout = false;
+            usesSenderStyle = false;
+            senderNameTypeface = null;
             drawNameAvatar = false;
             linkPreviewAbove = false;
             captionAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media || groupedMessages != null && groupedMessages.captionAbove;
@@ -12411,9 +12419,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     /** Avatar-only updates read their new shape in ImageReceiver without rebuilding the message. */
     public void refreshSenderCosmetics() {
-        if (nameLayout != null && drawNameLayout && currentMessageObject != null
-                && currentMessageObject.customName == null && !currentMessageObject.isSponsored()) {
-            forceResetMessageObject();
+        if (usesSenderStyle && nameLayout != null && drawNameLayout && currentMessageObject != null && currentUser != null) {
+            UserCosmetics style = RustCosmeticsManager.getCachedFast(currentUser.id, currentAccount);
+            // Compare the actual face, including the transition from a fallback after asynchronous loading.
+            if (senderNameTypeface != RustNameStyleHelper.nameTypeface(style)
+                    || senderNameColor != (style == null ? 0 : style.getNameColor())
+                    || senderNameColor2 != (style == null ? 0 : style.getNameColor2())) {
+                forceResetMessageObject();
+            }
         }
         invalidate();
     }
@@ -16352,12 +16365,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 nameWidth -= dp(8);
             }
             final int authorWidth = nameWidth + additionalWidth - (viaBot ? viaWidth : 0);
+            usesSenderStyle = false;
             if (needAuthorName && !viaGuestBot && !messageObject.isSponsored()) {
-                me.s0nd3r.rustgram.cosmetics.UserCosmetics style = messageObject.customName != null ? getPreviewNameStyle() :
-                        currentUser == null ? null : me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(currentUser.id, currentAccount);
+                usesSenderStyle = messageObject.customName == null && currentUser != null;
+                UserCosmetics style = messageObject.customName != null ? getPreviewNameStyle() :
+                        currentUser == null ? null : RustCosmeticsManager.getCachedFast(currentUser.id, currentAccount);
+                senderNameTypeface = RustNameStyleHelper.nameTypeface(style);
+                senderNameColor = style == null ? 0 : style.getNameColor();
+                senderNameColor2 = style == null ? 0 : style.getNameColor2();
                 if (style != null) {
-                    nameStringFinal = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
-                            nameStringFinal, style, Theme.chat_namePaint, authorWidth);
+                    nameStringFinal = RustNameStyleHelper.styledName(
+                            nameStringFinal, style, Theme.chat_namePaint, authorWidth, senderNameTypeface);
                 }
             }
             nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, authorWidth, TextUtils.TruncateAt.END);
