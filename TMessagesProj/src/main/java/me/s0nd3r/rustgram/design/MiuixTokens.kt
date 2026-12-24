@@ -11,8 +11,10 @@ package me.s0nd3r.rustgram.design
  */
 object MiuixTokens {
     const val CARD = 16
+    const val CARD_LARGE = 20
     const val GUTTER = 12
     const val ROW_INSET = 16
+    const val TOP_APP_BAR = 56
     const val NAVIGATION_ITEM = 56
     const val NAVIGATION_ICON = 26
     const val NAVIGATION_ICON_TOP = 8

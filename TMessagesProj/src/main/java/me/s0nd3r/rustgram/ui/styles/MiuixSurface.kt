@@ -13,7 +13,7 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.core.graphics.ColorUtils
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.ApplicationLoader`r`nimport me.s0nd3r.rustgram.design.MiuixTokens
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -74,9 +74,9 @@ object MiuixThemeController {
     // Spring parameters mirroring miuix Switch.kt folmeSpring(damping = 0.6f, response = 0.346f)
     const val THUMB_SPRING_DAMPING = 0.6f
     const val THUMB_SPRING_STIFFNESS = 330f
-    const val CARD_CORNER_RADIUS_DP = 16f
-    const val LARGE_CARD_CORNER_RADIUS_DP = 20f
-    const val TOP_APP_BAR_HEIGHT_DP = 56f
+    const val CARD_CORNER_RADIUS_DP = MiuixTokens.CARD.toFloat()
+    const val LARGE_CARD_CORNER_RADIUS_DP = MiuixTokens.CARD_LARGE.toFloat()
+    const val TOP_APP_BAR_HEIGHT_DP = MiuixTokens.TOP_APP_BAR.toFloat()
 
     @JvmStatic
     fun lightColorScheme(keyColor: Int = DEFAULT_KEY_COLOR): MiuixColors {
