@@ -1488,7 +1488,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: RustGram 0.1.2 (Build ${{ github.run_number }})
+          name: RustGram 0.2.0 (Build ${{ github.run_number }})
           body_path: release-notes-repo/.github/release_notes.md
           files: release-apks/**/*.apk
           fail_on_unmatched_files: true
