@@ -118,6 +118,21 @@ object InterfaceStyle {
         if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight, accent
     )
 
+    @JvmStatic fun miuixSliderTrack(enabled: Boolean, fallback: Int): Int {
+        val mi = palette?.miuix ?: return fallback
+        return (if (enabled) mi.sliderBackground else mi.disabledSecondary).toArgb()
+    }
+
+    @JvmStatic fun miuixSliderFill(enabled: Boolean, fallback: Int): Int {
+        val mi = palette?.miuix ?: return fallback
+        return (if (enabled) mi.primary else mi.disabledPrimarySlider).toArgb()
+    }
+
+    @JvmStatic fun miuixSliderPoint(selected: Boolean, fallback: Int): Int {
+        val mi = palette?.miuix ?: return fallback
+        return (if (selected) mi.sliderKeyPointForeground else mi.sliderKeyPoint).toArgb()
+    }
+
     @JvmStatic fun miuixDividerColor(fallback: Int): Int = palette?.miuix?.dividerLine?.toArgb() ?: fallback
 
     @JvmStatic fun miuixSwitchColor(checked: Boolean, thumb: Boolean, enabled: Boolean, fallback: Int): Int {

@@ -18,6 +18,10 @@ object MiuixTokens {
     const val NAVIGATION_ICON_TOP = 8
     const val NAVIGATION_LABEL = 12
     const val NAVIGATION_HOST = 64
+    const val SLIDER_HEIGHT = 28
+    const val SLIDER_THUMB_FRACTION = .72f
+    const val SLIDER_POINT_DIVISOR = 7.5f
+    const val SLIDER_PRESSED_SCALE = 1.127f
     const val SWITCH_WIDTH = 49
     const val SWITCH_HEIGHT = 28
     const val SWITCH_THUMB = 20
