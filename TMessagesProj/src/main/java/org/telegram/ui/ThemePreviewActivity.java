@@ -630,6 +630,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     @SuppressLint("Recycle")
     @Override
     public View createView(Context context) {
+        Theme.createChatResources(context, false);
         msgInDrawable.setResourceProvider(getResourceProvider());
         msgInDrawableSelected.setResourceProvider(getResourceProvider());
         msgInMediaDrawable.setResourceProvider(getResourceProvider());
