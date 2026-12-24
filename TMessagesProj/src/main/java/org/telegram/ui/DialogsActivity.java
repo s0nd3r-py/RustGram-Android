@@ -1003,6 +1003,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             drawBlurRect(canvas, y, rectTmp, blurScrimPaint, true);
         }
 
+        private final me.s0nd3r.rustgram.ui.styles.MiuixTopFade miuixTopFade =
+                new me.s0nd3r.rustgram.ui.styles.MiuixTopFade();
+
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
             if (top) {
                 updateTopBlurClipPath(rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom);
@@ -1025,10 +1028,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (top && topBlurCornerRadius > 0.5f) {
                 canvas.clipPath(topBlurClipPath);
             }
+            final boolean fade = top && !rectTmp.isEmpty() && canvas.isHardwareAccelerated()
+                    && me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix();
+            final int layer = fade ? miuixTopFade.begin(canvas, rectTmp) : 0;
             canvas.save();
             canvas.translate(0, -y);
             iBlur3SourceGlassFrosted.draw(canvas, rectTmp.left, rectTmp.top + y, rectTmp.right, rectTmp.bottom + y);
             canvas.restore();
+            if (fade) {
+                miuixTopFade.end(canvas, rectTmp, layer);
+            }
 
             final int oldScrimAlpha = blurScrimPaint.getAlpha();
             blurScrimPaint.setAlpha(blurAlpha);
