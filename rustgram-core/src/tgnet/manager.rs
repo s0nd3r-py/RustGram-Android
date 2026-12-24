@@ -2637,7 +2637,9 @@ impl ConnectionsManagerActor {
         };
         let is_media = matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download);
         let now_millis = self.now_millis();
-        let now_sec = self.current_time();
+        // HandshakeStateMachine::on_server_dh_answer adds its own time_difference;
+        // pass raw UTC seconds so the offset is never applied twice.
+        let now_sec = (now_millis / 1000) as i32;
         let next_msg_id = self.generate_message_id();
 
         let action = {
@@ -3478,6 +3480,14 @@ impl ConnectionsManagerActor {
                         req.start_time_millis = 0;
                         req.request_flags |= request_flag::RESEND_AFTER;
                     } else if err_text.contains("ENCRYPTED_MESSAGE_INVALID") && is_bind_temp {
+                        let exp = match &req.payload {
+                            RpcPayload::AuthBindTempAuthKey(b) => b.expires_at,
+                            _ => 0,
+                        };
+                        log::warn!(
+                            "tgnet bind ENCRYPTED_MESSAGE_INVALID dc={dc_id} ct={conn_type:?} msg_id={req_message_id:#x} time_diff={} expires_at={exp}",
+                            self.time_difference
+                        );
                         let is_default_dc = dc_id == self.current_datacenter_id;
                         need_logout = is_default_dc;
                         cleanup_target = Some((true, if is_default_dc { -1 } else { dc_id as i32 }));
@@ -5047,12 +5057,24 @@ impl ConnectionsManagerActor {
     }
 
     fn clear_requests_for_datacenter(&mut self, dc_id: u32, htype: HandshakeType) {
+        let mut stale_bind_handshakes: Vec<HandshakeType> = Vec::new();
         if let Some(dc) = self.datacenters.get_mut(&dc_id) {
             dc.exporting_authorization = false;
+            dc.handshakes.retain(|h| {
+                let matches_hs = matches!(htype, HandshakeType::Perm | HandshakeType::All)
+                    || h.handshake_type == htype;
+                if matches_hs && h.stage == HandshakeStage::BindingTempKey {
+                    stale_bind_handshakes.push(h.handshake_type);
+                    return false;
+                }
+                true
+            });
         }
-        for i in 0..self.running_requests.len() {
+        let mut i = 0;
+        while i < self.running_requests.len() {
             let r_dc = self.resolve_dc_id(self.running_requests[i].datacenter_id);
             if r_dc != dc_id {
+                i += 1;
                 continue;
             }
             let r_media = self.running_requests[i].is_media_request();
@@ -5060,6 +5082,16 @@ impl ConnectionsManagerActor {
                 || (htype == HandshakeType::MediaTemp && r_media)
                 || (htype == HandshakeType::Temp && !r_media)
             {
+                if self.running_requests[i].internal_kind == Some(InternalRequestKind::AuthBindTempAuthKey) {
+                    // Sessions were recreated; the signed temp_session_id inside
+                    // encrypted_message is stale and would fail with ENCRYPTED_MESSAGE_INVALID.
+                    self.running_requests.remove(i);
+                    let r_hs = if r_media { HandshakeType::MediaTemp } else { HandshakeType::Temp };
+                    if !stale_bind_handshakes.contains(&r_hs) {
+                        stale_bind_handshakes.push(r_hs);
+                    }
+                    continue;
+                }
                 if let Some(kind) = self.running_requests[i].internal_kind.clone() {
                     match kind {
                         InternalRequestKind::HelpGetConfig => {
@@ -5082,6 +5114,35 @@ impl ConnectionsManagerActor {
                 }
                 self.running_requests[i].clear(true);
             }
+            i += 1;
+        }
+        let cur_dc = self.current_datacenter_id;
+        self.requests_queue.retain(|r| {
+            if r.internal_kind != Some(InternalRequestKind::AuthBindTempAuthKey) {
+                return true;
+            }
+            let r_dc = if r.datacenter_id == DEFAULT_DATACENTER_ID {
+                cur_dc
+            } else {
+                r.datacenter_id
+            };
+            if r_dc != dc_id {
+                return true;
+            }
+            let r_media = r.is_media_request();
+            let drop_it = matches!(htype, HandshakeType::Perm | HandshakeType::All)
+                || (htype == HandshakeType::MediaTemp && r_media)
+                || (htype == HandshakeType::Temp && !r_media);
+            if drop_it {
+                let r_hs = if r_media { HandshakeType::MediaTemp } else { HandshakeType::Temp };
+                if !stale_bind_handshakes.contains(&r_hs) {
+                    stale_bind_handshakes.push(r_hs);
+                }
+            }
+            !drop_it
+        });
+        for hs_type in stale_bind_handshakes {
+            self.begin_handshake(dc_id, hs_type, false);
         }
     }
 
@@ -5576,31 +5637,34 @@ impl ConnectionsManagerActor {
                 dc.exporting_authorization = false;
             }
         }
-        if !stale_bind_handshakes.is_empty() {
+        // recreate_dc_sessions(All) and reset_keys invalidate every queued/running
+        // AuthBindTempAuthKey for cleaned-up DCs; keeping one causes an infinite
+        // 400 ENCRYPTED_MESSAGE_INVALID -> clean_up(true, -1) -> on_logout loop.
+        let mut dropped_binds = 0usize;
+        for queue in [&mut self.requests_queue, &mut self.running_requests] {
+            let before = queue.len();
+            queue.retain(|r| {
+                if r.internal_kind != Some(InternalRequestKind::AuthBindTempAuthKey) {
+                    return true;
+                }
+                let r_dc = if r.datacenter_id == DEFAULT_DATACENTER_ID {
+                    cur_dc
+                } else {
+                    r.datacenter_id
+                };
+                target_dc_id != -1 && r_dc as i32 != target_dc_id
+            });
+            dropped_binds += before - queue.len();
+        }
+        if dropped_binds > 0 || !stale_bind_handshakes.is_empty() {
             log::warn!(
-                "tgnet cleanup(reset_keys={reset_keys}) invalidated {} BindingTempKey handshake(s)",
+                "tgnet cleanup(reset_keys={reset_keys}) dropped {dropped_binds} stale bind RPC(s), invalidated {} BindingTempKey handshake(s)",
                 stale_bind_handshakes.len()
             );
-            for queue in [&mut self.requests_queue, &mut self.running_requests] {
-                queue.retain(|r| {
-                    if r.internal_kind != Some(InternalRequestKind::AuthBindTempAuthKey) {
-                        return true;
-                    }
-                    let r_dc = if r.datacenter_id == DEFAULT_DATACENTER_ID {
-                        cur_dc
-                    } else {
-                        r.datacenter_id
-                    };
-                    let r_hs = if r.is_media_request() {
-                        HandshakeType::MediaTemp
-                    } else {
-                        HandshakeType::Temp
-                    };
-                    !stale_bind_handshakes.contains(&(r_dc, r_hs))
-                });
-            }
-            for (id, hs_type) in stale_bind_handshakes {
-                self.begin_handshake(id, hs_type, false);
+            if !reset_keys {
+                for (id, hs_type) in stale_bind_handshakes {
+                    self.begin_handshake(id, hs_type, false);
+                }
             }
         }
         if target_dc_id == -1 {
@@ -8056,5 +8120,54 @@ mod acknowledgement_tests {
         actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
         assert!(!has_acks(&actor));
         assert_ack_packet(rx.try_recv().unwrap());
+    }
+
+    #[test]
+    fn cleanup_and_session_reset_drop_stale_bind_temp_auth_key_requests() {
+        use super::super::mtproto_scheme::TlAuthBindTempAuthKey;
+
+        let make_bind = |tok: i32, dc_id: u32, ct: ConnectionType| {
+            Request::new(
+                0,
+                tok,
+                ct as u32,
+                request_flag::WITHOUT_LOGIN
+                    | request_flag::ENABLE_UNAUTHORIZED
+                    | request_flag::USE_UNBOUND_KEY,
+                dc_id,
+                0,
+                RpcPayload::AuthBindTempAuthKey(TlAuthBindTempAuthKey {
+                    perm_auth_key_id: 1,
+                    nonce: 2,
+                    expires_at: 3,
+                    encrypted_message: vec![0xaa; 104],
+                }),
+                RequestCallback::None,
+            )
+        };
+
+        // Case 1: clean_up(true, -1) MUST drop AuthBindTempAuthKey even though it has WITHOUT_LOGIN.
+        let mut actor = actor_with_acks();
+        actor.requests_queue.push(make_bind(1, 2, ConnectionType::Generic));
+        actor.running_requests.push(make_bind(2, 2, ConnectionType::GenericMedia));
+        actor.clean_up(true, -1);
+        assert!(actor.requests_queue.is_empty(), "queued bind must be dropped on reset_keys cleanup");
+        assert!(actor.running_requests.is_empty(), "running bind must be dropped on reset_keys cleanup");
+
+        // Case 2: clean_up(false, -1) MUST drop AuthBindTempAuthKey even if no BindingTempKey remains.
+        let mut actor = actor_with_acks();
+        actor.requests_queue.push(make_bind(3, 2, ConnectionType::Generic));
+        actor.running_requests.push(make_bind(4, 2, ConnectionType::GenericMedia));
+        actor.clean_up(false, -1);
+        assert!(actor.requests_queue.is_empty(), "queued bind must be dropped on session reset cleanup");
+        assert!(actor.running_requests.is_empty(), "running bind must be dropped on session reset cleanup");
+
+        // Case 3: clear_requests_for_datacenter drops stale binds instead of resending them.
+        let mut actor = actor_with_acks();
+        actor.requests_queue.push(make_bind(5, 2, ConnectionType::Generic));
+        actor.running_requests.push(make_bind(6, 2, ConnectionType::GenericMedia));
+        actor.clear_requests_for_datacenter(2, HandshakeType::All);
+        assert!(actor.requests_queue.is_empty(), "queued bind must be dropped on clear_requests_for_datacenter");
+        assert!(actor.running_requests.is_empty(), "running bind must be dropped on clear_requests_for_datacenter");
     }
 }

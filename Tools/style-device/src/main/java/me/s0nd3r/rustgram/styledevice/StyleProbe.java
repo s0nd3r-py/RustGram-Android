@@ -2512,11 +2512,12 @@ public final class StyleProbe extends Instrumentation {
                             + "-lite-power-save-" + litePowerSave + "-system-power-save-" + systemPowerSave);
                     if (blur >= 0) require(((stored & blurFlags) == blurFlags) == (blur == 1));
                     boolean expected = supported && (effectiveMask & blurFlag) != 0;
+                    boolean expectedEngineLiquid = style != 3 && liquid;
                     require(effective == expected);
                     require(liquid == ((effectiveMask & liquidFlag) != 0));
-                    require(engineBlur == effective && engineLiquid == liquid);
+                    require(engineBlur == effective && engineLiquid == expectedEngineLiquid);
                     if (blur == 0) require(!effective && !liquid);
-                    if (blur == 1 && (!effective || !liquid)) {
+                    if (blur == 1 && (!effective || (style != 3 && !liquid))) {
                         String reason = !supported ? "unsupported-api" : litePowerSave || systemPowerSave ? "power-saving" : "effective-mask-excludes-blur";
                         mark(name + "-fallback-" + reason);
                         if (supported && !litePowerSave && !systemPowerSave) throw new ProbeFailure("requested-blur-on-unexpectedly-disabled");
