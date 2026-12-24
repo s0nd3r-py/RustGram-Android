@@ -92,15 +92,20 @@ object Prefs {
 }
 object RustFontController { const val FONT_DEFAULT=0; const val FONT_UNBOUNDED=6 }
 object CherrygramAppearanceConfig {
+ const val UI_STYLE_DEFAULT = 0
+ const val UI_STYLE_MIUIX = 1
+ const val UI_STYLE_AIOS = 2
+ const val UI_STYLE_MATERIAL3 = 3
  val sharedPreferences = Prefs
  var uiStyle = 2
 ''' + font_getter + r'''
 }
 object InterfaceStyle {
- var current=2
+ var active=2
+ fun current() = active
  fun normalize(id: Int) = if(id == 1 || id == 3) id else 2
- fun changed() { current = CherrygramAppearanceConfig.uiStyle }
- fun isModern() = current == 1 || current == 3
+ fun changed() { active = CherrygramAppearanceConfig.uiStyle }
+ fun isModern() = active == 1 || active == 3
 }
 object AndroidUtilities {
  var clears=0

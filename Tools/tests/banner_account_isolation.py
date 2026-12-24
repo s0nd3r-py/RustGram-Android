@@ -68,6 +68,10 @@ object CherrygramAppearanceConfig {
  const val BANNER_MODE_AUTO = 0
  const val BANNER_MODE_CUSTOM = 1
  const val BANNER_MODE_OFF = 2
+ const val UI_STYLE_DEFAULT = 0
+ const val UI_STYLE_MIUIX = 1
+ const val UI_STYLE_AIOS = 2
+ const val UI_STYLE_MATERIAL3 = 3
  var rustgramWorkerUrl = "https://offline.invalid"
 """ + ownership + legacy + "\n".join(style_slices) + "\n}\nobject RustPresenceSync {\n const val TAG = \"test\"\n" + prepared + "\n" + "\n".join(function(sync, name) for name in functions) + """
  @Volatile private var normalizedWorker: Pair<String, String>? = null
@@ -131,6 +135,7 @@ object BuildVars { const val RUSTGRAM_WORKER_URL = "https://offline.invalid" }
 object RustFontController { const val FONT_DEFAULT = 0; const val FONT_UNBOUNDED = 6 }
 object InterfaceStyle {
  var style = 2
+ fun current() = style
  fun isMiuix() = style == 1
  fun isModern() = style == 1 || style == 3
 }
