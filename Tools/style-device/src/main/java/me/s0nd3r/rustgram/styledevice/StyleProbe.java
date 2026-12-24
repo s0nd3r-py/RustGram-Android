@@ -1191,7 +1191,7 @@ public final class StyleProbe extends Instrumentation {
                     runPaletteScreens();
                     // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
                     if (android.os.Build.VERSION.SDK_INT >= 36) {
-                        for (int style : new int[]{3, 2, 1}) {
+                        for (int style : new int[]{3, 2, 1, 0}) {
                             apply(style);
                             contactScreens(style);
                         }
@@ -1898,14 +1898,14 @@ public final class StyleProbe extends Instrumentation {
         settle();
         HashSet<Integer> captured = new HashSet<>();
         Map<String, Rect> ios = new LinkedHashMap<>();
-        for (int style : new int[]{2, 3, 1, 3, 2}) {
+        for (int style : new int[]{2, 3, 1, 0, 3, 2}) {
             apply(style);
             String name = style + "-cells-draft" + (captured.add(style) ? "" : "-return");
             mark(name + "-check");
             main(() -> {
                 require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
                         .getMethod("getFieldText").invoke(editor)));
-                if (style != 1) checkBounds(ios);
+                if (style == 2 || style == 3) checkBounds(ios);
                 else require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
             });
             capture(name, settings);
@@ -1914,7 +1914,7 @@ public final class StyleProbe extends Instrumentation {
             content.removeView(cells);
             type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
         });
-        for (int style : new int[]{1, 3, 2}) {
+        for (int style : new int[]{0, 1, 3, 2}) {
             apply(style);
             capture(style + "-settings", settings);
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
@@ -2095,10 +2095,10 @@ public final class StyleProbe extends Instrumentation {
 
     private void runLiveScreens() throws Exception {
         attempt("history", () -> main(() -> seedHistory(false)));
-        for (int id : new int[]{1, 3, 2}) {
+        for (int id : new int[]{0, 1, 3, 2}) {
             apply(id);
-            selectPalette(id);
-            if (id != 2) {
+            if (id != 0) selectPalette(id);
+            if (id == 1 || id == 3) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
                     attempt(id + "-palette-" + key, () -> main(() -> {
@@ -2163,11 +2163,13 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
-            for (int id : new int[]{1, 3, 2}) {
+            for (int id : new int[]{0, 1, 3, 2}) {
                 apply(id);
                 // Verify restoration before any explicit selection could hide a lost palette.
-                checkPalette(id);
-                selectPalette(id);
+                if (id != 0) {
+                    checkPalette(id);
+                    selectPalette(id);
+                }
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
@@ -2855,7 +2857,7 @@ public final class StyleProbe extends Instrumentation {
     private void modal(int id, boolean sheet) throws Exception {
         String name = id + (sheet ? "-bottom-sheet" : "-dialog");
         CharSequence[] entries = {"View profile", "Mute notifications", "Archive chat"};
-        if (id != 2) {
+        if (id == 1 || id == 3) {
             View[] host = new View[1];
             try {
                 main(() -> {
@@ -3595,8 +3597,9 @@ public final class StyleProbe extends Instrumentation {
         var recording = node.getClass().getMethod("isRecordingCanvas", Canvas.class);
         ViewGroup[] pager = new ViewGroup[1];
         FrameLayout[] wrapper = new FrameLayout[1];
-        View[] bar = new View[1];
-        Rect source = new Rect(), target = new Rect(), strip = new Rect();
+        ViewGroup[] bar = new ViewGroup[1];
+        View[] capsule = new View[1];
+        Rect host = new Rect(), source = new Rect(), target = new Rect(), strip = new Rect();
         int[] stateIndex = {0}, draws = new int[2], records = new int[2];
         View[] pattern = new View[1];
         // A transparent witness observes the pager's own draw pass. The actual stimulus
@@ -3613,14 +3616,24 @@ public final class StyleProbe extends Instrumentation {
         main(() -> {
             pager[0] = (ViewGroup) pagerField.get(page);
             Object nav = navigation.get(page);
-            bar[0] = (View) nav.getClass().getMethod("getView").invoke(nav);
+            bar[0] = (ViewGroup) nav.getClass().getMethod("getView").invoke(nav);
+            require(bar[0].getChildCount() == 1);
+            capsule[0] = bar[0].getChildAt(0);
             ViewGroup parent = (ViewGroup) pager[0].getParent();
             require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
             source.set(screenBounds(pager[0]));
-            target.set(screenBounds(bar[0]));
-            if (!(source.contains(target) && Math.abs(target.height() - dp(64)) <= 1 && target.width() >= dp(240)))
+            host.set(screenBounds(bar[0]));
+            target.set(screenBounds(capsule[0]));
+            int gap = host.bottom - target.bottom;
+            if (!(capsule[0].isShown() && source.contains(target) && host.contains(target)
+                    && target.height() >= dp(54) - 1 && target.width() >= dp(240)
+                    && target.top == host.top && target.left - host.left == bar[0].getPaddingLeft()
+                    && host.right - target.right == bar[0].getPaddingRight()
+                    && Math.min(bar[0].getPaddingLeft(), bar[0].getPaddingRight()) >= dp(16) - 1
+                    && gap == bar[0].getPaddingBottom() && gap >= dp(12) - 1))
                 throw new ProbeFailure("blur-geometry source=" + source.toShortString() + " target=" + target.toShortString()
-                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(64)
+                        + " host=" + host.toShortString() + " bottomInset=" + gap
+                        + " contained=" + source.contains(target) + " height=" + target.height() + " minimumHeight=" + dp(54)
                         + " width=" + target.width() + " minimumWidth=" + dp(240)
                         + " density=" + activity.getResources().getDisplayMetrics().density);
             View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
@@ -3664,7 +3677,8 @@ public final class StyleProbe extends Instrumentation {
                 settle();
                 main(() -> require(top() == page && capturing.getBoolean(page) && pagerField.get(page) == pager[0]
                         && strip.equals(screenBounds(pattern[0])) && source.equals(screenBounds(pager[0]))
-                        && target.equals(screenBounds(bar[0])) && draws[index] > 0));
+                        && host.equals(screenBounds(bar[0])) && bar[0].getChildAt(0) == capsule[0]
+                        && target.equals(screenBounds(capsule[0])) && draws[index] > 0));
                 mark("blur-page-" + index + "-draws-" + draws[index] + "-strip-records-" + records[index]);
                 sampleBackdrop(target, state, samples[state]);
             }
@@ -3700,8 +3714,7 @@ public final class StyleProbe extends Instrumentation {
             }
             Bitmap pixels = crop.getConfig() == Bitmap.Config.HARDWARE ? crop.copy(Bitmap.Config.ARGB_8888, false) : crop;
             try {
-                // The centered icon + spacer + label take at most 55 of 64 dp. Sample
-                // the bottom margin, away from top badges, divider and system insets.
+                // Sample the capsule's lower padding, inside the clip and above the safe inset.
                 for (int i = 0; i < samples.length; i++) {
                     int x = pixels.getWidth() / 2 + (i % 2 == 0 ? -1 : 1) * dp(i < 4 ? 80 : 5);
                     int y = i < 2 ? dp(12) : pixels.getHeight() - dp(3);
@@ -3934,7 +3947,7 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             if (qaLane > 0) observeQaPage(id + "-" + name, page[0]);
             else capture(id + "-" + name, page[0]);
-            if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
+            if (name.equals("appearance") && (id == 1 || id == 3)) composePicker(id, page[0]);
             if (name.equals("appearance-nested")) {
                 attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));
                 attempt("3-appearance-messages", () -> screen(id, "appearance-messages", PREFS + "MessagesAndProfilesPreferencesEntry", null, page[0]));

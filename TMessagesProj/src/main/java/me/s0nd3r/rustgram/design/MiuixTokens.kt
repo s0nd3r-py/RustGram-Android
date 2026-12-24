@@ -12,6 +12,18 @@ object MiuixTokens {
     const val NAVIGATION_ICON_TOP = 8
     const val NAVIGATION_LABEL = 12
     const val NAVIGATION_HOST = 64
+    const val GLASS_BLUR_RADIUS = 20
+    const val GLASS_BAR_MIN_HEIGHT = 54
+    const val GLASS_BAR_GUTTER = 16
+    const val GLASS_BAR_PADDING = 8
+    const val GLASS_ITEM_PADDING = 5
+    const val GLASS_BAR_VERTICAL_PADDING = 6
+    const val GLASS_BAR_BOTTOM = 21
+    const val GLASS_INDICATOR_INSET = 3
+    const val GLASS_INDICATOR_OVERHANG = 5
+    const val GLASS_ICON = 25
+    const val GLASS_LABEL = 11
+    const val GLASS_LABEL_LARGE = 16
     const val TOUCH = 48
 
     const val SELECTED_PRESSED_ALPHA = .5f

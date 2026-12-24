@@ -23,6 +23,8 @@ import me.s0nd3r.rustgram.core.RustFontController
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.ColorUtils
+import me.s0nd3r.rustgram.ui.styles.ColorSchemeMode
+import me.s0nd3r.rustgram.ui.styles.MiuixThemeController
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
 import top.yukonga.miuix.kmp.theme.Colors as MiColors
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
@@ -49,7 +51,8 @@ object InterfaceStyle {
         private set
 
     internal fun normalize(id: Int) = when (id) {
-        Appearance.UI_STYLE_MATERIAL3 -> id
+        Appearance.UI_STYLE_DEFAULT, Appearance.UI_STYLE_MIUIX,
+        Appearance.UI_STYLE_AIOS, Appearance.UI_STYLE_MATERIAL3 -> id
         else -> Appearance.UI_STYLE_AIOS
     }
 
@@ -59,9 +62,12 @@ object InterfaceStyle {
         if (ApplicationLoader.applicationContext == null) return Appearance.UI_STYLE_AIOS
         return normalize(Appearance.uiStyle).also { active = it }
     }
-    @JvmStatic fun isMiuix() = false
+    @JvmStatic fun isMiuix() = current() == Appearance.UI_STYLE_MIUIX
     @JvmStatic fun isMaterial() = current() == Appearance.UI_STYLE_MATERIAL3
-    @JvmStatic fun isModern() = current() == Appearance.UI_STYLE_MATERIAL3
+    @JvmStatic fun isModern() = when (current()) {
+        Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3 -> true
+        else -> false
+    }
 
     @JvmStatic fun messageAction(owner: View): View = ComposeView(owner.context).apply {
         setContent {
@@ -104,8 +110,16 @@ object InterfaceStyle {
     }
 
     // Publish the same scheme to Compose hosts and the native theme table. Never cache an Activity.
-    private data class Palette(val dark: Boolean, val custom: Boolean, val material: ColorScheme?, val miuix: MiColors? = null)
+    private data class Palette(val dark: Boolean, val custom: Boolean, val material: ColorScheme?, val miuix: MiColors? = null,
+                               val dynamic: Boolean = false)
     @Volatile private var palette: Palette? = null
+
+    private fun automaticMiuix(dark: Boolean, accent: Int = 0) = MiuixThemeController.resolve(
+        if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight, accent
+    )
+
+    @JvmStatic fun miuixDynamicSurface(dark: Boolean): Int =
+        palette?.takeIf { it.dynamic && it.dark == dark }?.miuix?.surfaceContainerHigh?.toArgb() ?: 0
 
     @JvmStatic fun hasCustomColors() = palette?.custom == true
 
@@ -131,9 +145,8 @@ object InterfaceStyle {
             return AutoPreview(preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.bubbleOutArgb.toInt(), preset.accentArgb.toInt())
         }
         if (isMiuix()) {
-            val colors = if (dark) miDark() else miLight()
-            return AutoPreview(colors.surface.toArgb(), colors.surfaceContainer.toArgb(),
-                colors.tertiaryContainer.toArgb(), colors.primary.toArgb())
+            val colors = automaticMiuix(dark)
+            return AutoPreview(colors.surface, colors.surfaceContainer, colors.tertiaryContainer, colors.primary)
         }
         return materialPreview(dark, true)
     }
@@ -244,6 +257,7 @@ object InterfaceStyle {
             roles != null -> materialPalette(roles, dark)
             else -> materialColors(ApplicationLoader.applicationContext, dark, true)
         }
+        val autoMi = if (style == Appearance.UI_STYLE_MIUIX && roles == null) automaticMiuix(dark, accent) else null
         val custom = when {
             accent == 0 -> null
             roles != null -> Color(accent).readableOn(Color(roles.surface))
@@ -255,7 +269,7 @@ object InterfaceStyle {
             primary = custom, onPrimary = requireNotNull(onCustom), surfaceTint = custom
         )
         val mi by lazy(LazyThreadSafetyMode.NONE) {
-            if (roles == null) { if (dark) miDark() else miLight() }
+            if (roles == null) autoMi?.toComposeColors() ?: if (dark) miDark() else miLight()
             else miuixPalette(roles, dark).let { base ->
                 if (custom == null) base else base.copy(primary = custom.readableOn(Color.White),
                     onPrimary = Color.White, primaryVariant = custom, onPrimaryVariant = requireNotNull(onCustom))
@@ -388,7 +402,8 @@ object InterfaceStyle {
         )
         put(outline(Theme.key_chat_inBubble), Theme.key_chat_inBubbleShadow)
         put(outline(Theme.key_chat_outBubble), Theme.key_chat_outBubbleShadow)
-        return Palette(dark, roles != null || accent != 0, scheme, if (isMiuix()) mi else null)
+        return Palette(dark, roles != null || accent != 0, scheme,
+            if (style == Appearance.UI_STYLE_MIUIX) mi else null, autoMi?.dynamic == true)
     }
 
     fun showPicker(fragment: BaseFragment, selected: Int, onSelect: (Int) -> Unit): Boolean {
@@ -397,7 +412,10 @@ object InterfaceStyle {
             ids.map(RustThemeController::getUiStyleTitle), null, ids.indexOf(selected), true) { onSelect(ids[it]) }
     }
 
-    internal val pickerIds = listOf(Appearance.UI_STYLE_AIOS, Appearance.UI_STYLE_MATERIAL3)
+    internal val pickerIds = listOf(
+        Appearance.UI_STYLE_DEFAULT, Appearance.UI_STYLE_AIOS,
+        Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3
+    )
 
     @JvmStatic fun choices(context: Context, title: String?, entries: List<CharSequence>, descriptions: List<String>?,
                            selected: Int, sheet: Boolean, choose: IntConsumer): Boolean {
@@ -508,7 +526,8 @@ class StyleNavigation(context: Context, private val types: List<TabType>, privat
                 CompositionLocalProvider(LocalDestinationContent provides avatarContent) {
                     if (InterfaceStyle.isMiuix()) {
                         MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept,
-                            Color(Theme.getColor(Theme.key_glass_targetMainTabs)), pressed, Appearance.showMainTabsTitle)
+                            Color(Theme.getColor(Theme.key_glass_targetMainTabs)), pressed, Appearance.showMainTabsTitle,
+                            dynamic = InterfaceStyle.miuixDynamicSurface(Theme.isCurrentThemeDark()) != 0)
                     } else if (InterfaceStyle.isMaterial()) {
                         MaterialDestinationBar(entries, selected, badges, widths, Appearance.showMainTabsTitle, click::accept)
                     }
@@ -529,7 +548,11 @@ class StyleNavigation(context: Context, private val types: List<TabType>, privat
             cancel.recycle()
             super.onDetachedFromWindow()
         }
-    }.apply { addView(compose, FrameLayout.LayoutParams(-1, -1)) }
+    }.apply {
+        // The child is the actual capsule. Only its host owns system and corner insets.
+        val height = if (InterfaceStyle.isMiuix()) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+        addView(compose, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+    }
     fun setTouchHandler(handler: View.OnTouchListener) { touchHandler = handler }
     fun syncAvatars(tabs: ViewGroup) {
         val next = buildMap {

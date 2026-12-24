@@ -107,6 +107,7 @@ import java.util.List;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import me.s0nd3r.rustgram.design.StyleNavigation;
+import me.s0nd3r.rustgram.design.MiuixTokens;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import uz.unnarsx.cherrygram.chats.CGChatMenuInjector;
@@ -184,8 +185,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private MainTabsLayout tabsView;
     private FrameLayout tabsViewWrapper;
     private StyleNavigation styleNavigation;
-    // MIUIX 0.8.7 NavigationBarItem height; system insets are handled here.
-    private static final int MIUIX_BAR_HEIGHT = 76;
+    private int miuixBottomInset;
+    private int miuixInsetLeft;
+    private int miuixInsetRight;
     private View miuixGestureTarget;
     private final Matrix miuixTouchMatrix = new Matrix();
     private BlurredBackgroundProvider materialSearchProvider;
@@ -689,7 +691,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                         && styleNavigation.getView() == bar && dispatchMiuixTouch(bar, event, types.size()));
                 styleNavigation.syncAvatars(tabsView);
                 contentView.addView(styleNavigation.getView(), contentView.indexOfChild(updateLayoutWrapper),
-                        LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, MIUIX_BAR_HEIGHT, Gravity.BOTTOM));
+                        LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
+                applyMiuixPadding();
                 styleNavigation.select(viewPager.getCurrentPosition());
                 checkUnreadCount(false);
                 checkContactsTabBadge();
@@ -726,27 +729,61 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         checkUi_fadeView();
     }
 
+    private void applyMiuixPadding() {
+        if (styleNavigation == null) return;
+        final View bar = styleNavigation.getView();
+        final int gutter = dp(MiuixTokens.GLASS_BAR_GUTTER);
+        final int bottom = miuixBottomInset > 0 ? miuixBottomInset : Math.max(navigationBarHeight, dp(MiuixTokens.GLASS_BAR_BOTTOM));
+        bar.setPadding(Math.max(insetLeft, miuixInsetLeft) + gutter, 0, Math.max(insetRight, miuixInsetRight) + gutter, bottom);
+    }
+
+    private void updateMiuixInsets(View view, WindowInsetsCompat insets) {
+        final Insets safe = insets.getInsets(WindowInsetsCompat.Type.navigationBars()
+                | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.captionBar());
+        int gap = dp(MiuixTokens.GLASS_BAR_BOTTOM);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && view.getRootWindowInsets() != null) {
+            android.view.RoundedCorner corner = view.getRootWindowInsets().getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT);
+            if (corner == null) corner = view.getRootWindowInsets().getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_RIGHT);
+            if (corner != null && corner.getRadius() > 0) {
+                gap = MathUtils.clamp(Math.round(corner.getRadius() * 0.38f), dp(12), dp(28));
+            }
+        }
+        miuixInsetLeft = safe.left;
+        miuixInsetRight = safe.right;
+        miuixBottomInset = Math.max(gap, Math.max(navigationBarHeight, safe.bottom));
+        applyMiuixPadding();
+    }
+
     private boolean dispatchMiuixTouch(View bar, MotionEvent event, int count) {
         if (!bar.isEnabled()) {
             cancelMiuixTouch();
             return true;
         }
-        final int width = bar.getWidth() - bar.getPaddingLeft() - bar.getPaddingRight();
-        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL || count == 0 || width <= 0 || bar.getHeight() <= 0) {
+        final int action = event.getActionMasked();
+        final int inset = Math.round(MiuixTokens.GLASS_BAR_PADDING * bar.getResources().getDisplayMetrics().density);
+        final int width = bar.getWidth() - bar.getPaddingLeft() - bar.getPaddingRight() - 2 * inset;
+        final int height = bar.getHeight() - bar.getPaddingBottom();
+        if (action == MotionEvent.ACTION_CANCEL || count == 0 || width <= 0 || height <= 0) {
             cancelMiuixTouch();
             return true;
         }
-        final float localX = event.getX() - bar.getPaddingLeft();
-        final float slot = localX * count / width;
-        final int index = MathUtils.clamp((int) Math.floor(slot), 0, count - 1);
-        final int action = event.getActionMasked();
+        final boolean rtl = bar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        final int start = rtl ? bar.getWidth() - bar.getPaddingRight() - inset : bar.getPaddingLeft() + inset;
+        final float x = event.getX();
+        final float y = event.getY();
+        final float localX = rtl ? start - x : x - start;
+        final float radius = height * 0.5f;
+        final float dx = Math.max(0f, Math.max(radius - inset - localX, localX - width - inset + radius));
+        final float dy = y - radius;
+        final boolean inside = dx * dx + dy * dy <= radius * radius;
+        final int index = MathUtils.clamp((int) Math.floor(localX * count / width), 0, count - 1);
         if (action == MotionEvent.ACTION_DOWN) {
             cancelMiuixTouch();
+            if (!inside) return false;
             miuixGestureTarget = index >= tabs.length ? searchButton : tabsView;
         }
-        final boolean released = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
-        styleNavigation.press(released || localX < 0 || localX >= width
-                || event.getY() < 0 || event.getY() >= bar.getHeight() ? -1 : index);
+        final boolean released = action == MotionEvent.ACTION_UP;
+        styleNavigation.press(released || !inside ? -1 : index);
         final View target = miuixGestureTarget;
         if (target != null) {
             final MotionEvent mapped = MotionEvent.obtain(event);
@@ -755,9 +792,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             final float offsetX;
             final float offsetY;
             if (target == searchButton) {
-                scaleX = count * target.getWidth() / (float) width;
-                scaleY = target.getHeight() / (float) bar.getHeight();
-                offsetX = -tabs.length * target.getWidth() - bar.getPaddingLeft() * scaleX;
+                scaleX = (rtl ? -count : count) * target.getWidth() / (float) width;
+                scaleY = target.getHeight() / (float) height;
+                offsetX = -tabs.length * target.getWidth() - start * scaleX;
                 offsetY = 0;
             } else {
                 // Native slots may have different widths (notably the profile tab).
@@ -765,15 +802,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 // starting a second gesture when the finger crosses a boundary.
                 final int nativeIndex = MathUtils.clamp(index, 0, tabs.length - 1);
                 final View child = tabs[nativeIndex];
-                scaleX = count * child.getWidth() / (float) width;
-                scaleY = child.getHeight() / (float) bar.getHeight();
-                offsetX = child.getLeft() - nativeIndex * child.getWidth() - bar.getPaddingLeft() * scaleX;
+                scaleX = (rtl ? -count : count) * child.getWidth() / (float) width;
+                scaleY = child.getHeight() / (float) height;
+                offsetX = child.getLeft() - nativeIndex * child.getWidth() - start * scaleX;
                 offsetY = child.getTop();
             }
             // Transform every pointer, preserving pointer IDs, action index and
             // pressure; setLocation alone would leave inter-pointer distances unscaled.
             miuixTouchMatrix.setScale(scaleX, scaleY);
-            miuixTouchMatrix.postTranslate(offsetX, offsetY);
+            // Keep the end caps inside the outer native tabs, including on mirrored layouts.
+            final float edge = inside ? MathUtils.clamp(localX, 0.5f, width - 0.5f) - localX : 0f;
+            miuixTouchMatrix.postTranslate(offsetX + edge * Math.abs(scaleX), offsetY);
             mapped.transform(miuixTouchMatrix);
             target.dispatchTouchEvent(mapped);
             mapped.recycle();
@@ -1435,6 +1474,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         insetRight = systemInsets.right;
 
         navigationBarHeight = systemInsets.bottom;
+        updateMiuixInsets(v, insets);
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
         updateLayoutWrapper.setPadding(0, 0, 0, navigationBarHeight);
@@ -1751,7 +1791,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (styleNavigation != null) {
             // Keep the glass tabs laid out as anchors for the original long-press menus.
             finalTabsView = styleNavigation.getView();
-            finalTabsView.setPadding(insetLeft, 0, insetRight, 0);
             if (factor <= 0 && finalTabsView.getVisibility() != View.GONE) {
                 cancelMiuixTouch();
                 releaseTabCaptures();
@@ -1761,7 +1800,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         // Styled overlays are siblings of the inset-owning native wrapper.
         // Only the wrapper consumes system navigation insets for the native bar.
-        if (styleNavigation != null) finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor) - navigationBarHeight);
+        if (styleNavigation != null) finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
         finalTabsView.setClickable(factor > 0.9f);
         finalTabsView.setEnabled(factor > 0.9f);
         if (materialLayer != null) {
@@ -1904,6 +1943,45 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private int miuixBlurRadius;
     private final RectF miuixBarBounds = new RectF();
     private final Path miuixBarClip = new Path();
+    private final Paint miuixLightGlass = createGlassFilter(5);
+    private final Paint miuixDarkGlass = createGlassFilter(26);
+
+    private static Paint createGlassFilter(int subtract) {
+        // The first glass layer is black PlusDarker. Subtract its alpha from
+        // each channel before compositing the remaining two material layers.
+        final Paint paint = new Paint();
+        paint.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[] {
+                1, 0, 0, 0, -subtract,
+                0, 1, 0, 0, -subtract,
+                0, 0, 1, 0, -subtract,
+                0, 0, 0, 1, 0
+        }));
+        return paint;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private boolean drawMiuixGlass(Canvas canvas, int top, int bottom, int width) {
+        if (!canBlurMiuixBar()) return false;
+        final boolean dark = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
+        final int layer = canvas.saveLayer(miuixBarBounds, dark ? miuixDarkGlass : miuixLightGlass);
+        final boolean captured;
+        try {
+            captured = drawMiuixStrip(canvas, top, bottom, width);
+        } finally {
+            canvas.restoreToCount(layer);
+        }
+        if (!captured) return false;
+        canvas.drawColor(dark ? 0x66565656 : 0x99FFFFFF,
+                dark ? android.graphics.BlendMode.LUMINOSITY : android.graphics.BlendMode.SOFT_LIGHT);
+        final int dynamicSurface = InterfaceStyle.miuixDynamicSurface(dark);
+        if (dynamicSurface != 0) {
+            canvas.drawColor(ColorUtils.setAlphaComponent(dynamicSurface, 153));
+        } else {
+            canvas.drawColor(dark ? 0x993F3F3F : 0x66FFFFFF,
+                    dark ? android.graphics.BlendMode.OVERLAY : android.graphics.BlendMode.HARD_LIGHT);
+        }
+        return true;
+    }
 
     private void releaseTabCaptures() {
         miuixCapturing = false;
@@ -1962,7 +2040,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (!visible) return false;
 
         final int scale = 4;
-        final int radius = dp(36);
+        final int radius = dp(MiuixTokens.GLASS_BLUR_RADIUS);
         final int origin = Math.max(0, top - radius * 2);
         final int w = (width + scale - 1) / scale;
         final int h = (Math.min(contentView.getHeight(), bottom + radius * 2) - origin + scale - 1) / scale;
@@ -1999,24 +2077,22 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
         final int surface = miuixSurface();
         final int top = Math.round(bar.getY());
-        final int bottom = Math.min(contentView.getHeight(), top + bar.getHeight() + navigationBarHeight);
+        final int bottom = Math.min(contentView.getHeight(), top + bar.getHeight() - bar.getPaddingBottom());
         final int width = contentView.getWidth();
-        final float left = bar.getX();
-        final float right = left + bar.getWidth();
+        final float left = bar.getX() + bar.getPaddingLeft();
+        final float right = bar.getX() + bar.getWidth() - bar.getPaddingRight();
         if (right <= left || bottom <= top) return;
         miuixBarBounds.set(left, top, right, bottom);
         miuixBarClip.rewind();
-        miuixBarClip.addRect(miuixBarBounds, Path.Direction.CW);
+        final float radius = miuixBarBounds.height() * 0.5f;
+        miuixBarClip.addRoundRect(miuixBarBounds, radius, radius, Path.Direction.CW);
         final int save = canvas.save();
         canvas.clipPath(miuixBarClip);
         if (alpha < 1f) canvas.saveLayerAlpha(0, top, width, bottom, Math.round(alpha * 255));
         miuixCapturing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()
-                && drawMiuixStrip(canvas, top, bottom, width);
-        if (miuixCapturing) {
-            // Match BlurredBackgroundProviderImpl.mainTabs(): the frosted source remains visible
-            // through a 74% surface tint (rather than faking blur with an opaque fill).
-            canvas.drawColor(ColorUtils.setAlphaComponent(surface, Math.round(255 * 0.74f)));
-        } else {
+                && drawMiuixGlass(canvas, top, bottom, width);
+        // An opaque surface keeps labels legible when capture is unavailable.
+        if (!miuixCapturing) {
             if (miuixBlurRadius != 0) releaseTabCaptures();
             canvas.drawColor(surface);
         }

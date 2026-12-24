@@ -87,6 +87,7 @@ data class MiuixColors(
     val sliderKeyPoint: Int,
     val sliderKeyPointForeground: Int,
     val sliderBackground: Int,
+    val dynamic: Boolean = false,
 )
 
 object MiuixThemeController {
@@ -293,6 +294,7 @@ object MiuixThemeController {
             sliderKeyPoint = neutralVariantPalette.color(65, 55).withAlpha(0.3f),
             sliderKeyPointForeground = primaryPalette.color(70, 62),
             sliderBackground = onSurface.withAlpha(if (dark) 0.15f else 0.06f),
+            dynamic = true,
         )
     }
 
