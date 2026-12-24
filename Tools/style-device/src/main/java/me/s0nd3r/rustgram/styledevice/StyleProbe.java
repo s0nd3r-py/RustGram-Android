@@ -1191,7 +1191,7 @@ public final class StyleProbe extends Instrumentation {
                     runPaletteScreens();
                     // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
                     if (android.os.Build.VERSION.SDK_INT >= 36) {
-                        for (int style : new int[]{3, 2, 1}) {
+                        for (int style : new int[]{3, 2, 1, 0}) {
                             apply(style);
                             contactScreens(style);
                         }
@@ -1898,14 +1898,14 @@ public final class StyleProbe extends Instrumentation {
         settle();
         HashSet<Integer> captured = new HashSet<>();
         Map<String, Rect> ios = new LinkedHashMap<>();
-        for (int style : new int[]{2, 3, 1, 3, 2}) {
+        for (int style : new int[]{2, 3, 1, 0, 3, 2}) {
             apply(style);
             String name = style + "-cells-draft" + (captured.add(style) ? "" : "-return");
             mark(name + "-check");
             main(() -> {
                 require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
                         .getMethod("getFieldText").invoke(editor)));
-                if (style != 1) checkBounds(ios);
+                if (style == 2 || style == 3) checkBounds(ios);
                 else require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
             });
             capture(name, settings);
@@ -1914,7 +1914,7 @@ public final class StyleProbe extends Instrumentation {
             content.removeView(cells);
             type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
         });
-        for (int style : new int[]{1, 3, 2}) {
+        for (int style : new int[]{0, 1, 3, 2}) {
             apply(style);
             capture(style + "-settings", settings);
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
@@ -2095,10 +2095,10 @@ public final class StyleProbe extends Instrumentation {
 
     private void runLiveScreens() throws Exception {
         attempt("history", () -> main(() -> seedHistory(false)));
-        for (int id : new int[]{1, 3, 2}) {
+        for (int id : new int[]{0, 1, 3, 2}) {
             apply(id);
-            selectPalette(id);
-            if (id != 2) {
+            if (id != 0) selectPalette(id);
+            if (id == 1 || id == 3) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
                     attempt(id + "-palette-" + key, () -> main(() -> {
@@ -2163,11 +2163,13 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
-            for (int id : new int[]{1, 3, 2}) {
+            for (int id : new int[]{0, 1, 3, 2}) {
                 apply(id);
                 // Verify restoration before any explicit selection could hide a lost palette.
-                checkPalette(id);
-                selectPalette(id);
+                if (id != 0) {
+                    checkPalette(id);
+                    selectPalette(id);
+                }
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
@@ -2499,12 +2501,14 @@ public final class StyleProbe extends Instrumentation {
                     boolean capable = (Boolean) shared.getMethod("canBlurChat").invoke(null);
                     boolean effective = (Boolean) lite.getMethod("isEnabled", int.class).invoke(null, blurFlag);
                     boolean liquid = (Boolean) lite.getMethod("isEnabled", int.class).invoke(null, liquidFlag);
+                    require(currentStyle() == style);
+                    boolean materialStyle = style == 3;
                     Object glass = type("org.telegram.utils.glass.GlassEngine").getMethod("getCurrentGlassSettings").invoke(null);
                     Class<?> glassType = type("org.telegram.utils.glass.GlassSettings");
                     boolean engineBlur = glassType.getField("isBlurEnabled").getBoolean(glass);
                     boolean engineLiquid = glassType.getField("isLiquidGlassEnabled").getBoolean(glass);
                     mark(name + "-requested-" + blur + "-stored-" + stored + "-effective-mask-" + effectiveMask
-                            + "-blur-enabled-" + effective + "-liquid-enabled-" + liquid
+                            + "-blur-enabled-" + effective + "-liquid-enabled-" + liquid + "-material-style-" + materialStyle
                             + "-engine-blur-" + engineBlur + "-engine-liquid-" + engineLiquid
                             + "-supported-" + supported + "-capable-" + capable
                             + "-lite-power-save-" + litePowerSave + "-system-power-save-" + systemPowerSave);
@@ -2512,7 +2516,7 @@ public final class StyleProbe extends Instrumentation {
                     boolean expected = supported && (effectiveMask & blurFlag) != 0;
                     require(effective == expected);
                     require(liquid == ((effectiveMask & liquidFlag) != 0));
-                    require(engineBlur == effective && engineLiquid == liquid);
+                    require(engineBlur == effective && engineLiquid == (liquid && !materialStyle));
                     if (blur == 0) require(!effective && !liquid);
                     if (blur == 1 && (!effective || !liquid)) {
                         String reason = !supported ? "unsupported-api" : litePowerSave || systemPowerSave ? "power-saving" : "effective-mask-excludes-blur";
@@ -2852,10 +2856,20 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    // Synthetic rows do not own a real saved scroll position. Previous style passes can leave
+    // a diditem anchor for a transient injected message, which the offline AVD cannot reload.
+    private void resetSyntheticHistoryPosition() throws Exception {
+        SharedPreferences notifications = (SharedPreferences) type(MESSENGER + "MessagesController")
+                .getMethod("getNotificationsSettings", int.class).invoke(null, 0);
+        String key = (String) type(MESSENGER + "NotificationsController")
+                .getMethod("getSharedPrefKey", long.class, long.class).invoke(null, ADA, 0L);
+        notifications.edit().remove("diditem" + key).remove("diditemo" + key).apply();
+    }
+
     private void modal(int id, boolean sheet) throws Exception {
         String name = id + (sheet ? "-bottom-sheet" : "-dialog");
         CharSequence[] entries = {"View profile", "Mute notifications", "Archive chat"};
-        if (id != 2) {
+        if (id == 1 || id == 3) {
             View[] host = new View[1];
             try {
                 main(() -> {
@@ -2870,7 +2884,16 @@ public final class StyleProbe extends Instrumentation {
                 main(() -> require(host[0].isShown() && host[0].getParent() == content && !content.hasWindowFocus()));
                 sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
                 settle();
-                main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow() && content.hasWindowFocus()));
+                main(() -> {
+                    Object parent = host[0].getParent();
+                    boolean attached = host[0].isAttachedToWindow();
+                    boolean contentFocused = content.hasWindowFocus();
+                    if (parent != null || attached || !contentFocused) {
+                        throw new ProbeFailure(name + "-back-dismiss-parent-" + (parent != null)
+                                + "-attached-" + attached + "-content-focus-" + contentFocused
+                                + "-host-shown-" + host[0].isShown());
+                    }
+                });
             } finally {
                 main(() -> { if (host[0] != null && host[0].getParent() == content) content.removeView(host[0]); });
             }
@@ -2909,6 +2932,7 @@ public final class StyleProbe extends Instrumentation {
         try {
             main(() -> {
                 if (chat) {
+                    resetSyntheticHistoryPosition();
                     Bundle args = new Bundle();
                     args.putLong("user_id", ADA);
                     page[0] = fragment[0] = type(UI + "ChatActivity").getConstructor(Bundle.class).newInstance(args);
@@ -3022,10 +3046,17 @@ public final class StyleProbe extends Instrumentation {
                 require(popup[0] instanceof android.widget.PopupWindow window && window.isShowing());
                 if (keyboard) require(imeVisible());
                 anchor[0] = selectedBubbleAnchor(chat, selectedId[0]);
-                popupAnchor[0] = screenBounds(((android.widget.PopupWindow) popup[0]).getContentView());
             });
             mark(prefix + "-anchor-incoming-tail-" + anchor[0].incomingTail + "-pinned-bottom-" + anchor[0].pinnedBottom);
             capture(prefix + "-before", chat);
+            // Capture settles asynchronous IME insets. Record the popup after that layout pass.
+            main(() -> {
+                require(cls.getField("scrimPopupWindow").get(chat) == popup[0]
+                        && ((android.widget.PopupWindow) popup[0]).isShowing());
+                if (keyboard) require(imeVisible());
+                requireBubbleAnchor("message-" + selectedId[0], anchor[0], selectedBubbleAnchor(chat, selectedId[0]));
+                popupAnchor[0] = screenBounds(((android.widget.PopupWindow) popup[0]).getContentView());
+            });
             for (int i = 0; i < 3; i++) {
                 int next = ++incomingId;
                 delivered.add(next);
@@ -3038,7 +3069,7 @@ public final class StyleProbe extends Instrumentation {
                             && ((android.widget.PopupWindow) popup[0]).isShowing());
                     if (keyboard) require(imeVisible());
                     requireBubbleAnchor("message-" + selectedId[0], anchor[0], selectedBubbleAnchor(chat, selectedId[0]));
-                    requireNear("popup", popupAnchor[0], screenBounds(((android.widget.PopupWindow) popup[0]).getContentView()));
+                    requireNear(prefix + "-popup", popupAnchor[0], screenBounds(((android.widget.PopupWindow) popup[0]).getContentView()));
                 });
                 if (i == 0) capture(prefix + "-during", chat);
             }
@@ -3418,13 +3449,20 @@ public final class StyleProbe extends Instrumentation {
         long start = SystemClock.uptimeMillis();
         for (int i = 0; i <= 16; i++) {
             int action = i == 0 ? android.view.MotionEvent.ACTION_DOWN : i == 16 ? android.view.MotionEvent.ACTION_UP : android.view.MotionEvent.ACTION_MOVE;
-            android.view.MotionEvent event = android.view.MotionEvent.obtain(start, start + i * 30, action,
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
                     r.centerX(), r.top + r.height() * (.22f + .56f * i / 16f), 0);
             try { sendPointerSync(event); } finally { event.recycle(); }
+            if (i > 0 && i < 16) SystemClock.sleep(30);
         }
         settle();
         main(() -> {
-            if (visibleMessage(chat, follow)) throw new ProbeFailure("manual-scroll-still-frozen-or-following");
+            if (visibleMessage(chat, follow)) {
+                View list = (View) cls.getMethod("getChatListView").invoke(chat);
+                int childCount = list instanceof ViewGroup group ? group.getChildCount() : -1;
+                throw new ProbeFailure("manual-scroll-still-frozen-or-following-height-" + list.getHeight()
+                        + "-children-" + childCount + "-can-scroll-older-" + list.canScrollVertically(-1)
+                        + "-can-scroll-newer-" + list.canScrollVertically(1));
+            }
         });
         capture(prefix + "-manual-scroll", chat);
         main(() -> cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true));
@@ -3618,9 +3656,9 @@ public final class StyleProbe extends Instrumentation {
             require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
             source.set(screenBounds(pager[0]));
             target.set(screenBounds(bar[0]));
-            if (!(source.contains(target) && Math.abs(target.height() - dp(64)) <= 1 && target.width() >= dp(240)))
+            if (!(source.contains(target) && Math.abs(target.height() - dp(76)) <= 1 && target.width() >= dp(240)))
                 throw new ProbeFailure("blur-geometry source=" + source.toShortString() + " target=" + target.toShortString()
-                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(64)
+                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(76)
                         + " width=" + target.width() + " minimumWidth=" + dp(240)
                         + " density=" + activity.getResources().getDisplayMetrics().density);
             View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
@@ -3934,7 +3972,7 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             if (qaLane > 0) observeQaPage(id + "-" + name, page[0]);
             else capture(id + "-" + name, page[0]);
-            if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
+            if (name.equals("appearance") && (id == 1 || id == 3)) composePicker(id, page[0]);
             if (name.equals("appearance-nested")) {
                 attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));
                 attempt("3-appearance-messages", () -> screen(id, "appearance-messages", PREFS + "MessagesAndProfilesPreferencesEntry", null, page[0]));

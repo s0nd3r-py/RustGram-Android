@@ -685,8 +685,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             } else if ((page == SEARCH || !state.refreshing && state.cacheLoaded) && (state.loading || !state.loaded)) {
                 items.add(UItem.asFlicker(-10, FlickerLoadingView.FEED_ITEM));
             } else if (state.error) {
-                if (state.emptyView == null) state.emptyView = page == SEARCH ? createEmptySearchView(context) : createEmptyFeedView(context, state.caughtUpMessage);
-                items.add(UItem.asFullscreenCustom(state.emptyView, 0, true));
+                items.add(UItem.asButton(RETRY, getString(R.string.Retry)));
             } else if (page == 1 && feedShown && !state.loading && state.loaded && !hasPostRows(items)) {
                 // [NEWS-SOURCES] every post is left out by the sources choice: Added's empty state
                 if (state.emptyView == null) state.emptyView = createEmptyFeedView(context, state.caughtUpMessage);

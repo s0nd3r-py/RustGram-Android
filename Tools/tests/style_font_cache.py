@@ -92,15 +92,17 @@ object Prefs {
 }
 object RustFontController { const val FONT_DEFAULT=0; const val FONT_UNBOUNDED=6 }
 object CherrygramAppearanceConfig {
+ const val UI_STYLE_AIOS = 2
  val sharedPreferences = Prefs
  var uiStyle = 2
 ''' + font_getter + r'''
 }
 object InterfaceStyle {
- var current=2
- fun normalize(id: Int) = if(id == 1 || id == 3) id else 2
- fun changed() { current = CherrygramAppearanceConfig.uiStyle }
- fun isModern() = current == 1 || current == 3
+ private var active = 2
+ fun current() = active
+ fun normalize(id: Int) = if (id in 0..3) id else 2
+ fun changed() { active = normalize(CherrygramAppearanceConfig.uiStyle) }
+ fun isModern() = active == 1 || active == 3
 }
 object AndroidUtilities {
  var clears=0
@@ -157,7 +159,7 @@ fun main() {
   val reloads = Theme.reloads
   for(polarity in listOf(-1, 1)) {
    RustThemeController.fixedPolarity = polarity
-   for(style in listOf(2, 1, 3, 2)) {
+   for(style in listOf(2, 1, 3, 0, 2)) {
     RustThemeController.applyUiStyle(style, null)
     check(CherrygramAppearanceConfig.customFont == font && face() === explicit)
     check(Prefs.writes == writes && AndroidUtilities.clears == clears && Theme.reloads == reloads)

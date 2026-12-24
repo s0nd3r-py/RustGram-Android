@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="NewsTitle">Новости</string>
+    <string name="NewsForYou">Для вас</string>
+    <string name="NewsReloadFeed">Обновить ленту</string>
+    <string name="NewsInteresting">Интересно</string>
+    <string name="NewsNotInterested">Не интересно</string>
+    <string name="NewsInterestingDone">Подобные публикации будут показываться чаще.</string>
+    <string name="NewsNotInterestedDone">Подобные публикации будут показываться реже.</string>
+    <string name="NewsCompact">Компактно</string>
+    <string name="NewsExpanded">Подробно</string>
+    <string name="NewsExpandPost">Развернуть</string>
+    <string name="NewsCollapsePost">Свернуть</string>
+    <string name="NewsInterests">Что вам интересно?</string>
+    <string name="NewsEmpty">Новостей пока нет</string>
+    <string name="NewsCaughtUpTitle">Вы всё прочитали</string>
+    <string name="NewsCaughtUpSubtitle">Новые публикации появятся здесь.</string>
+    <string name="NewsCaughtUpTitleScroll">Вы дошли до конца ленты</string>
+    <string name="NewsCaughtUpSubtitleScroll">Проверьте обновления позже.</string>
+    <string name="NewsCaughtUpTitleHeadlines">Больше новостей пока нет</string>
+    <string name="NewsCaughtUpSubtitleHeadlines">Проверьте обновления позже.</string>
+    <string name="NewsAddedEmpty">Здесь появятся публикации из добавленных каналов.</string>
+    <string name="NewsSaveInterests">Сохранить интересы</string>
+    <string name="NewsNewPosts">Новые публикации</string>
+    <string name="NewsNewPostsCount">Новые публикации: %1$d</string>
+    <string name="NewsInterestsSaved">Интересы сохранены</string>
+    <string name="NewsInterestsError">Не удалось сохранить интересы. Попробуйте ещё раз.</string>
+    <string name="NewsSettings">Настройки новостей</string>
+</resources>

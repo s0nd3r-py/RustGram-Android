@@ -1,6 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p device-results
+# Retain only numeric summaries. A completed instrumentation normally kills its
+# target, so a late or incomplete dump must never replace a live observation.
+collect_metrics() {
+    local suffix=$1 source=$2 kind dest
+    local report="device-results/metrics$suffix.txt"
+    for kind in gfxinfo meminfo; do
+        dest="device-results/$kind-aggregate$suffix.txt"
+        if [[ -s $dest ]]; then continue; fi
+        if timeout -k 2s 10s adb shell dumpsys "$kind" me.s0nd3r.rustgram </dev/null 2>/dev/null | awk -v kind="$kind" '
+        kind == "gfxinfo" && /^[[:space:]]*(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/ {
+            sub(/^[[:space:]]*/, "")
+            split($0, parts, ":")
+            if (parts[2] ~ /^[[:space:]]*[0-9]+/) print parts[1], parts[2] + 0
+        }
+        kind == "meminfo" { for (i=1; i<=NF-2; i++) if ($i == "TOTAL" && $(i+1) ~ /^(PSS|RSS):$/ && $(i+2) ~ /^[0-9]+$/)
+            print "TOTAL", $(i+1), $(i+2) + 0 }
+        ' > "$dest.tmp" && [[ -s $dest.tmp ]]; then
+            mv "$dest.tmp" "$dest"
+            printf '%s source=%s status=captured\n' "$kind" "$source" >> "$report"
+        else
+            rm -f "$dest.tmp"
+            printf '%s source=%s status=unavailable\n' "$kind" "$source" >> "$report"
+        fi
+    done
+}
 collect_diagnostics() {
     local exit_code=$?
     local -a diagnostic_pids=()
@@ -24,6 +49,10 @@ collect_diagnostics() {
     diagnostic_pids+=("$!")
     timeout -k 2s 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ </dev/null > device-results/probe-pull.txt 2>&1 &
     diagnostic_pids+=("$!")
+    if (( exit_code != 0 )); then
+        collect_metrics -failure exit &
+        diagnostic_pids+=("$!")
+    fi
     for pid in "${diagnostic_pids[@]}"; do wait "$pid" || true; done
     return "$exit_code"
 }
@@ -82,22 +111,11 @@ if [[ $(tr -d '\r\n' < device-results/api.txt) -ge 33 ]]; then
         grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' > device-results/notification-permission.txt
 fi
 sha256sum "${apps[0]}" device-probe/*.apk > device-results/installed-apk-sha256.txt
-# Read only numeric summaries while instrumentation is still running.
-collect_metrics() {
-    timeout 10s adb shell dumpsys gfxinfo me.s0nd3r.rustgram </dev/null | awk -F: '
-        /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/ {
-            if ($2 ~ /^[[:space:]]*[0-9]+/) print $1, $2 + 0
-        }
-    ' > device-results/gfxinfo-aggregate.txt || true
-    timeout 10s adb shell dumpsys meminfo me.s0nd3r.rustgram </dev/null | awk '
-        { for (i=1; i<=NF-2; i++) if ($i == "TOTAL" && $(i+1) ~ /^(PSS|RSS):$/ && $(i+2) ~ /^[0-9]+$/)
-            print "TOTAL", $(i+1), $(i+2) + 0 }
-    ' > device-results/meminfo-aggregate.txt || true
-}
 # This AVD is disposable, synthetic, and firewalled before either APK is installed.
 # Preserve instrumentation failures verbatim so app crashes cannot disappear behind a status filter.
 viewport=${1:-default}
 last_checkpoint=''
+failure_sampled=false
 # CI266 API36 reached dark-2 blur-on at 21m56s; API31 needed another 78-88s.
 # Include the slower remaining stages and completed keyboard scenarios in one bound.
 probe_timeout=22m
@@ -111,6 +129,12 @@ timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_la
     tee device-results/status.txt |
     while IFS= read -r line; do
         printf '%s\n' "$line"
+        # Sample once while the process is alive. Never copy exception details
+        # into metric metadata. The EXIT hook retries any missing summary.
+        if [[ $failure_sampled == false && $line =~ ^INSTRUMENTATION_STATUS:\ stage=([A-Za-z0-9_-]+)-missing- ]]; then
+            failure_sampled=true
+            collect_metrics -failure "probe-${BASH_REMATCH[1]}"
+        fi
         if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|profile|apply-palette|material-variants|return-appearance|return-profile|return-chat)$ ]]; then
             # Preserve completed frames separately if the AVD disconnects. Only the final pull counts for validation.
             last_checkpoint=$line
@@ -119,11 +143,13 @@ timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_la
             timeout -k 2s 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-checkpoint/ </dev/null > device-checkpoint/checkpoint-pull.txt 2>&1 || true
         fi
         if [[ $line == 'INSTRUMENTATION_STATUS: stage=1-dialogs-blur-miuix-capturing-'* ]]; then
-            collect_metrics
+            collect_metrics '' dialogs-blur
         fi
     done
 grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
+test -s device-results/gfxinfo-aggregate.txt
+test -s device-results/meminfo-aggregate.txt
 for phase in prepare verify; do
     adb shell am force-stop me.s0nd3r.rustgram
     timeout 2m adb shell am instrument -w -r --abi arm64-v8a -e restart "$phase" me.s0nd3r.rustgram.styledevice/.StyleProbe |
@@ -171,14 +197,14 @@ assert transition_shot == 'ios-theme-gradient-to-solid.png', transition
 assert (Path('device-results') / transition_shot).stat().st_size > 0
 PY
 fi
-for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
-    {1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
+for shot in {0,1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
+    {0,1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{0,1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
     {,dark-}3-{appearance-nested,appearance-tabs,appearance-messages,chat-overflow,chat-attachment} \
     {,dark-}3-{rust_auto,material_monochrome,material_mint}-{settings,chat}; do
     test -s "device-results/$shot.png"
 done
 for mode in '' dark-; do
-    for style in 1 3 2; do
+    for style in 0 1 3 2; do
         for page in ThemeActivity PrivacySettingsActivity NotificationsSettingsActivity DataSettingsActivity FiltersSetupActivity SessionsActivity LiteModeSettingsActivity LanguageSelectActivity; do
             for state in '' -scrolled; do
                 test -s "device-results/${mode}${style}-telegram-${page}${state}.png"

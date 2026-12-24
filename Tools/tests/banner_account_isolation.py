@@ -47,6 +47,7 @@ legacy = config[config.index("    var cachedWorkerTokenUid:", config.index("    
 style_slices = [
     config[config.index("    var centerTitle:"):config.index("    var hideSearchFiled")],
     config[config.index("    var oneUI_SwitchStyle:"):config.index("    const val UI_STYLE_DEFAULT")],
+    config[config.index("    const val UI_STYLE_DEFAULT"):config.index("    var uiStyle by")],
     config[config.index("    var customFont:"):config.index("    var emojiPack")],
 ]
 functions = ["httpFallback", "httpFallbackBytes", "invalidateSessionToken", "invalidateSessionTokenForOwner",
@@ -131,6 +132,7 @@ object BuildVars { const val RUSTGRAM_WORKER_URL = "https://offline.invalid" }
 object RustFontController { const val FONT_DEFAULT = 0; const val FONT_UNBOUNDED = 6 }
 object InterfaceStyle {
  var style = 2
+ fun current() = style
  fun isMiuix() = style == 1
  fun isModern() = style == 1 || style == 3
 }

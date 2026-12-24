@@ -1667,10 +1667,12 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             cell.setTextAndValue(RustFontController.getFontTitle(fontId), cur == fontId);
             cell.setOnClickListener(v -> {
                 builder.getDismissRunnable().run();
+                if (cur == fontId) return;
                 RustFontController.applyCustomFont(fontId);
                 Theme.applyCommonTheme();
-                getParentLayout().rebuildAllFragmentViews(false, false);
-                updateRows(true);
+                if (getParentLayout() != null) {
+                    getParentLayout().rebuildAllFragmentViews(true, true);
+                }
             });
             list.addView(cell);
         }

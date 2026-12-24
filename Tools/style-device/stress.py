@@ -221,6 +221,45 @@ def logs(uid):
     return [l for l in hits if re.search(r'FATAL EXCEPTION|ANR in|Fatal signal \d+|JNI DETECTED ERROR|panicked at|RUST_BACKTRACE|ffi_guard.*panic', l)]
 
 
+def measure_startup(uid):
+    # Isolate launch timing from the seeded UI scenarios and leave the UID offline.
+    require(sh(f'pm clear --user 0 {PACKAGE}') == 'Success', 'Unable to clear AVD fixture')
+    for tool in ('iptables', 'ip6tables'):
+        sh(f'{tool} -C OUTPUT ! -o lo -m owner --uid-owner {uid} -j REJECT')
+    for perm in ('READ_CONTACTS', 'POST_NOTIFICATIONS'):
+        sh(f'pm grant {PACKAGE} android.permission.{perm}')
+    sh(f'cmd package compile -m speed -f {PACKAGE}', timeout=225)
+    component = PACKAGE + '/org.telegram.ui.LaunchActivity'
+    samples = []
+    adb('logcat', '-c')
+    try:
+        for index in range(6):
+            sh('input keyevent KEYCODE_HOME')
+            output = sh(f'am start -W -S --user 0 -a android.intent.action.MAIN '
+                        f'-c android.intent.category.LAUNCHER -n {component}', timeout=60, check=False)
+            save(f'startup-{index}.txt', output)
+            fields = dict(re.findall(r'^([A-Za-z]+):[ \t]*([^\r\n]+)', output, re.M))
+            fields = {key: value.strip() for key, value in fields.items()}
+            total = fields.get('TotalTime', '')
+            require(fields.get('Status') == 'ok' and fields.get('LaunchState') == 'COLD' and
+                    fields.get('Activity', '').startswith(PACKAGE + '/') and
+                    re.fullmatch(r'[1-9][0-9]*', total), f'No cold launch sample in startup-{index}.txt')
+            samples.append(int(total))
+            time.sleep(3)
+    finally:
+        events = adb('logcat', '-d', '-b', 'events', '-s', 'am_crash', 'am_anr', check=False)
+        failures = [line for line in events.splitlines() if PACKAGE in line]
+        save('startup-crashes-anrs.txt', '\n'.join(failures))
+    require(not failures, 'Crash or ANR during startup')
+    save('startup.json', json.dumps({
+        'metric': 'Android am start -W TotalTime (time to initial display)',
+        'fixture': 'signed out, firewalled AVD, compiled with speed after clearing data',
+        'first_launch_after_clear_ms': samples[0],
+        'subsequent_cold_launch_ms': samples[1:],
+        'subsequent_median_ms': statistics.median(samples[1:]),
+    }, indent=2))
+
+
 def run():
     setup()
     uid = re.search('^package:' + re.escape(PACKAGE) + r' uid:(\d+)$',
@@ -266,6 +305,7 @@ def run():
     require((OUT / 'before.json').exists() and (OUT / 'after.json').exists(), 'Missing memory snapshots')
     if not baseline:
         require((OUT / 'theme-unified-scrolled.png').is_file(), 'Missing unified theme carousel screenshot')
+    measure_startup(uid)
 
 
 if __name__ == '__main__':
