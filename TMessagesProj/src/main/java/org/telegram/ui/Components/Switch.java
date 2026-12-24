@@ -56,6 +56,7 @@ public class Switch extends View implements Theme.Colorable {
             setAlpha(rowAlpha());
             requestLayout();
         }
+        updateMiuixThumbScale();
         invalidate();
     }
     private final BoolAnimator animatorIconVisibility = new BoolAnimator(this, CubicBezierInterpolator.EASE_OUT_QUINT, 380L, true);
@@ -65,6 +66,9 @@ public class Switch extends View implements Theme.Colorable {
     private float progress;
     private ObjectAnimator checkAnimator;
     private ObjectAnimator iconAnimator;
+    private float miuixScaleProgress;
+    private float miuixScaleTarget;
+    private ObjectAnimator miuixScaleAnimator;
 
     private boolean attachedToWindow;
     private boolean isChecked;
@@ -161,6 +165,54 @@ public class Switch extends View implements Theme.Colorable {
         return iconProgress;
     }
 
+    @Keep
+    public void setMiuixScaleProgress(float value) {
+        if (miuixScaleProgress == value) {
+            return;
+        }
+        miuixScaleProgress = value;
+        invalidate();
+    }
+
+    @Keep
+    public float getMiuixScaleProgress() {
+        return miuixScaleProgress;
+    }
+
+    private void cancelMiuixScaleAnimator() {
+        if (miuixScaleAnimator != null) {
+            miuixScaleAnimator.cancel();
+            miuixScaleAnimator = null;
+        }
+    }
+
+    private void updateMiuixThumbScale() {
+        final boolean active = isStandardSwitch() && InterfaceStyle.isMiuix()
+                && isEnabled() && (drawRipple || isPressed() || isHovered());
+        final float target = active ? 1f : 0f;
+        if (target == miuixScaleTarget) {
+            return;
+        }
+        miuixScaleTarget = target;
+        cancelMiuixScaleAnimator();
+        final boolean animate = attachedToWindow
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || ValueAnimator.getDurationScale() > 0f);
+        if (!animate) {
+            setMiuixScaleProgress(target);
+            return;
+        }
+        miuixScaleAnimator = ObjectAnimator.ofFloat(this, "miuixScaleProgress", target);
+        miuixScaleAnimator.setDuration(380);
+        miuixScaleAnimator.setInterpolator(MIUIX_SCALE);
+        miuixScaleAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                miuixScaleAnimator = null;
+            }
+        });
+        miuixScaleAnimator.start();
+    }
+
     private void cancelCheckAnimator() {
         if (checkAnimator != null) {
             checkAnimator.cancel();
@@ -239,7 +291,26 @@ public class Switch extends View implements Theme.Colorable {
             rippleDrawable.setHotspot(isChecked ? 0 : AndroidUtilities.dp(100), AndroidUtilities.dp(18));
         }
         rippleDrawable.setState(value ? pressedState : StateSet.NOTHING);
+        updateMiuixThumbScale();
         invalidate();
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        updateMiuixThumbScale();
+    }
+
+    @Override
+    public void onHoverChanged(boolean hovered) {
+        super.onHoverChanged(hovered);
+        updateMiuixThumbScale();
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        updateMiuixThumbScale();
     }
 
     @Override
@@ -262,6 +333,14 @@ public class Switch extends View implements Theme.Colorable {
     private static final Interpolator MIUIX_POSITION = fraction -> {
         if (fraction >= 1f) return 1f;
         double phase = fraction * 0.64 * 2.0 * Math.PI / 0.346;
+        return (float) (1.0 - Math.exp(-0.6 * phase) *
+                (Math.cos(0.8 * phase) + 0.75 * Math.sin(0.8 * phase)));
+    };
+    // Step response of the thumb scale spring (dampingRatio=0.6, stiffness=987), sampled on animator frames.
+    private static final double MIUIX_SCALE_OMEGA = 0.38 * Math.sqrt(987.0);
+    private static final Interpolator MIUIX_SCALE = fraction -> {
+        if (fraction >= 1f) return 1f;
+        double phase = fraction * MIUIX_SCALE_OMEGA;
         return (float) (1.0 - Math.exp(-0.6 * phase) *
                 (Math.cos(0.8 * phase) + 0.75 * Math.sin(0.8 * phase)));
     };
@@ -312,6 +391,7 @@ public class Switch extends View implements Theme.Colorable {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attachedToWindow = false;
+        cancelMiuixScaleAnimator();
     }
 
     public void setOnCheckedChangeListener(OnCheckedChangeListener listener) {
@@ -467,7 +547,7 @@ public class Switch extends View implements Theme.Colorable {
         paint.setColor(processColor(ColorUtils.blendARGB(
                 InterfaceStyle.miuixSwitchColor(false, true, enabled, thumb),
                 InterfaceStyle.miuixSwitchColor(true, true, enabled, thumb), t)));
-        final float scale = enabled && (drawRipple || isPressed() || isHovered()) ? MiuixTokens.SWITCH_PRESSED_SCALE : 1f;
+        final float scale = enabled ? 1f + (MiuixTokens.SWITCH_PRESSED_SCALE - 1f) * miuixScaleProgress : 1f;
         canvas.drawCircle(tx, cy, MiuixTokens.SWITCH_THUMB * 0.5f * unit * scale, paint);
     }
 
