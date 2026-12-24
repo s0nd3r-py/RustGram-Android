@@ -65,7 +65,10 @@ class Settings(val sharedPreferences: Store, var uiStyle: Int = 2) {
 }
 lateinit var CherrygramAppearanceConfig: Settings
 object RustFontController { const val FONT_DEFAULT = 0; const val FONT_UNBOUNDED = 6 }
-object Appearance { const val UI_STYLE_MATERIAL3 = 3 }
+object Appearance {
+ const val UI_STYLE_DEFAULT = 0; const val UI_STYLE_MIUIX = 1
+ const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
+}
 data class Color(val value: Int) {
  companion object { val White = Color(0xffffff) }
  fun readableOn(background: Color) = this
@@ -80,6 +83,9 @@ object InterfaceStyle {
   return Scheme(Color(if (dark) 101 else 100), Color(200))
  }
  fun materialPalette(roles: Roles, dark: Boolean) = Scheme(Color(roles.surface), Color(201))
+ private fun automaticMiuix(dark: Boolean, accent: Int = 0) = Scheme(
+  Color(if (dark) 101 else 100), Color(if (accent != 0) accent else 200)
+ )
  fun mapped(dark: Boolean, accent: Int, roles: Roles? = null): Scheme {
   val style = current()
   MATERIAL_MAPPING
@@ -132,6 +138,8 @@ class Context {
 }
 object LaunchActivity { val instance: Any? = null }
 object Controller {
+ const val UI_STYLE_DEFAULT = 0; const val UI_STYLE_MIUIX = 1
+ const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
  const val SCHEME_AUTO_RUST = "rust_auto"
  var lastTheme: Theme.ThemeInfo? = null
  var lastDark = false
