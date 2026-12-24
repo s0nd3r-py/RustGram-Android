@@ -83,6 +83,7 @@ dependencies {
     implementation 'androidx.compose.material:material-icons-core:1.7.8'
     // The 0.9 split artifacts require compileSdk 37. 0.8.7 includes preferences in the Android AAR.
     implementation 'top.yukonga.miuix.kmp:miuix-android:0.8.7'
+    implementation 'com.materialkolor:material-color-utilities:6.1.0'
     implementation project(':miniapp_contract')
     implementation project(':bot_contract')
     implementation 'org.mozilla:rhino:1.7.15'

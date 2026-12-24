@@ -1,14 +1,6 @@
 package me.s0nd3r.rustgram.design
 
-/**
- * Native host metrics from compose-miuix-ui/miuix at 25f832fc.
- *
- * basic/Card.kt: 16 dp corners; basic/Component.kt: 16 dp inside margin;
- * example/component/GroupedCard.kt: 12 dp outer gutter; basic/NavigationBar.kt:
- * 56 dp item, 26 dp icon, 8 dp icon inset, 12 sp label. The Telegram host owns
- * system insets and gestures; the remaining 8 dp in its 64 dp bar is bottom space.
- * Controls, type styles, shapes and motion come from the real Miuix dependency.
- */
+/** Native dimensions in dp and text sizes in sp, aligned with MIUIX 7073c7f3. */
 object MiuixTokens {
     const val CARD = 16
     const val CARD_LARGE = 20
@@ -25,4 +17,24 @@ object MiuixTokens {
     const val SELECTED_PRESSED_ALPHA = .5f
     const val UNSELECTED_PRESSED_ALPHA = .6f
     const val UNSELECTED_ALPHA = .4f
+    const val ROW_MIN_HEIGHT = 56
+    const val ROW_SPACING = 8
+    const val SQUIRCLE_EXTENSION = 1.1f
+
+    const val MAIN_SP = 17
+    const val PARAGRAPH_SP = 17
+    const val BODY1_SP = 16
+    const val BODY2_SP = 14
+    const val BUTTON_SP = 17
+    const val FOOTNOTE1_SP = 13
+    const val FOOTNOTE2_SP = 11
+    const val HEADLINE1_SP = 17
+    const val HEADLINE2_SP = 16
+    const val SUBTITLE_SP = 14
+    const val TITLE1_SP = 32
+    const val TITLE2_SP = 24
+    const val TITLE3_SP = 20
+    const val TITLE4_SP = 18
+    const val PARAGRAPH_LINE_HEIGHT_EM = 1.2f
+    const val SUBTITLE_WEIGHT = 700
 }
