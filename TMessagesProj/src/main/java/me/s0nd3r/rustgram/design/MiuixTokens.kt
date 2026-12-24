@@ -18,6 +18,11 @@ object MiuixTokens {
     const val NAVIGATION_ICON_TOP = 8
     const val NAVIGATION_LABEL = 12
     const val NAVIGATION_HOST = 64
+    const val SWITCH_WIDTH = 49
+    const val SWITCH_HEIGHT = 28
+    const val SWITCH_THUMB = 20
+    const val SWITCH_TRAVEL = 21
+    const val DIVIDER_THICKNESS = 0.75f
     const val GLASS_BLUR_RADIUS = 20
     const val GLASS_BAR_MIN_HEIGHT = 54
     const val GLASS_BAR_GUTTER = 16

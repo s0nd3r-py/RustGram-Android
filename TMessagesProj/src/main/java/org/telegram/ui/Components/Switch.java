@@ -41,6 +41,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.BaseCell;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MiuixTokens;
 import me.vkryl.android.animator.BoolAnimator;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
@@ -252,6 +253,14 @@ public class Switch extends View implements Theme.Colorable {
         thumbCheckedColorKey = thumbChecked;
     }
 
+    // Step response of the underdamped position spring, sampled on animator frames.
+    private static final Interpolator MIUIX_POSITION = fraction -> {
+        if (fraction >= 1f) return 1f;
+        double phase = fraction * 0.64 * 2.0 * Math.PI / 0.346;
+        return (float) (1.0 - Math.exp(-0.6 * phase) *
+                (Math.cos(0.8 * phase) + 0.75 * Math.sin(0.8 * phase)));
+    };
+
     private void animateToCheckedState(boolean newCheckedState) {
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
         checkAnimator.setDuration(200);
@@ -259,6 +268,10 @@ public class Switch extends View implements Theme.Colorable {
         Interpolator interpolator = CubicBezierInterpolator.EASE_OUT_QUINT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ValueAnimator.getDurationScale() >= 1f) {
             interpolator = CubicBezierInterpolator.EASE_OUT_BACK;
+        }
+        if (isStandardSwitch() && InterfaceStyle.isMiuix()) {
+            checkAnimator.setDuration(640);
+            interpolator = MIUIX_POSITION;
         }
         checkAnimator.setInterpolator(interpolator);
 
@@ -405,6 +418,26 @@ public class Switch extends View implements Theme.Colorable {
                 && overrideColorProgress == 0 && iconDrawable == null && drawIconType == 0 && iconAnimator == null;
     }
 
+    private void drawMiuixSwitch(Canvas canvas) {
+        final float unit = Math.min(AndroidUtilities.dpf2(1f), Math.min(
+                getWidth() / (float) MiuixTokens.SWITCH_WIDTH, getHeight() / (float) MiuixTokens.SWITCH_HEIGHT));
+        final float halfWidth = MiuixTokens.SWITCH_WIDTH * unit * 0.5f;
+        final float radius = MiuixTokens.SWITCH_HEIGHT * unit * 0.5f;
+        final float cx = getWidth() * 0.5f;
+        final float cy = getHeight() * 0.5f;
+        final float t = Math.max(0f, Math.min(1f, progress));
+        final float direction = org.telegram.messenger.LocaleController.isRTL ? -1f : 1f;
+        final float tx = cx + (progress - 0.5f) * direction * MiuixTokens.SWITCH_TRAVEL * unit;
+        final int off = processColor(Theme.getColor(trackColorKey, resourcesProvider));
+        final int on = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
+        rectF.set(cx - halfWidth, cy - radius, cx + halfWidth, cy + radius);
+        paint.setColor(ColorUtils.blendARGB(off, on, t));
+        canvas.drawRoundRect(rectF, radius, radius, paint);
+        paint.setColor(processColor(Theme.getColor(Theme.key_checkboxCheck, resourcesProvider)));
+        final float scale = drawRipple || isPressed() ? 1.1f : 1f;
+        canvas.drawCircle(tx, cy, MiuixTokens.SWITCH_THUMB * 0.5f * unit * scale, paint);
+    }
+
     private void drawMaterialSwitch(Canvas canvas) {
         // Fit the 52 × 32 Material track into the native preference control.
         final float unit = Math.min(AndroidUtilities.dpf2(0.75f), Math.min(getWidth() / 52f, getHeight() / 32f));
@@ -440,6 +473,10 @@ public class Switch extends View implements Theme.Colorable {
     @Override
     protected void onDraw(Canvas canvas) {
         if (getVisibility() != VISIBLE) {
+            return;
+        }
+        if (isStandardSwitch() && InterfaceStyle.isMiuix()) {
+            drawMiuixSwitch(canvas);
             return;
         }
         if (isStandardSwitch() && InterfaceStyle.isMaterial()) {
