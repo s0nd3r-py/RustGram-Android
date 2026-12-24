@@ -118,6 +118,8 @@ object InterfaceStyle {
         if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight, accent
     )
 
+    @JvmStatic fun miuixDividerColor(fallback: Int): Int = palette?.miuix?.dividerLine?.toArgb() ?: fallback
+
     @JvmStatic fun miuixSwitchColor(checked: Boolean, thumb: Boolean, enabled: Boolean, fallback: Int): Int {
         val mi = palette?.miuix ?: return fallback
         return when {

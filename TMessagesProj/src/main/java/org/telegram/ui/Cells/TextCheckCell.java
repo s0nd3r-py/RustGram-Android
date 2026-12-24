@@ -51,6 +51,7 @@ public class TextCheckCell extends FrameLayout {
     private TextView textView;
     private TextView valueTextView;
     private Switch checkBox;
+    private final SettingsRowDivider rowDivider = new SettingsRowDivider();
     private boolean needDivider;
     private boolean isMultiline;
     private int height = 50;
@@ -165,8 +166,11 @@ public class TextCheckCell extends FrameLayout {
         checkBox.prepareRowMeasure();
         if (isMultiline) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            if (needDivider) {
+                setMeasuredDimension(getMeasuredWidthAndState(), getMeasuredHeightAndState() + rowDivider.extraHeight(0));
+            }
         } else {
-            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(valueTextView.getVisibility() == VISIBLE ? 64 : height) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY));
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(valueTextView.getVisibility() == VISIBLE ? 64 : height) + (needDivider ? rowDivider.extraHeight(1) : 0), MeasureSpec.EXACTLY));
         }
     }
 
@@ -177,6 +181,10 @@ public class TextCheckCell extends FrameLayout {
     }
 
     public void setDivider(boolean divider) {
+        if (needDivider != divider) {
+            requestLayout();
+            invalidate();
+        }
         needDivider = divider;
         setWillNotDraw(!divider);
     }
@@ -421,9 +429,9 @@ public class TextCheckCell extends FrameLayout {
             Paint dividerPaint = resourcesProvider != null ? resourcesProvider.getPaint(Theme.key_paint_divider) : Theme.dividerPaint;
             if (dividerPaint != null) {
                 if (imageView != null) {
-                    canvas.drawLine(LocaleController.isRTL ? 0 : padding, getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? padding : 0), getMeasuredHeight() - 1, dividerPaint);
+                    rowDivider.draw(canvas, LocaleController.isRTL ? 0 : padding, getMeasuredWidth() - (LocaleController.isRTL ? padding : 0), getMeasuredHeight(), dividerPaint);
                 } else {
-                    canvas.drawLine(LocaleController.isRTL ? 0 : AndroidUtilities.dp(20), getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? AndroidUtilities.dp(20) : 0), getMeasuredHeight() - 1, dividerPaint);
+                    rowDivider.draw(canvas, LocaleController.isRTL ? 0 : AndroidUtilities.dp(20), getMeasuredWidth() - (LocaleController.isRTL ? AndroidUtilities.dp(20) : 0), getMeasuredHeight(), dividerPaint);
                 }
             }
         }

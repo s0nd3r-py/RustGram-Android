@@ -42,6 +42,7 @@ public class TextCheckCell2 extends FrameLayout {
     private TextView textView;
     private TextView valueTextView;
     private Switch checkBox;
+    private final SettingsRowDivider rowDivider = new SettingsRowDivider();
     private boolean needDivider;
     private boolean isMultiline;
 
@@ -162,8 +163,11 @@ public class TextCheckCell2 extends FrameLayout {
         checkBox.prepareRowMeasure();
         if (isMultiline) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            if (needDivider) {
+                setMeasuredDimension(getMeasuredWidthAndState(), getMeasuredHeightAndState() + rowDivider.extraHeight(0));
+            }
         } else {
-            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(valueTextView.getVisibility() == VISIBLE ? 64 : 50) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY));
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(valueTextView.getVisibility() == VISIBLE ? 64 : 50) + (needDivider ? rowDivider.extraHeight(1) : 0), MeasureSpec.EXACTLY));
         }
     }
 
@@ -320,7 +324,7 @@ public class TextCheckCell2 extends FrameLayout {
     @Override
     protected void onDraw(Canvas canvas) {
         if (needDivider) {
-            canvas.drawLine(LocaleController.isRTL ? 0 : dp(20), getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? dp(20) : 0), getMeasuredHeight() - 1, Theme.dividerPaint);
+            rowDivider.draw(canvas, LocaleController.isRTL ? 0 : dp(20), getMeasuredWidth() - (LocaleController.isRTL ? dp(20) : 0), getMeasuredHeight(), Theme.dividerPaint);
         }
     }
 

@@ -43,6 +43,7 @@ public class NotificationsCheckCell extends FrameLayout {
     @SuppressWarnings("FieldCanBeLocal")
     private ImageView imageView;
     private Switch checkBox;
+    private final SettingsRowDivider rowDivider = new SettingsRowDivider();
     private boolean needDivider;
     private boolean drawLine = true;
     private boolean isMultiline;
@@ -140,8 +141,11 @@ public class NotificationsCheckCell extends FrameLayout {
         checkBox.prepareRowMeasure();
         if (isMultiline) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            if (needDivider) {
+                setMeasuredDimension(getMeasuredWidthAndState(), getMeasuredHeightAndState() + rowDivider.extraHeight(0));
+            }
         } else {
-            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(currentHeight), MeasureSpec.EXACTLY));
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(currentHeight) + (needDivider ? rowDivider.extraHeight(0) : 0), MeasureSpec.EXACTLY));
         }
     }
 
@@ -219,13 +223,7 @@ public class NotificationsCheckCell extends FrameLayout {
     @Override
     protected void onDraw(Canvas canvas) {
         if (needDivider) {
-            canvas.drawLine(
-                LocaleController.isRTL ? 0 : dp(imageView != null ? 64 : 20),
-                getMeasuredHeight() - 1,
-                getMeasuredWidth() - (LocaleController.isRTL ? dp(imageView != null ? 64 : 20) : 0),
-                getMeasuredHeight() - 1,
-                Theme.dividerPaint
-            );
+            rowDivider.draw(canvas, LocaleController.isRTL ? 0 : dp(imageView != null ? 64 : 20), getMeasuredWidth() - (LocaleController.isRTL ? dp(imageView != null ? 64 : 20) : 0), getMeasuredHeight(), Theme.dividerPaint);
         }
         if (drawLine) {
             int x = LocaleController.isRTL ? dp(76) : getMeasuredWidth() - dp(76) - 1;
