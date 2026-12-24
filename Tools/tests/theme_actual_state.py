@@ -58,7 +58,8 @@ class Store(val disk: MutableMap<String, Any>) {
 }
 class Settings(val sharedPreferences: Store, var uiStyle: Int = 2) {
  companion object {
-  const val UI_STYLE_MIUIX = 1; const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
+  const val UI_STYLE_DEFAULT = 0; const val UI_STYLE_MIUIX = 1
+  const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
  }
  PREFS
  FONT
