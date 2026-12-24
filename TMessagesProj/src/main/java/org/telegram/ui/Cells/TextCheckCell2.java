@@ -149,7 +149,17 @@ public class TextCheckCell2 extends FrameLayout {
     }
 
     @Override
+    protected void measureChildWithMargins(android.view.View child, int parentWidthMeasureSpec,
+                                           int widthUsed, int parentHeightMeasureSpec, int heightUsed) {
+        if (child == textView || child == valueTextView) {
+            widthUsed += checkBox.rowTextExtraWidth(child);
+        }
+        super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed);
+    }
+
+    @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        checkBox.prepareRowMeasure();
         if (isMultiline) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         } else {
@@ -229,6 +239,7 @@ public class TextCheckCell2 extends FrameLayout {
     @Override
     public void setEnabled(boolean value) {
         super.setEnabled(value);
+        checkBox.setEnabled(value);
         textView.clearAnimation();
         valueTextView.clearAnimation();
         checkBox.clearAnimation();
@@ -245,7 +256,7 @@ public class TextCheckCell2 extends FrameLayout {
             }
         } else {
             imageView.setAlpha(0.5f);
-            checkBox.setAlpha(0.5f);
+            checkBox.setAlpha(checkBox.rowAlpha());
             textView.setAlpha(0.5f);
             valueTextView.setAlpha(0.5f);
             if (animatedTextView != null) {
@@ -262,6 +273,7 @@ public class TextCheckCell2 extends FrameLayout {
 
     public void setEnabled(boolean value, boolean animated) {
         super.setEnabled(value);
+        checkBox.setEnabled(value);
         if (animated) {
             imageView.animate().alpha(value ? 1 : .5f).start();
             textView.clearAnimation();
@@ -269,7 +281,7 @@ public class TextCheckCell2 extends FrameLayout {
             checkBox.clearAnimation();
             textView.animate().alpha(value ? 1 : .5f).start();
             valueTextView.animate().alpha(value ? 1 : .5f).start();
-            checkBox.animate().alpha(value ? 1 : .5f).start();
+            checkBox.animate().alpha(checkBox.rowAlpha()).start();
         } else {
             if (value) {
                 imageView.setAlpha(1.0f);
@@ -278,7 +290,7 @@ public class TextCheckCell2 extends FrameLayout {
                 checkBox.setAlpha(1.0f);
             } else {
                 imageView.setAlpha(0.5f);
-                checkBox.setAlpha(0.5f);
+                checkBox.setAlpha(checkBox.rowAlpha());
                 textView.setAlpha(0.5f);
                 valueTextView.setAlpha(0.5f);
             }

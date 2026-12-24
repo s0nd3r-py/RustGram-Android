@@ -22,6 +22,7 @@ object MiuixTokens {
     const val SWITCH_HEIGHT = 28
     const val SWITCH_THUMB = 20
     const val SWITCH_TRAVEL = 21
+    const val SWITCH_PRESSED_SCALE = 1.127f
     const val DIVIDER_THICKNESS = 0.75f
     const val GLASS_BLUR_RADIUS = 20
     const val GLASS_BAR_MIN_HEIGHT = 54

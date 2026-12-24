@@ -152,7 +152,17 @@ public class TextCheckCell extends FrameLayout {
     }
 
     @Override
+    protected void measureChildWithMargins(android.view.View child, int parentWidthMeasureSpec,
+                                           int widthUsed, int parentHeightMeasureSpec, int heightUsed) {
+        if (child == textView || child == valueTextView) {
+            widthUsed += checkBox.rowTextExtraWidth(child);
+        }
+        super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed);
+    }
+
+    @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        checkBox.prepareRowMeasure();
         if (isMultiline) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         } else {
@@ -296,15 +306,16 @@ public class TextCheckCell extends FrameLayout {
 
     public void setEnabled(boolean value, ArrayList<Animator> animators) {
         super.setEnabled(value);
+        checkBox.setEnabled(value);
         if (animators != null) {
             animators.add(ObjectAnimator.ofFloat(textView, View.ALPHA, value ? 1.0f : 0.5f));
-            animators.add(ObjectAnimator.ofFloat(checkBox, View.ALPHA, value ? 1.0f : 0.5f));
+            animators.add(ObjectAnimator.ofFloat(checkBox, View.ALPHA, checkBox.rowAlpha()));
             if (valueTextView.getVisibility() == VISIBLE) {
                 animators.add(ObjectAnimator.ofFloat(valueTextView, View.ALPHA, value ? 1.0f : 0.5f));
             }
         } else {
             textView.setAlpha(value ? 1.0f : 0.5f);
-            checkBox.setAlpha(value ? 1.0f : 0.5f);
+            checkBox.setAlpha(checkBox.rowAlpha());
             if (valueTextView.getVisibility() == VISIBLE) {
                 valueTextView.setAlpha(value ? 1.0f : 0.5f);
             }

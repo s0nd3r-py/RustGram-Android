@@ -118,6 +118,16 @@ object InterfaceStyle {
         if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight, accent
     )
 
+    @JvmStatic fun miuixSwitchColor(checked: Boolean, thumb: Boolean, enabled: Boolean, fallback: Int): Int {
+        val mi = palette?.miuix ?: return fallback
+        return when {
+            checked && thumb -> if (enabled) mi.onPrimary else mi.disabledOnPrimary
+            checked -> if (enabled) mi.primary else mi.disabledPrimary
+            thumb -> if (enabled) mi.onSecondary else mi.disabledOnSecondary
+            else -> if (enabled) mi.secondary else mi.disabledSecondary
+        }.toArgb()
+    }
+
     @JvmStatic fun miuixDynamicSurface(dark: Boolean): Int =
         palette?.takeIf { it.dynamic && it.dark == dark }?.miuix?.surfaceContainerHigh?.toArgb() ?: 0
 

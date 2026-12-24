@@ -51,7 +51,12 @@ public class Switch extends View implements Theme.Colorable {
 
     @Override
     public void updateColors() {
-        colorSet = 0; // the ripple color is re-read from the theme on the next press
+        colorSet = 0;
+        if (rowManaged) {
+            setAlpha(rowAlpha());
+            requestLayout();
+        }
+        invalidate();
     }
     private final BoolAnimator animatorIconVisibility = new BoolAnimator(this, CubicBezierInterpolator.EASE_OUT_QUINT, 380L, true);
 
@@ -418,6 +423,28 @@ public class Switch extends View implements Theme.Colorable {
                 && overrideColorProgress == 0 && iconDrawable == null && drawIconType == 0 && iconAnimator == null;
     }
 
+    private boolean rowManaged;
+
+    public float rowAlpha() {
+        return isEnabled() || (isStandardSwitch() && InterfaceStyle.isMiuix()) ? 1f : 0.5f;
+    }
+
+    // Called before FrameLayout measures its children, including after a live style change.
+    public void prepareRowMeasure() {
+        rowManaged = true;
+        getLayoutParams().width = AndroidUtilities.dp(isStandardSwitch() && InterfaceStyle.isMiuix()
+                ? MiuixTokens.SWITCH_WIDTH : 39);
+    }
+
+    public int rowTextExtraWidth(View label) {
+        if (getVisibility() == GONE || !isStandardSwitch() || !InterfaceStyle.isMiuix()) return 0;
+        android.view.ViewGroup.MarginLayoutParams track = (android.view.ViewGroup.MarginLayoutParams) getLayoutParams();
+        android.view.ViewGroup.MarginLayoutParams text = (android.view.ViewGroup.MarginLayoutParams) label.getLayoutParams();
+        boolean rtl = org.telegram.messenger.LocaleController.isRTL;
+        return Math.max(0, track.width + AndroidUtilities.dp(MiuixTokens.ROW_SPACING)
+                + (rtl ? track.leftMargin - text.leftMargin : track.rightMargin - text.rightMargin));
+    }
+
     private void drawMiuixSwitch(Canvas canvas) {
         final float unit = Math.min(AndroidUtilities.dpf2(1f), Math.min(
                 getWidth() / (float) MiuixTokens.SWITCH_WIDTH, getHeight() / (float) MiuixTokens.SWITCH_HEIGHT));
@@ -428,13 +455,19 @@ public class Switch extends View implements Theme.Colorable {
         final float t = Math.max(0f, Math.min(1f, progress));
         final float direction = org.telegram.messenger.LocaleController.isRTL ? -1f : 1f;
         final float tx = cx + (progress - 0.5f) * direction * MiuixTokens.SWITCH_TRAVEL * unit;
-        final int off = processColor(Theme.getColor(trackColorKey, resourcesProvider));
-        final int on = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
+        final boolean enabled = isEnabled();
+        final int off = processColor(InterfaceStyle.miuixSwitchColor(false, false, enabled,
+                Theme.getColor(trackColorKey, resourcesProvider)));
+        final int on = processColor(InterfaceStyle.miuixSwitchColor(true, false, enabled,
+                Theme.getColor(trackCheckedColorKey, resourcesProvider)));
         rectF.set(cx - halfWidth, cy - radius, cx + halfWidth, cy + radius);
         paint.setColor(ColorUtils.blendARGB(off, on, t));
         canvas.drawRoundRect(rectF, radius, radius, paint);
-        paint.setColor(processColor(Theme.getColor(Theme.key_checkboxCheck, resourcesProvider)));
-        final float scale = drawRipple || isPressed() ? 1.1f : 1f;
+        final int thumb = Theme.getColor(Theme.key_checkboxCheck, resourcesProvider);
+        paint.setColor(processColor(ColorUtils.blendARGB(
+                InterfaceStyle.miuixSwitchColor(false, true, enabled, thumb),
+                InterfaceStyle.miuixSwitchColor(true, true, enabled, thumb), t)));
+        final float scale = enabled && (drawRipple || isPressed() || isHovered()) ? MiuixTokens.SWITCH_PRESSED_SCALE : 1f;
         canvas.drawCircle(tx, cy, MiuixTokens.SWITCH_THUMB * 0.5f * unit * scale, paint);
     }
 
