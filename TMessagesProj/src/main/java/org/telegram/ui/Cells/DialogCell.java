@@ -4415,8 +4415,22 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
 
                 final int tpColor = timeLayout.getPaint().getColor();
-                // the shared paint has the global theme's date colour; a cell with its own colours takes them
-                final int timeColor = timeTextPaint == Theme.dialogs_timePaint && resourcesProvider != null ? Theme.getColor(Theme.key_chats_date, resourcesProvider) : timeTextPaint.getColor();
+                // the shared paints have the global theme's date colours; a cell with its own colours takes them
+                final int timeColor;
+                if (resourcesProvider != null) {
+                    if (timeTextPaint == Theme.dialogs_timePaint) {
+                        timeColor = Theme.getColor(Theme.key_chats_date, resourcesProvider);
+                    } else if (timeTextPaint == Theme.dialogs_timePaintBoldAccent) {
+                        timeColor = Theme.getColor(me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                                ? Theme.key_chats_unreadCounter : Theme.key_telegram_color_text, resourcesProvider);
+                    } else if (timeTextPaint == Theme.dialogs_timePaintBold) {
+                        timeColor = Theme.getColor(Theme.key_chats_date_bold, resourcesProvider);
+                    } else {
+                        timeColor = timeTextPaint.getColor();
+                    }
+                } else {
+                    timeColor = timeTextPaint.getColor();
+                }
                 final boolean updateTextColor = tpColor != timeColor;
                 if (updateTextColor) {
                     timeLayout.getPaint().setColor(timeColor);
@@ -6764,6 +6778,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private static void applyStaticColors(Theme.ResourcesProvider resourcesProvider) {
         Theme.dialogs_timePaint.setColor(Theme.getColor(Theme.key_chats_date, resourcesProvider));
+        Theme.dialogs_timePaintBold.setColor(Theme.getColor(Theme.key_chats_date_bold, resourcesProvider));
+        Theme.dialogs_timePaintBoldAccent.setColor(Theme.getColor(
+                me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                        ? Theme.key_chats_unreadCounter : Theme.key_telegram_color_text, resourcesProvider));
         Theme.setDrawableColor(Theme.dialogs_checkDrawable, Theme.getColor(Theme.key_chats_sentCheck, resourcesProvider));
         Theme.setDrawableColor(Theme.dialogs_checkReadDrawable, Theme.getColor(Theme.key_chats_sentReadCheck, resourcesProvider));
         Theme.setDrawableColor(Theme.dialogs_halfCheckDrawable, Theme.getColor(Theme.key_chats_sentReadCheck, resourcesProvider));

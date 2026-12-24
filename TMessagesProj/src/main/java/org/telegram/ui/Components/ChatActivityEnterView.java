@@ -15923,6 +15923,13 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @Override
     public void updateColors() {
+        if (messageEditText != null) {
+            final int wantLeft = InterfaceStyle.isModern() ? dp(14) : 0;
+            if (messageEditText.getPaddingLeft() != wantLeft) {
+                messageEditText.setPadding(wantLeft, messageEditText.getPaddingTop(),
+                        messageEditText.getPaddingRight(), messageEditText.getPaddingBottom());
+            }
+        }
         updateColorsExtra();
         checkIosIconVibrant(); // [INPUT-ICON-VIBRANT]
         if (dictation != null) { // [DICTATION]
