@@ -249,7 +249,23 @@ final class IosThemeProbe {
                 .put("source", "Telegram-iOS bundled pattern and animated message colors")
                 .put("sha256", sha256(bytes)).put("colors", colors)
                 .put("wallpaper", new JSONObject().put("type", "pattern").put("intensity", night ? -34 : 0));
-        runTheme(expected, bytes, name, null);
+        // Default AVD performance presets disable FLAG_CHAT_BACKGROUND, which flattens
+        // MotionBackgroundDrawable into a BitmapDrawable in Theme.loadWallpaper. Enable it
+        // in memory only (no preference writes) so pattern/angle assertions verify the live drawable.
+        Class<?> lite = type("org.telegram.messenger.LiteMode");
+        int flag = lite.getField("FLAG_CHAT_BACKGROUND").getInt(null);
+        java.lang.reflect.Field valueField = lite.getDeclaredField("value");
+        valueField.setAccessible(true);
+        int[] saved = new int[1];
+        main(() -> {
+            saved[0] = (Integer) lite.getMethod("getValue", boolean.class).invoke(null, true);
+            valueField.setInt(null, saved[0] | flag);
+        });
+        try {
+            runTheme(expected, bytes, name, null);
+        } finally {
+            main(() -> valueField.setInt(null, saved[0]));
+        }
     }
 
     private void runCachedPhoto() throws Exception {

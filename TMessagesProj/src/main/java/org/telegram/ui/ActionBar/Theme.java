@@ -8943,6 +8943,7 @@ public class Theme {
             }
             if (isMyMessagesBubbles(key) || key == key_chat_inBubbleGradient1 || key == key_chat_inBubbleGradient2
                     || key == key_chat_inBubbleGradient3 || key == key_chat_inBubbleGradientAnimated
+                    || key == key_chat_outBubbleGradientAnimated
                     || key == key_chats_menuTopShadow || key == key_chats_menuTopBackground || key == key_chats_menuTopShadowCats
                     || key == key_chat_wallpaper_gradient_ios
                     || key == key_chat_wallpaper_gradient_to1 || key == key_chat_wallpaper_gradient_to2 || key == key_chat_wallpaper_gradient_to3) {

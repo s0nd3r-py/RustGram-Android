@@ -105,6 +105,7 @@
     public static boolean canBlurChat();
 }
 -keep class org.telegram.messenger.LiteMode {
+    public static final int FLAG_CHAT_BACKGROUND;
     public static final int FLAG_CHAT_BLUR;
     public static final int FLAG_LIQUID_GLASS;
     public static boolean isEnabled(int);
