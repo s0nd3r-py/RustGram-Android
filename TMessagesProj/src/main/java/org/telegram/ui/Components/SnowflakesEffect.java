@@ -163,7 +163,7 @@ public class SnowflakesEffect {
                 particleBitmap.recycle();
                 particleBitmap = null;
             }
-            if (batchParticlesBuffer != null && batchParticlesPaint != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
+            if (batchParticlesBuffer != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
                 batchParticlesPaint = BatchParticlesDrawHelper.createBatchParticlesPaint(createParticlesBitmap(true, particleStyle));
             } else {
                 batchParticlesPaint = null;
