@@ -444,7 +444,7 @@ final class IosThemeProbe {
             require(drawables.size() >= 2, "Missing native drawables before solid transition");
             Object previous = theme.getMethod("getPreviousTheme").invoke(null);
             require(previous == originalDay, "Preview lost its original day theme");
-            theme.getMethod("applyTheme", type(THEME + "$ThemeInfo"), boolean.class, boolean.class)
+            theme.getMethod("applyTheme", solid.getClass(), boolean.class, boolean.class)
                     .invoke(null, solid, false, false);
             require(theme.getMethod("getPreviousTheme").invoke(null) == previous, "Solid transition replaced the original theme");
         });

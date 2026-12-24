@@ -1462,6 +1462,7 @@ public class ThemeColors {
         colorKeysMap.put(key_chat_wallpaper_gradient_to2, "key_chat_wallpaper_gradient_to2");
         colorKeysMap.put(key_chat_wallpaper_gradient_to3, "key_chat_wallpaper_gradient_to3");
         colorKeysMap.put(key_chat_wallpaper_gradient_rotation, "chat_wallpaper_gradient_rotation");
+        colorKeysMap.put(key_chat_wallpaper_gradient_ios, "chat_wallpaper_gradient_ios");
         colorKeysMap.put(key_chat_messagePanelBackground, "chat_messagePanelBackground");
         colorKeysMap.put(key_chat_messagePanelShadow, "chat_messagePanelShadow");
         colorKeysMap.put(key_chat_messagePanelText, "chat_messagePanelText");

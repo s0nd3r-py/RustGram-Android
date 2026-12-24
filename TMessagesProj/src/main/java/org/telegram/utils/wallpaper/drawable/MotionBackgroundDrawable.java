@@ -59,6 +59,7 @@ public class MotionBackgroundDrawable extends Drawable {
     private static final int ANIMATION_CACHE_BITMAPS_COUNT = 3;
     private static final int MESH = Integer.MIN_VALUE;
     private int linearRotation = MESH;
+    private final boolean iosProjection;
 
     static final int BACKEND_AGSL = 1;
     static final int BACKEND_COMPOSE = 2;
@@ -159,6 +160,7 @@ public class MotionBackgroundDrawable extends Drawable {
 
     public MotionBackgroundDrawable() {
         super();
+        iosProjection = false;
         init();
     }
 
@@ -171,7 +173,16 @@ public class MotionBackgroundDrawable extends Drawable {
     }
 
     public MotionBackgroundDrawable(int c1, int c2, int c3, int c4, int rotation, boolean preview, boolean square) {
+        this(c1, c2, c3, c4, rotation, preview, square, false);
+    }
+
+    public static MotionBackgroundDrawable forWallpaper(int c1, int c2, int c3, int c4, int rotation, boolean preview, boolean iosProjection) {
+        return new MotionBackgroundDrawable(c1, c2, c3, c4, rotation, preview, false, iosProjection);
+    }
+
+    private MotionBackgroundDrawable(int c1, int c2, int c3, int c4, int rotation, boolean preview, boolean square, boolean iosProjection) {
         super();
+        this.iosProjection = iosProjection;
         if (square) {
             bitmapWidth = 80;
             bitmapHeight = 80;
@@ -184,7 +195,7 @@ public class MotionBackgroundDrawable extends Drawable {
     // the preview and must not steal the active wallpaper's view or phase.
     public MotionBackgroundDrawable copyForPreview(int phase) {
         MotionBackgroundDrawable copy = new MotionBackgroundDrawable(colors[0], colors[1], colors[2], colors[3],
-                linearRotation, true, bitmapWidth == bitmapHeight);
+                linearRotation, true, bitmapWidth == bitmapHeight, iosProjection);
         copy.setPhase(phase);
         if (patternBitmap != null && !patternBitmap.isRecycled()) {
             copy.setPatternBitmap(intensity, patternBitmap, doNotScalePattern);
@@ -968,7 +979,7 @@ public class MotionBackgroundDrawable extends Drawable {
         if (linearRotation != MESH) {
             final float x0, y0, x1, y1;
             final int w = bitmap.getWidth(), h = bitmap.getHeight();
-            if (linearRotation % 45 == 0) {
+            if (!iosProjection && linearRotation % 45 == 0) {
                 // Preserve the eight native Android orientations exactly.
                 Rect points = BackgroundGradientDrawable.getGradientPoints(linearRotation, w, h);
                 x0 = points.left;
@@ -978,6 +989,8 @@ public class MotionBackgroundDrawable extends Drawable {
             } else {
                 // WallpaperBackgroundNode rotates a vertical gradient on a 100 x 200 canvas.
                 // Convert that projection to the cached bitmap, with Android's 180° offset.
+                // WallpaperBackgroundNode.swift rotates a vertical gradient around the centre of
+                // a 100x200 surface. At 90 degrees the image spans only the middle half of it.
                 double angle = Math.toRadians(linearRotation);
                 double nx = Math.sin(angle) / (2.0 * w), ny = -Math.cos(angle) / h;
                 double scale = 0.5 / (nx * nx + ny * ny);

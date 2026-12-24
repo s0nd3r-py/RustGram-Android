@@ -3328,6 +3328,8 @@ public class Theme {
     public static final int key_chats_separator = colorsCount++;
     public static final int key_chat_messageInputBackground = colorsCount++;
     public static final int key_chats_tabBadgeText = colorsCount++;
+    // Android render hint for the fixed 100x200 canvas of imported linear wallpapers.
+    public static final int key_chat_wallpaper_gradient_ios = colorsCount++;
 
     public static final String key_drawable_botInline = "drawableBotInline";
     public static final String key_drawable_botLink = "drawableBotLink";
@@ -7396,7 +7398,8 @@ public class Theme {
                     if (gradientRotation == -1) {
                         gradientRotation = 45;
                     }
-                    final MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(backColor, color1, color2, color3, gradientRotation, true);
+                    final MotionBackgroundDrawable motionBackgroundDrawable = MotionBackgroundDrawable.forWallpaper(backColor, color1, color2, color3,
+                                gradientRotation, true, colors.get(key_chat_wallpaper_gradient_ios) == 1);
                     if (accentMask != null) {
                         motionBackgroundDrawable.setPatternBitmap(maskIntensity, accentMask);
                         motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
@@ -8941,6 +8944,7 @@ public class Theme {
             if (isMyMessagesBubbles(key) || key == key_chat_inBubbleGradient1 || key == key_chat_inBubbleGradient2
                     || key == key_chat_inBubbleGradient3 || key == key_chat_inBubbleGradientAnimated
                     || key == key_chats_menuTopShadow || key == key_chats_menuTopBackground || key == key_chats_menuTopShadowCats
+                    || key == key_chat_wallpaper_gradient_ios
                     || key == key_chat_wallpaper_gradient_to1 || key == key_chat_wallpaper_gradient_to2 || key == key_chat_wallpaper_gradient_to3) {
                 return 0;
             }
@@ -9117,7 +9121,7 @@ public class Theme {
         } else if (key == key_chat_serviceBackground || key == key_chat_serviceBackgroundSelected) {
             applyChatServiceMessageColor();
         } else if (key == key_chat_wallpaper || key == key_chat_wallpaper_gradient_to1 || key == key_chat_wallpaper_gradient_to2
-                || key == key_chat_wallpaper_gradient_to3 || key == key_chat_wallpaper_gradient_rotation) {
+                || key == key_chat_wallpaper_gradient_to3 || key == key_chat_wallpaper_gradient_rotation || key == key_chat_wallpaper_gradient_ios) {
             reloadWallpaper(true);
         } else if (key == key_actionBarDefault) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -9140,6 +9144,7 @@ public class Theme {
         currentColors.delete(key_chat_wallpaper_gradient_to2);
         currentColors.delete(key_chat_wallpaper_gradient_to3);
         currentColors.delete(key_chat_wallpaper_gradient_rotation);
+        currentColors.delete(key_chat_wallpaper_gradient_ios);
         cancelWallpaperLoad();
         themedWallpaperLink = themeInfo.setWallpaperLink(null);
         themedWallpaperFileOffset = 0;
@@ -9572,7 +9577,9 @@ public class Theme {
                 }
                 final boolean gradient = gradientToColor1 != 0 && gradientToColor1 != backgroundColor || gradientToColor2 != 0;
                 if (mask != null || gradient) {
-                    MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(backgroundColor, gradientToColor1, gradientToColor2, gradientToColor3, rotation, false);
+                    MotionBackgroundDrawable motionBackgroundDrawable = MotionBackgroundDrawable.forWallpaper(
+                                backgroundColor, gradientToColor1, gradientToColor2, gradientToColor3, rotation, false,
+                                currentColors.get(key_chat_wallpaper_gradient_ios) == 1);
                     motionBackgroundDrawable.setPatternBitmap(intensity, mask);
                     if (mask != null) {
                         motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
@@ -9840,13 +9847,14 @@ public class Theme {
             final int third = pattern ? currentTheme.patternBgGradientColor2 : currentColors.get(key_chat_wallpaper_gradient_to2);
             final int fourth = pattern ? currentTheme.patternBgGradientColor3 : currentColors.get(key_chat_wallpaper_gradient_to3);
             final int rotation = pattern ? currentTheme.patternBgGradientRotation : currentColors.get(key_chat_wallpaper_gradient_rotation, 45);
+            final boolean iosProjection = currentColors.get(key_chat_wallpaper_gradient_ios) == 1;
             final ThemeAccent accent = currentTheme.getAccent(false);
             final String slug = pattern ? currentTheme.slug : accent != null && previousTheme == null ? accent.patternSlug : null;
             final int intensity = pattern ? currentTheme.patternIntensity : accent != null ? (int) (accent.patternIntensity * 100) : 0;
             return () -> {
                 WallpaperBitmapHolder holder = intensity == 0 || TextUtils.isEmpty(slug) ? null : WallpaperMaskStore.loadLocal(slug);
                 if (second == 0 && holder == null) return new ColorDrawable(color);
-                MotionBackgroundDrawable drawable = new MotionBackgroundDrawable(color, second, third, fourth, rotation, true);
+                MotionBackgroundDrawable drawable = MotionBackgroundDrawable.forWallpaper(color, second, third, fourth, rotation, true, iosProjection);
                 if (holder != null) {
                     drawable.setPatternBitmap(intensity, holder.bitmap);
                     drawable.setPatternColorFilter(drawable.getPatternColor());
