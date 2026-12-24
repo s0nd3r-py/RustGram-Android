@@ -171,10 +171,14 @@ public class LiquidGlassEffect {
             shader.setFloatUniform("size", width / 2 * scale, height / 2 * scale);
             shader.setFloatUniform("radius", radiusRightBottom * scale, radiusRightTop * scale, radiusLeftBottom * scale, radiusLeftTop * scale);
             shader.setFloatUniform("thickness", thickness * scale);
-            final float amount = Math.min(2f * thickness * Math.max(0f, intensity), Math.min(width, height) * 0.4f);
+            final float amount = Math.min(2f * thickness * Math.max(0f, intensity), Math.min(width, height) * 0.42f);
             shader.setFloatUniform("displacement", amount * scale);
-            shader.setFloatUniform("highlights", highlightTop ? 0.24f : 0f, highlightBottom ? 0.14f : 0f);
+            // Dual symmetric specular lobes tuned for QWEA0/Liquid-Glass-Android (30 deg / 210 deg)
+            // harmonized with RustGram's full-resolution GlassRim layer.
+            shader.setFloatUniform("highlights", highlightTop ? 0.42f : 0f, highlightBottom ? 0.34f : 0f);
             shader.setFloatUniform("foreground_color_premultiplied", r, g, b, a);
+            shader.setFloatUniform("optics", 0.10f, 2.0f, scale, 1.12f);
+            shader.setFloatUniform("light_dir", 0.866f, 0.5f);
             if (shader == arrowShader) {
                 shader.setFloatUniform("arrow", arrowHeight * scale, arrowTipRadius * scale, arrowFilletRadius * scale, arrowStripe * scale);
                 shader.setFloatUniform("arrow_axis", arrowAxisX * scale, arrowAxisY * scale, arrowDirX, arrowDirY);

@@ -575,8 +575,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             iBlur3SourceTabFrosted != null ? iBlur3SourceTabFrosted : iBlur3SourceColor,
             iBlur3SourceColor);
         iBlur3FactoryGlass.setSourceRootView(viewPositionWatcher, contentView);
-        // Keep navigation on the regular frosted surface, without the added lens distortion.
-        iBlur3FactoryGlass.setLiquidGlassEffectAllowed(false);
+        // Enable QWEA0/Liquid-Glass-Android lens refraction on AIOS/Default navigation tabs.
+        // Material You stays blur-only (enforced by GlassEngine) and MIUIX keeps native MIUIX glass.
+        iBlur3FactoryGlass.setLiquidGlassEffectAllowed(!InterfaceStyle.isModern());
 
         tabsViewBackground = iBlur3FactoryGlass.create(tabsView, BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
         tabsViewBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));

@@ -1005,6 +1005,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         private final me.s0nd3r.rustgram.ui.styles.MiuixTopFade miuixTopFade =
                 new me.s0nd3r.rustgram.ui.styles.MiuixTopFade();
+        private Object topBarGlass;
 
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
             if (top) {
@@ -1023,6 +1024,36 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
 
             final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();
+            if (top && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && canvas.isHardwareAccelerated()
+                    && !me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix()
+                    && !me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()
+                    && org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer.isAvailable()) {
+                if (topBarGlass == null) {
+                    topBarGlass = new org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer();
+                }
+                final org.telegram.utils.glass.source.GlassSource glassSource =
+                        iBlur3SourceGlass != null ? iBlur3SourceGlass : iBlur3SourceGlassFrosted;
+                final int tintColor = androidx.core.graphics.ColorUtils.setAlphaComponent(
+                        blurScrimPaint.getColor(), isThemeLight ? 178 : 168);
+                final boolean drawn = ((org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer) topBarGlass).draw(
+                        canvas,
+                        glassSource,
+                        rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom,
+                        y,
+                        topBlurCornerRadius,
+                        tintColor,
+                        dp(22),
+                        dp(18),
+                        0.10f,
+                        isThemeLight ? 0.85f : 0.65f,
+                        0.55f
+                );
+                if (drawn) {
+                    return;
+                }
+            }
+
             int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;
             canvas.save();
             if (top && topBlurCornerRadius > 0.5f) {
@@ -1722,6 +1753,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             super.onDetachedFromWindow();
             if (statusDrawable != null) {
                 statusDrawable.detach();
+            }
+            if (topBarGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ((org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer) topBarGlass).discard();
             }
         }
 

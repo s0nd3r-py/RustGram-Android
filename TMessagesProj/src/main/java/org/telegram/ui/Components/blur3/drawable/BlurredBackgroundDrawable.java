@@ -1282,8 +1282,8 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             if (liquidGlassEffect != null && Build.VERSION.SDK_INT >= 33) {
                 final RectF body = boundProps.body;
                 final int thickness = Math.max(Math.min(
-                    boundProps.liquidThickness <= 0 ? dp(14) : boundProps.liquidThickness,
-                    (int) (Math.min(body.width(), body.height()) / 4)), 1);
+                    boundProps.liquidThickness <= 0 ? dp(16) : boundProps.liquidThickness,
+                    (int) (Math.min(body.width(), body.height()) * 0.3f)), 1);
 
                 if (boundProps.hasArrow()) {
                     // the stripe the arrow changes, with the lens' band past its fillets, but clear of the corners
