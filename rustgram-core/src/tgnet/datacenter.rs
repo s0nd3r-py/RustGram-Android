@@ -747,26 +747,47 @@ impl Datacenter {
         msg_key: &[u8; 16],
         encrypted_data: &mut [u8],
     ) -> bool {
-        if auth_key.len() != 256 || auth_key_id != packet_key_id || encrypted_data.len() < 32 {
-            return false;
+        self.decrypt_server_response_reason(auth_key, auth_key_id, packet_key_id, msg_key, encrypted_data).is_ok()
+    }
+
+    pub fn decrypt_server_response_reason(
+        &self,
+        auth_key: &[u8],
+        auth_key_id: i64,
+        packet_key_id: i64,
+        msg_key: &[u8; 16],
+        encrypted_data: &mut [u8],
+    ) -> Result<(), &'static str> {
+        if auth_key.len() != 256 {
+            return Err("key_len");
+        }
+        if auth_key_id != packet_key_id {
+            return Err("key_id");
+        }
+        if encrypted_data.len() < 32 {
+            return Err("enc_len");
         }
         let (aes_key, mut aes_iv) = generate_message_key(auth_key, msg_key, true, 2);
         if !aes_ige_in_place(encrypted_data, &aes_key, &mut aes_iv, false) {
-            return false;
+            return Err("ige");
         }
         let msg_len = u32::from_le_bytes(encrypted_data[28..32].try_into().unwrap()) as usize;
         if msg_len > encrypted_data.len().saturating_sub(32) {
-            return false;
+            return Err("msg_len");
         }
         let padding_len = encrypted_data.len() - (msg_len + 32);
         if !(12..=1024).contains(&padding_len) {
-            return false;
+            return Err("pad_len");
         }
         let mut h = Sha256::new();
         h.update(&auth_key[88 + 8..88 + 40]);
         h.update(&encrypted_data);
         let computed = h.finalize();
-        &computed[8..24] == msg_key
+        if &computed[8..24] == msg_key {
+            Ok(())
+        } else {
+            Err("msg_key")
+        }
     }
 
     fn address_list(&self, flags: i32) -> &Vec<TcpAddress> {

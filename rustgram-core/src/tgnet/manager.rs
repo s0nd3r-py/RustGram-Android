@@ -2524,23 +2524,26 @@ impl ConnectionsManagerActor {
 
         let mut msg_key = [0u8; 16];
         msg_key.copy_from_slice(&buffer.as_full_bytes()[8..24]);
-        let decrypt_ok = if let Some(dc) = self.datacenters.get(&dc_id) {
+        let decrypt_res: Result<(), (&'static str, i64, i64, i64, usize)> = if let Some(dc) = self.datacenters.get(&dc_id) {
+            let perm_id = dc.auth_key_perm_id;
+            let temp_id = dc.auth_key_temp_id;
+            let hs_cnt = dc.handshakes.len();
             if let Some((auth_key, expected_key_id)) = dc.get_auth_key(conn_type, false, 1, self.ip_strategy) {
-                dc.decrypt_server_response(
+                dc.decrypt_server_response_reason(
                     auth_key,
                     expected_key_id,
                     key_id,
                     &msg_key,
                     &mut buffer.as_full_bytes_mut()[24..enc_len],
-                )
+                ).map_err(|reason| (reason, expected_key_id, perm_id, temp_id, hs_cnt))
             } else {
-                false
+                Err(("no_key", 0, perm_id, temp_id, hs_cnt))
             }
         } else {
-            false
+            Err(("no_dc", 0, 0, 0, 0))
         };
-        if !decrypt_ok {
-            log::warn!("tgnet dc={dc_id} ct={conn_type:?} decrypt failed len={enc_len} key_id={key_id:#x}");
+        if let Err((reason, exp_id, perm_id, temp_id, hs_cnt)) = decrypt_res {
+            log::warn!("tgnet dc={dc_id} ct={conn_type:?} decrypt failed reason={reason} len={enc_len} key_id={key_id:#x} exp_id={exp_id:#x} perm_id={perm_id:#x} temp_id={temp_id:#x} hs={hs_cnt}");
             self.reconnect_slot(dc_id, conn_type, conn_num);
             return;
         }
@@ -2774,6 +2777,14 @@ impl ConnectionsManagerActor {
                         }
                     }
                 }
+                log::warn!(
+                    "tgnet dc={dc_id} ct={conn_type:?} start bind {:?} temp_id={:#x} perm_id={:#x} msg_id={bind_msg_id:#x} exp={} enc_len={}",
+                    completed.handshake_type,
+                    completed.key_id,
+                    bind_request.perm_auth_key_id,
+                    bind_request.expires_at,
+                    bind_request.encrypted_message.len()
+                );
                 let tok = self.alloc_internal_token();
                 // Dispatch bind request through standard internal queue; handled cleanly in `handle_internal_rpc_success`.
                 let mut req = Request::new(
