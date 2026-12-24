@@ -6,7 +6,13 @@ object MiuixTokens {
     const val CARD_LARGE = 20
     const val GUTTER = 12
     const val ROW_INSET = 16
-    const val TOP_APP_BAR = 56
+    const val TOP_APP_BAR = 52
+    const val TOP_APP_BAR_CENTER = 50
+    const val TOP_TITLE_PADDING = 26
+    const val TOP_CONTROL_SPACING = 12
+    const val TOP_ICON_PADDING = 16
+    const val TOP_LARGE_TITLE_BOTTOM = 4
+    const val TOP_SUBTITLE_BOTTOM = 8
     const val NAVIGATION_ITEM = 56
     const val NAVIGATION_ICON = 26
     const val NAVIGATION_ICON_TOP = 8

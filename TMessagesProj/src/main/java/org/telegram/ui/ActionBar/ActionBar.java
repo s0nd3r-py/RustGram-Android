@@ -87,6 +87,8 @@ import java.util.ArrayList;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MiuixTokens;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import me.vkryl.android.animator.ReplaceAnimator;
@@ -1619,10 +1621,25 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
 
+    private int miuixTitleStart() {
+        final int inset = backButtonImageView != null && backButtonImageView.getVisibility() != GONE
+                ? backButtonImageView.getMeasuredWidth() + dp(MiuixTokens.TOP_CONTROL_SPACING)
+                : dp(MiuixTokens.TOP_TITLE_PADDING);
+        return inset + additionalTextLeft;
+    }
+
+    private int miuixTitleEnd() {
+        return titleRightMargin + (menu != null && menu.getVisibility() != GONE && menu.getMeasuredWidth() > 0
+                ? menu.getMeasuredWidth() + dp(MiuixTokens.TOP_CONTROL_SPACING)
+                : dp(MiuixTokens.TOP_TITLE_PADDING));
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = MeasureSpec.getSize(heightMeasureSpec);
+        final boolean miuix = InterfaceStyle.isMiuix();
+        final float textScale = miuix ? getResources().getConfiguration().fontScale : 1f;
         int actionBarHeight = getCurrentActionBarHeight();
         int actionBarHeightSpec = MeasureSpec.makeMeasureSpec(actionBarHeight, MeasureSpec.EXACTLY);
 
@@ -1682,7 +1699,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE || subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
                 int menuWidth = menu != null ? menu.getMeasuredWidth() : 0;
                 int availableWidth;
-                if (menuWidth > 0 && parentFragment instanceof org.telegram.ui.DialogsActivity
+                if (miuix) {
+                    int start = miuixTitleStart();
+                    int end = miuixTitleEnd();
+                    availableWidth = width - ((isTitleCentered() || centerTitleAndGlass)
+                            ? 2 * Math.max(start, end) : start + end);
+                } else if (menuWidth > 0 && parentFragment instanceof org.telegram.ui.DialogsActivity
                         && isTitleCentered() && me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()) {
                     // Mirror the action inset so long titles ellipsize without shifting off center.
                     availableWidth = width - 2 * Math.max(textLeft, menuWidth + dp(16) + titleRightMargin);
@@ -1694,7 +1716,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
                 availableWidth = Math.max(availableWidth, 0);
 
-                if (((fromBottom && i == 0) || (!fromBottom && i == 1)) && overlayTitleAnimation && titleAnimationRunning) {
+                if (miuix) {
+                    if (titleTextView[i] != null) titleTextView[i].setTextSizePx(Math.round(dp(MiuixTokens.TITLE3_SP) * textScale));
+                    int subtitlePx = Math.round(dp(MiuixTokens.BODY2_SP) * textScale);
+                    if (subtitleTextView != null) subtitleTextView.setTextSizePx(subtitlePx);
+                    if (additionalSubtitleTextView != null) additionalSubtitleTextView.setTextSizePx(subtitlePx);
+                } else if (((fromBottom && i == 0) || (!fromBottom && i == 1)) && overlayTitleAnimation && titleAnimationRunning) {
                     titleTextView[i].setTextSize(glassMode ? cgGetGlassTitleSize(titleTextView[i]) : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
                 } else {
                     if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE && subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
@@ -1719,7 +1746,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
 
                 if (titleTextView[i] != null && titleTextView[i].getVisibility() != GONE) {
-                    titleTextView[i].measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(24) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST));
+                    titleTextView[i].measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Math.round(dp(24) * textScale) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST));
                     if (centerScale) {
                         CharSequence text = titleTextView[i].getText();
                         titleTextView[i].setPivotX(titleTextView[i].getTextPaint().measureText(text, 0, text.length()) / 2f);
@@ -1730,13 +1757,13 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     }
                 }
                 if (subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
-                    subtitleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.AT_MOST));
+                    subtitleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Math.round(dp(20) * textScale), MeasureSpec.AT_MOST));
                 }
                 if (additionalSubTitleOverlayContainer != null) {
                     additionalSubTitleOverlayContainer.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
                 }
                 if (additionalSubtitleTextView != null && additionalSubtitleTextView.getVisibility() != GONE) {
-                    additionalSubtitleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.AT_MOST));
+                    additionalSubtitleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(Math.round(dp(20) * textScale), MeasureSpec.AT_MOST));
                 }
             }
         }
@@ -1791,7 +1818,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         } else {
             textLeft = glassMode ? dp(24) : dp(AndroidUtilities.isTablet() ? 26 : 18);
         }
-        textLeft += additionalTextLeft;
+        final boolean miuix = InterfaceStyle.isMiuix();
+        textLeft = miuix ? miuixTitleStart() : textLeft + additionalTextLeft;
 
         if (menu != null && menu.getVisibility() != GONE) {
             int menuLeft = menu.searchFieldVisible() ? dp(menuOccupyBack ? 0 : AndroidUtilities.isTablet() ? 74 : 66) : (getMeasuredWidth()) - menu.getMeasuredWidth();
@@ -1813,7 +1841,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 if (isTitleCentered()) {
                     final int titleWidth = titleTextView[i].getMeasuredWidth();
                     final int contentWidth = Math.min(titleWidth, titleTextView[i].getTextWidth() + titleTextView[i].getRightDrawableWidth());
-                    final int contentMaxRight = getMeasuredWidth() - (menu != null && menu.getVisibility() != GONE ? menu.getMeasuredWidth() : 0) - dp(8) - titleRightMargin;
+                    final int contentMaxRight = miuix ? getMeasuredWidth() - miuixTitleEnd() : getMeasuredWidth() - (menu != null && menu.getVisibility() != GONE ? menu.getMeasuredWidth() : 0) - dp(8) - titleRightMargin;
                     final int contentLeft = Math.max(textLeft, Math.min((getMeasuredWidth() - contentWidth) / 2, contentMaxRight - contentWidth));
                     final int titleLeft = contentLeft - (titleWidth - contentWidth) / 2;
                     titleTextView[i].layout(titleLeft, additionalTop + textTop - titleTextView[i].getPaddingTop(), titleLeft + titleWidth, additionalTop + textTop + titleTextView[i].getTextHeight() - titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom());
@@ -2219,7 +2247,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return super.onTouchEvent(event) || interceptTouches;
     }
 
+    // Fragments use this height for their content inset as well as the bar itself.
     public static int getCurrentActionBarHeight() {
+        if (InterfaceStyle.isMiuix()) {
+            final int minimum = CherrygramAppearanceConfig.INSTANCE.getCenterTitle()
+                    ? MiuixTokens.TOP_APP_BAR_CENTER : MiuixTokens.TOP_APP_BAR;
+            final float scale = org.telegram.messenger.ApplicationLoader.applicationContext
+                    .getResources().getConfiguration().fontScale;
+            return Math.max(dp(minimum), dp(8) + Math.round(dp(42) * scale));
+        }
         if (AndroidUtilities.isTablet()) {
             // not lower in the landscape: the glass buttons (46dp) are as far from the top as from the side (6dp)
             return dp(46 + 6 * 2);
