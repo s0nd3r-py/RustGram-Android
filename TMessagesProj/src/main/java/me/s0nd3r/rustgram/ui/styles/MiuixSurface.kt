@@ -13,7 +13,8 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.core.graphics.ColorUtils
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.ApplicationLoader`r`nimport me.s0nd3r.rustgram.design.MiuixTokens
+import org.telegram.messenger.ApplicationLoader
+import me.s0nd3r.rustgram.design.MiuixTokens
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
