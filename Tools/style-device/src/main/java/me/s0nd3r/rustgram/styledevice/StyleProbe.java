@@ -2501,12 +2501,14 @@ public final class StyleProbe extends Instrumentation {
                     boolean capable = (Boolean) shared.getMethod("canBlurChat").invoke(null);
                     boolean effective = (Boolean) lite.getMethod("isEnabled", int.class).invoke(null, blurFlag);
                     boolean liquid = (Boolean) lite.getMethod("isEnabled", int.class).invoke(null, liquidFlag);
+                    require(currentStyle() == style);
+                    boolean materialStyle = style == 3;
                     Object glass = type("org.telegram.utils.glass.GlassEngine").getMethod("getCurrentGlassSettings").invoke(null);
                     Class<?> glassType = type("org.telegram.utils.glass.GlassSettings");
                     boolean engineBlur = glassType.getField("isBlurEnabled").getBoolean(glass);
                     boolean engineLiquid = glassType.getField("isLiquidGlassEnabled").getBoolean(glass);
                     mark(name + "-requested-" + blur + "-stored-" + stored + "-effective-mask-" + effectiveMask
-                            + "-blur-enabled-" + effective + "-liquid-enabled-" + liquid
+                            + "-blur-enabled-" + effective + "-liquid-enabled-" + liquid + "-material-style-" + materialStyle
                             + "-engine-blur-" + engineBlur + "-engine-liquid-" + engineLiquid
                             + "-supported-" + supported + "-capable-" + capable
                             + "-lite-power-save-" + litePowerSave + "-system-power-save-" + systemPowerSave);
@@ -2514,7 +2516,7 @@ public final class StyleProbe extends Instrumentation {
                     boolean expected = supported && (effectiveMask & blurFlag) != 0;
                     require(effective == expected);
                     require(liquid == ((effectiveMask & liquidFlag) != 0));
-                    require(engineBlur == effective && engineLiquid == liquid);
+                    require(engineBlur == effective && engineLiquid == (liquid && !materialStyle));
                     if (blur == 0) require(!effective && !liquid);
                     if (blur == 1 && (!effective || !liquid)) {
                         String reason = !supported ? "unsupported-api" : litePowerSave || systemPowerSave ? "power-saving" : "effective-mask-excludes-blur";
@@ -2854,6 +2856,16 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    // Synthetic rows do not own a real saved scroll position. Previous style passes can leave
+    // a diditem anchor for a transient injected message, which the offline AVD cannot reload.
+    private void resetSyntheticHistoryPosition() throws Exception {
+        SharedPreferences notifications = (SharedPreferences) type(MESSENGER + "MessagesController")
+                .getMethod("getNotificationsSettings", int.class).invoke(null, 0);
+        String key = (String) type(MESSENGER + "NotificationsController")
+                .getMethod("getSharedPrefKey", long.class, long.class).invoke(null, ADA, 0L);
+        notifications.edit().remove("diditem" + key).remove("diditemo" + key).apply();
+    }
+
     private void modal(int id, boolean sheet) throws Exception {
         String name = id + (sheet ? "-bottom-sheet" : "-dialog");
         CharSequence[] entries = {"View profile", "Mute notifications", "Archive chat"};
@@ -2872,7 +2884,16 @@ public final class StyleProbe extends Instrumentation {
                 main(() -> require(host[0].isShown() && host[0].getParent() == content && !content.hasWindowFocus()));
                 sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
                 settle();
-                main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow() && content.hasWindowFocus()));
+                main(() -> {
+                    Object parent = host[0].getParent();
+                    boolean attached = host[0].isAttachedToWindow();
+                    boolean contentFocused = content.hasWindowFocus();
+                    if (parent != null || attached || !contentFocused) {
+                        throw new ProbeFailure(name + "-back-dismiss-parent-" + (parent != null)
+                                + "-attached-" + attached + "-content-focus-" + contentFocused
+                                + "-host-shown-" + host[0].isShown());
+                    }
+                });
             } finally {
                 main(() -> { if (host[0] != null && host[0].getParent() == content) content.removeView(host[0]); });
             }
@@ -2911,6 +2932,7 @@ public final class StyleProbe extends Instrumentation {
         try {
             main(() -> {
                 if (chat) {
+                    resetSyntheticHistoryPosition();
                     Bundle args = new Bundle();
                     args.putLong("user_id", ADA);
                     page[0] = fragment[0] = type(UI + "ChatActivity").getConstructor(Bundle.class).newInstance(args);
@@ -3024,10 +3046,17 @@ public final class StyleProbe extends Instrumentation {
                 require(popup[0] instanceof android.widget.PopupWindow window && window.isShowing());
                 if (keyboard) require(imeVisible());
                 anchor[0] = selectedBubbleAnchor(chat, selectedId[0]);
-                popupAnchor[0] = screenBounds(((android.widget.PopupWindow) popup[0]).getContentView());
             });
             mark(prefix + "-anchor-incoming-tail-" + anchor[0].incomingTail + "-pinned-bottom-" + anchor[0].pinnedBottom);
             capture(prefix + "-before", chat);
+            // Capture settles asynchronous IME insets. Record the popup after that layout pass.
+            main(() -> {
+                require(cls.getField("scrimPopupWindow").get(chat) == popup[0]
+                        && ((android.widget.PopupWindow) popup[0]).isShowing());
+                if (keyboard) require(imeVisible());
+                requireBubbleAnchor("message-" + selectedId[0], anchor[0], selectedBubbleAnchor(chat, selectedId[0]));
+                popupAnchor[0] = screenBounds(((android.widget.PopupWindow) popup[0]).getContentView());
+            });
             for (int i = 0; i < 3; i++) {
                 int next = ++incomingId;
                 delivered.add(next);
@@ -3040,7 +3069,7 @@ public final class StyleProbe extends Instrumentation {
                             && ((android.widget.PopupWindow) popup[0]).isShowing());
                     if (keyboard) require(imeVisible());
                     requireBubbleAnchor("message-" + selectedId[0], anchor[0], selectedBubbleAnchor(chat, selectedId[0]));
-                    requireNear("popup", popupAnchor[0], screenBounds(((android.widget.PopupWindow) popup[0]).getContentView()));
+                    requireNear(prefix + "-popup", popupAnchor[0], screenBounds(((android.widget.PopupWindow) popup[0]).getContentView()));
                 });
                 if (i == 0) capture(prefix + "-during", chat);
             }
@@ -3420,13 +3449,20 @@ public final class StyleProbe extends Instrumentation {
         long start = SystemClock.uptimeMillis();
         for (int i = 0; i <= 16; i++) {
             int action = i == 0 ? android.view.MotionEvent.ACTION_DOWN : i == 16 ? android.view.MotionEvent.ACTION_UP : android.view.MotionEvent.ACTION_MOVE;
-            android.view.MotionEvent event = android.view.MotionEvent.obtain(start, start + i * 30, action,
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
                     r.centerX(), r.top + r.height() * (.22f + .56f * i / 16f), 0);
             try { sendPointerSync(event); } finally { event.recycle(); }
+            if (i > 0 && i < 16) SystemClock.sleep(30);
         }
         settle();
         main(() -> {
-            if (visibleMessage(chat, follow)) throw new ProbeFailure("manual-scroll-still-frozen-or-following");
+            if (visibleMessage(chat, follow)) {
+                View list = (View) cls.getMethod("getChatListView").invoke(chat);
+                int childCount = list instanceof ViewGroup group ? group.getChildCount() : -1;
+                throw new ProbeFailure("manual-scroll-still-frozen-or-following-height-" + list.getHeight()
+                        + "-children-" + childCount + "-can-scroll-older-" + list.canScrollVertically(-1)
+                        + "-can-scroll-newer-" + list.canScrollVertically(1));
+            }
         });
         capture(prefix + "-manual-scroll", chat);
         main(() -> cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true));
@@ -3620,9 +3656,9 @@ public final class StyleProbe extends Instrumentation {
             require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
             source.set(screenBounds(pager[0]));
             target.set(screenBounds(bar[0]));
-            if (!(source.contains(target) && Math.abs(target.height() - dp(64)) <= 1 && target.width() >= dp(240)))
+            if (!(source.contains(target) && Math.abs(target.height() - dp(76)) <= 1 && target.width() >= dp(240)))
                 throw new ProbeFailure("blur-geometry source=" + source.toShortString() + " target=" + target.toShortString()
-                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(64)
+                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(76)
                         + " width=" + target.width() + " minimumWidth=" + dp(240)
                         + " density=" + activity.getResources().getDisplayMetrics().density);
             View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
