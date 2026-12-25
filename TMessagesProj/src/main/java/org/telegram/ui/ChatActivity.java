@@ -15400,21 +15400,18 @@ public class ChatActivity extends BaseFragment implements
         if (chatLayoutManager == null || paused || chatAdapter.isFrozen || waitingForGetDifference) {
             return;
         }
-        int firstVisibleItem = RecyclerListView.NO_POSITION;
-        int lastVisibleItem = RecyclerListView.NO_POSITION;
-        int visibleItemCount = 0;
-        for (int i = 0; i < chatListView.getChildCount(); i++) {
-            int position = chatListView.getChildAdapterPosition(chatListView.getChildAt(i));
-            if (position != RecyclerListView.NO_POSITION) {
-                if (firstVisibleItem == RecyclerListView.NO_POSITION || position < firstVisibleItem) {
-                    firstVisibleItem = position;
-                }
-                if (lastVisibleItem == RecyclerListView.NO_POSITION || position > lastVisibleItem) {
-                    lastVisibleItem = position;
-                }
-                visibleItemCount++;
+        int firstVisibleItem = chatLayoutManager.findFirstVisibleItemPosition();
+        int lastVisibleItem = chatLayoutManager.findLastVisibleItemPosition();
+        if (firstVisibleItem != RecyclerListView.NO_POSITION && lastVisibleItem != RecyclerListView.NO_POSITION) {
+            // Reverse layouts can report the visible endpoints in either adapter order.
+            if (firstVisibleItem > lastVisibleItem) {
+                int position = firstVisibleItem;
+                firstVisibleItem = lastVisibleItem;
+                lastVisibleItem = position;
             }
         }
+        int visibleItemCount = firstVisibleItem == RecyclerListView.NO_POSITION
+                || lastVisibleItem == RecyclerListView.NO_POSITION ? 0 : lastVisibleItem - firstVisibleItem + 1;
         if (chatAdapter.isFiltered) {
             if (chatAdapter.loadingUpRow >= 0 && firstVisibleItem >= 0 && chatAdapter.loadingUpRow >= firstVisibleItem && chatAdapter.loadingUpRow <= lastVisibleItem) {
                 getMediaDataController().loadMoreSearchMessages(false);
