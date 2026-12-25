@@ -1991,7 +1991,12 @@ impl ConnectionsManagerActor {
         let msg_id = self.generate_message_id();
         let packet = self.datacenters.get_mut(&dc_id)
             .and_then(|dc| dc.handshakes.iter_mut().find(|hs| Self::handshake_channel(hs) == channel))
-            .and_then(|hs| hs.begin(msg_id).ok());
+            .and_then(|hs| {
+                if hs.stage == HandshakeStage::BindingTempKey {
+                    log::warn!("tgnet dc={dc_id} ct={channel:?} restart_channel_handshake resetting BindingTempKey pending_id={:#x}", hs.temp_pending_key_id);
+                }
+                hs.begin(msg_id).ok()
+            });
         if let Some(packet) = packet {
             self.send_handshake_packet(dc_id, channel, packet);
         }
@@ -2009,6 +2014,9 @@ impl ConnectionsManagerActor {
         let mut packets_to_send: Vec<(ConnectionType, PooledBuffer)> = Vec::new();
         if htype == HandshakeType::Current {
             for hs in &mut dc.handshakes {
+                if hs.stage == HandshakeStage::BindingTempKey {
+                    log::warn!("tgnet dc={dc_id} begin_handshake(Current) resetting BindingTempKey pending_id={:#x}", hs.temp_pending_key_id);
+                }
                 if let Ok(pkt) = hs.begin(msg_id) {
                     packets_to_send.push((Self::handshake_channel(hs), pkt));
                 }
@@ -2524,10 +2532,13 @@ impl ConnectionsManagerActor {
 
         let mut msg_key = [0u8; 16];
         msg_key.copy_from_slice(&buffer.as_full_bytes()[8..24]);
-        let decrypt_res: Result<(), (&'static str, i64, i64, i64, usize)> = if let Some(dc) = self.datacenters.get(&dc_id) {
+        let decrypt_res: Result<(), (&'static str, i64, i64, i64, usize, String)> = if let Some(dc) = self.datacenters.get(&dc_id) {
             let perm_id = dc.auth_key_perm_id;
             let temp_id = dc.auth_key_temp_id;
             let hs_cnt = dc.handshakes.len();
+            let hs_desc = dc.handshakes.first().map(|h| {
+                format!("{:?}/{:?}/{}/{:#x}", h.handshake_type, h.stage, h.temp_pending_key.is_some(), h.temp_pending_key_id)
+            }).unwrap_or_else(|| "none".to_string());
             if let Some((auth_key, expected_key_id)) = dc.get_auth_key(conn_type, false, 1, self.ip_strategy) {
                 dc.decrypt_server_response_reason(
                     auth_key,
@@ -2535,15 +2546,15 @@ impl ConnectionsManagerActor {
                     key_id,
                     &msg_key,
                     &mut buffer.as_full_bytes_mut()[24..enc_len],
-                ).map_err(|reason| (reason, expected_key_id, perm_id, temp_id, hs_cnt))
+                ).map_err(|reason| (reason, expected_key_id, perm_id, temp_id, hs_cnt, hs_desc))
             } else {
-                Err(("no_key", 0, perm_id, temp_id, hs_cnt))
+                Err(("no_key", 0, perm_id, temp_id, hs_cnt, hs_desc))
             }
         } else {
-            Err(("no_dc", 0, 0, 0, 0))
+            Err(("no_dc", 0, 0, 0, 0, "no_dc".to_string()))
         };
-        if let Err((reason, exp_id, perm_id, temp_id, hs_cnt)) = decrypt_res {
-            log::warn!("tgnet dc={dc_id} ct={conn_type:?} decrypt failed reason={reason} len={enc_len} key_id={key_id:#x} exp_id={exp_id:#x} perm_id={perm_id:#x} temp_id={temp_id:#x} hs={hs_cnt}");
+        if let Err((reason, exp_id, perm_id, temp_id, hs_cnt, hs_desc)) = decrypt_res {
+            log::warn!("tgnet dc={dc_id} ct={conn_type:?} decrypt failed reason={reason} len={enc_len} key_id={key_id:#x} exp_id={exp_id:#x} perm_id={perm_id:#x} temp_id={temp_id:#x} hs={hs_cnt} hs0={hs_desc}");
             self.reconnect_slot(dc_id, conn_type, conn_num);
             return;
         }
@@ -3034,6 +3045,7 @@ impl ConnectionsManagerActor {
                     error_code,
                     ..
                 } => {
+                    log::warn!("tgnet dc={dc_id} ct={conn_type:?} bad_msg_notification code={error_code} bad_msg_id={bad_msg_id:#x}");
                     if matches!(error_code, 16 | 17 | 19 | 32 | 33 | 64) {
                         let real_id = if message_id != 0 {
                             message_id
@@ -5075,6 +5087,7 @@ impl ConnectionsManagerActor {
                 let matches_hs = matches!(htype, HandshakeType::Perm | HandshakeType::All)
                     || h.handshake_type == htype;
                 if matches_hs && h.stage == HandshakeStage::BindingTempKey {
+                    log::warn!("tgnet dc={dc_id} clear_requests_for_datacenter({htype:?}) dropping BindingTempKey pending_id={:#x}", h.temp_pending_key_id);
                     stale_bind_handshakes.push(h.handshake_type);
                     return false;
                 }
