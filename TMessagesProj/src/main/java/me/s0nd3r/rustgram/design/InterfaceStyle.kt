@@ -292,9 +292,30 @@ object InterfaceStyle {
             else -> null
         }
         val onCustom = custom?.let { Color.White.readableOn(it) }
-        val scheme = if (custom == null) base else base?.copy(
-            primary = custom, onPrimary = requireNotNull(onCustom), surfaceTint = custom
-        )
+        val scheme = if (custom == null) base else base?.let {
+            val container = Color(ColorUtils.blendARGB(
+                (if (dark) it.surfaceContainerHigh else it.surfaceContainerLowest).toArgb(),
+                custom.toArgb(),
+                if (dark) 0.34f else 0.18f
+            ))
+            val onContainer = (if (dark) Color.White else Color(0xFF111111)).readableOn(container)
+            val secContainer = Color(ColorUtils.blendARGB(
+                it.surfaceContainerHighest.toArgb(),
+                custom.toArgb(),
+                if (dark) 0.24f else 0.14f
+            ))
+            it.copy(
+                primary = custom,
+                onPrimary = requireNotNull(onCustom),
+                primaryContainer = container,
+                onPrimaryContainer = onContainer,
+                secondary = custom,
+                secondaryContainer = secContainer,
+                onSecondaryContainer = if (dark) Color.White.readableOn(secContainer) else custom.readableOn(secContainer),
+                inversePrimary = container,
+                surfaceTint = custom
+            )
+        }
         val mi by lazy(LazyThreadSafetyMode.NONE) {
             if (roles == null) autoMi?.toComposeColors() ?: if (dark) miDark() else miLight()
             else miuixPalette(roles, dark).let { base ->
@@ -410,11 +431,50 @@ object InterfaceStyle {
         } else if (roles != null) {
             applyNativePalette(colors, roles, dark, style)
             if (custom != null) {
-                put(primary, Theme.key_chats_unreadCounter, Theme.key_switchTrackChecked, Theme.key_checkbox,
-                    Theme.key_radioBackgroundChecked, Theme.key_chats_actionBackground, Theme.key_windowBackgroundWhiteBlueText,
-                    Theme.key_profile_tabSelectedText, Theme.key_profile_tabSelectedLine, Theme.key_chat_messagePanelSend,
-                    Theme.key_actionBarTabActiveText, Theme.key_actionBarTabLine, Theme.key_dialogButton)
-                put(inverse, Theme.key_checkboxCheck, Theme.key_chats_actionIcon, Theme.key_chats_unreadCounterText)
+                val customOutgoing = ColorUtils.blendARGB(
+                    surface,
+                    primary,
+                    if (dark) 0.30f else 0.16f
+                )
+                val customOutText = Color(if (dark) 0xFFFFFFFF.toInt() else 0xFF111111.toInt())
+                    .readableOn(Color(customOutgoing)).toArgb()
+                val customOutAccent = Color(primary).readableOn(Color(customOutgoing)).toArgb()
+                put(accentText, Theme.key_windowBackgroundWhiteBlueText, Theme.key_windowBackgroundWhiteBlueText2,
+                    Theme.key_windowBackgroundWhiteBlueText3, Theme.key_windowBackgroundWhiteBlueText4,
+                    Theme.key_windowBackgroundWhiteBlueText5, Theme.key_windowBackgroundWhiteBlueText6,
+                    Theme.key_windowBackgroundWhiteBlueText7, Theme.key_windowBackgroundWhiteBlueHeader,
+                    Theme.key_windowBackgroundWhiteLinkText, Theme.key_windowBackgroundWhiteValueText,
+                    Theme.key_profile_status, Theme.key_profile_tabSelectedText, Theme.key_actionBarTabActiveText,
+                    Theme.key_dialogTextBlue, Theme.key_dialogTextBlue2, Theme.key_dialogTextLink,
+                    Theme.key_chat_messageLinkIn, Theme.key_chat_inReplyNameText, Theme.key_chat_inSiteNameText,
+                    Theme.key_chats_secretName, Theme.key_glass_tabSelected, Theme.key_glass_tabSelectedText)
+                put(primary, Theme.key_windowBackgroundWhiteBlueIcon, Theme.key_chats_unreadCounter,
+                    Theme.key_switchTrackChecked, Theme.key_switch2TrackChecked, Theme.key_checkbox,
+                    Theme.key_checkboxSquareBackground, Theme.key_dialogCheckboxSquareBackground,
+                    Theme.key_radioBackgroundChecked, Theme.key_dialogRadioBackgroundChecked,
+                    Theme.key_chats_actionBackground, Theme.key_profile_tabSelectedLine,
+                    Theme.key_actionBarTabLine, Theme.key_chat_messagePanelSend, Theme.key_chat_messagePanelCursor,
+                    Theme.key_windowBackgroundWhiteInputFieldActivated, Theme.key_dialogButton,
+                    Theme.key_dialogFloatingButton, Theme.key_chats_tabUnreadActiveBackground,
+                    Theme.key_chats_sentCheck, Theme.key_chats_sentReadCheck, Theme.key_chats_verifiedBackground,
+                    Theme.key_profile_verifiedBackground, Theme.key_chat_inReplyLine, Theme.key_chat_inPreviewLine,
+                    Theme.key_featuredStickers_addButton, Theme.key_chat_emojiPanelIconSelected,
+                    Theme.key_chat_inAudioSeekbarFill, Theme.key_chat_inVoiceSeekbarFill,
+                    Theme.key_chat_inLoader, Theme.key_chat_recordedVoiceBackground,
+                    Theme.key_progressCircle, Theme.key_player_progress, Theme.key_fastScrollActive)
+                put(inverse, Theme.key_checkboxCheck, Theme.key_checkboxSquareCheck,
+                    Theme.key_dialogCheckboxSquareCheck, Theme.key_chats_actionIcon,
+                    Theme.key_chats_unreadCounterText, Theme.key_featuredStickers_buttonText,
+                    Theme.key_chats_verifiedCheck, Theme.key_profile_verifiedCheck)
+                put(customOutgoing, Theme.key_chat_outBubble, Theme.key_chat_compact_outBackground)
+                put(customOutText, Theme.key_chat_messageTextOut, Theme.key_chat_outReplyMessageText,
+                    Theme.key_chat_outTimeSelectedText, Theme.key_chat_compact_outReplyText)
+                put(customOutAccent, Theme.key_chat_outReplyLine, Theme.key_chat_outReplyNameText,
+                    Theme.key_chat_outPreviewLine, Theme.key_chat_outSiteNameText, Theme.key_chat_messageLinkOut,
+                    Theme.key_chat_outSentCheck, Theme.key_chat_outSentCheckRead,
+                    Theme.key_chat_outSentCheckSelected, Theme.key_chat_outSentCheckReadSelected,
+                    Theme.key_chat_compact_outCheck, Theme.key_chat_outAudioSeekbarFill,
+                    Theme.key_chat_outVoiceSeekbarFill, Theme.key_chat_outLoader, Theme.key_chat_compact_outAccent)
             }
         }
         if (isMiuix()) applyMiuixChrome(colors, dark, if (roles == null) mi.surface.toArgb() else null)

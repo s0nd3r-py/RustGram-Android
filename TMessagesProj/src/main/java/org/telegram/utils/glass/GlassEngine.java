@@ -663,8 +663,8 @@ public class GlassEngine {
 
     private static void checkGlassSettings() {
         final boolean isBlurEnabled = LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR);
-        // Material surfaces may blur, but never refract. Keep the saved LiteMode choice intact.
-        final boolean isLiquidGlassEnabled = !InterfaceStyle.isMaterial()
+        // Only default/iOS-glass style refracts. Material You & MIUIX stay clean blur-only.
+        final boolean isLiquidGlassEnabled = !InterfaceStyle.isModern()
                 && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
 
         final boolean glassSettingsInvalidated = glassSettings == null

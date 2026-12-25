@@ -423,18 +423,50 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     }
 
     private static final String HOME_EMOJI = "🏠";
-    private static final String[] PALETTE_EMOJI = {
-        "🌙", "🌊", "🍃", "☀️", "🌸", "💎", "🍇", "🍊", "🦋", "🌴", "🍓", "💜", "🔥", "🐚", "🌻", "🎈"
-    };
 
     private static String stockEmoji(Theme.ThemeInfo theme) {
         switch (theme.getKey()) {
             case "Blue": return HOME_EMOJI;
             case "Day": return "☀️";
+            case "Arctic Blue": return "❄️";
+            case "Monet Light": return "🌸";
             case "Night": return "🌙";
             case "Dark Blue": return "🌃";
-            case "Arctic Blue": return "❄️";
-            default: return "🎨";
+            case "AMOLED": return "🌑";
+            case "Monet Dark": return "🔮";
+            case "Monet AMOLED": return "🖤";
+            default: return theme.isDark() ? "🌙" : "🎨";
+        }
+    }
+
+    private static String presetEmoji(PickerPresetItem preset) {
+        if (preset == null) return "🎨";
+        String id = preset.getId().toLowerCase(java.util.Locale.US);
+        if ("auto".equals(id)) return "✨";
+        int accent = preset.getAccent();
+        float[] hsv = new float[3];
+        Color.colorToHSV(accent, hsv);
+        float hue = hsv[0];
+        if (preset.getDark()) {
+            if (hsv[1] < 0.15f) return "🌑";
+            if (hue < 25 || hue >= 340) return "🔥";
+            if (hue < 55) return "🧡";
+            if (hue < 80) return "⭐";
+            if (hue < 165) return "🌲";
+            if (hue < 215) return "🌊";
+            if (hue < 265) return "🌃";
+            if (hue < 310) return "🔮";
+            return "🍇";
+        } else {
+            if (hsv[1] < 0.15f) return "☁️";
+            if (hue < 25 || hue >= 340) return "🍓";
+            if (hue < 55) return "🍊";
+            if (hue < 80) return "🌻";
+            if (hue < 165) return "🍃";
+            if (hue < 215) return "💎";
+            if (hue < 265) return "🦋";
+            if (hue < 310) return "💜";
+            return "🌸";
         }
     }
 
@@ -473,8 +505,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             accentsCell.setPresets(presets);
             paletteItems = new ArrayList<>(presets.size());
             for (PickerPresetItem preset : presets) {
-                String emoji = PALETTE_EMOJI[Math.floorMod(preset.getId().hashCode(), PALETTE_EMOJI.length)];
-                paletteItems.add(new LocalThemeItem(account, new PalettePreview(preset), preset, emoji));
+                paletteItems.add(new LocalThemeItem(account, new PalettePreview(preset), preset, presetEmoji(preset)));
             }
         }
         if (cloudChanged) {
@@ -483,9 +514,23 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 builtCloud.add(new ChatThemeBottomSheet.ChatThemeItem(item.chatTheme));
             }
         }
+        // Group themes cleanly: light stock & presets first, then dark stock & presets, then cloud & imported.
+        List<ChatThemeBottomSheet.ChatThemeItem> lightStock = new ArrayList<>();
+        List<ChatThemeBottomSheet.ChatThemeItem> darkStock = new ArrayList<>();
+        for (int i = 0; i < builtStock.size(); i++) {
+            LocalThemeItem item = stockItems.get(i);
+            if (item.info.isDark()) darkStock.add(item); else lightStock.add(item);
+        }
+        List<ChatThemeBottomSheet.ChatThemeItem> lightPresets = new ArrayList<>();
+        List<ChatThemeBottomSheet.ChatThemeItem> darkPresets = new ArrayList<>();
+        for (LocalThemeItem item : paletteItems) {
+            if (item.info.isDark()) darkPresets.add(item); else lightPresets.add(item);
+        }
         List<ChatThemeBottomSheet.ChatThemeItem> items = new ArrayList<>(stockItems.size() + paletteItems.size() + builtCloud.size());
-        items.addAll(stockItems.subList(0, builtStock.size()));
-        items.addAll(paletteItems);
+        items.addAll(lightStock);
+        items.addAll(lightPresets);
+        items.addAll(darkStock);
+        items.addAll(darkPresets);
         for (ChatThemeBottomSheet.ChatThemeItem item : builtCloud) {
             if (!HOME_EMOJI.equals(item.chatTheme.getEmoticon())) items.add(item);
         }

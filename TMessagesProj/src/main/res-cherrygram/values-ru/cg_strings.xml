@@ -931,6 +931,13 @@
     <string name="RG_Badge_Open_Nft">Открыть коллекционный NFT</string>
     <string name="RG_Badge_Support_Action">Получить значок саппортера</string>
     <string name="RG_Badge_Claimed_At">Значок активен с %1$s</string>
+    <string name="RG_Badge_Tester_Title">Тестер RustGram</string>
+    <string name="RG_Badge_Tester_Role">Участник бета-тестирования</string>
+    <string name="RG_Badge_Tester_Desc">Помогает проверять новые сборки, искать ошибки и улучшать стабильность RustGram.</string>
+    <string name="RG_Badge_Role_Supporter">Саппортер проекта</string>
+    <string name="RG_Badge_Role_Stars">Поддержка через Stars</string>
+    <string name="RG_Badge_Role_Gift">Поддержка подарком Telegram</string>
+    <string name="RG_Badge_Role_Nft">Коллекционный NFT-подарок</string>
     <string name="RG_Support_Hero_Title">Добровольная поддержка проекта</string>
     <string name="RG_Support_Hero_Desc">Все функции RustGram открыты и бесплатны для всех. Если вам нравится клиент, поддержите разработку Telegram Stars, подарком или коллекционным NFT и получите значок в профиле.</string>
     <string name="RG_Support_Current_Badge">Ваш значок саппортера</string>

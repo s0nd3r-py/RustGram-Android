@@ -2303,6 +2303,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             view.setDrawablePadding(dp(4));
             view.setPadding(0, dp(8), 0, dp(8));
             view.setRightDrawableTopPadding(-dp(1));
+            view.setScrollNonFitText(true);
             titleViews[i] = view;
             if (arrow != TITLE_ARROW_NONE) {
                 applyArrow(i);

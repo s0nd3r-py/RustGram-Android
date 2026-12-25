@@ -142,7 +142,7 @@ public final class LiquidGlassTopBarRenderer {
                 shader.setFloatUniform("refractPx", effRefract);
                 shader.setFloatUniform("falloff", 2.0f);
                 shader.setFloatUniform("dispersion", dispersion);
-                shader.setFloatUniform("satFactor", 1.15f);
+                shader.setFloatUniform("satFactor", 1.03f);
                 shader.setFloatUniform("tintColor", r, g, b, a);
                 shader.setFloatUniform("lightDir", DEFAULT_LIGHT_X, DEFAULT_LIGHT_Y);
                 shader.setFloatUniform("specStrength", specStrength);

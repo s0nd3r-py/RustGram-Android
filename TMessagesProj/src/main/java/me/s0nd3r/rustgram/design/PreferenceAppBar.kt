@@ -3,6 +3,7 @@ package me.s0nd3r.rustgram.design
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -171,8 +172,8 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
             actionIconContentColor = scheme.onSurfaceVariant
         )
         val heading: @Composable () -> Unit = {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.semantics { heading() }.basicMarquee(), style = MaterialTheme.typography.titleLarge,
+                maxLines = 1, overflow = TextOverflow.Clip)
         }
         val back: @Composable () -> Unit = {
             IconButton(onClick = onBack, modifier = Modifier.size(MaterialExpressiveTokens.TOUCH.dp)) {

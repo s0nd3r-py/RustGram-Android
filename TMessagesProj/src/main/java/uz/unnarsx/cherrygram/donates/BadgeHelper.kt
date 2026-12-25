@@ -187,6 +187,15 @@ enum class BadgeHelper {
         }
 
         @JvmStatic
+        fun createTesterDrawable(context: Context = ApplicationLoader.applicationContext): Drawable? {
+            return try {
+                ContextCompat.getDrawable(context, R.drawable.msg_verified)?.mutate()
+            } catch (_: Throwable) {
+                createSupporterDrawable(context)
+            }
+        }
+
+        @JvmStatic
         fun createTintedSupporterDrawable(context: Context, color: Int): Drawable? {
             val d = createSupporterDrawable(context) ?: return null
             d.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
@@ -206,20 +215,25 @@ enum class BadgeHelper {
                 drawable.setParticles(false, animated)
                 return false
             }
-            val color = getEmojiStatusColor(user.id, SUPPORTER.forTheme(), false)
+            val tester = isTester(user)
+            val color = if (tester) {
+                Theme.getColor(Theme.key_chats_verifiedBackground)
+            } else {
+                getEmojiStatusColor(user.id, SUPPORTER.forTheme(), false)
+            }
             val particles = hasCherrygramStatusParticles(user)
-            val sig = "${user.id}|$color|$particles"
+            val sig = "${user.id}|$tester|$color|$particles"
             val prevSig = boundBadgeState[drawable]
             if (prevSig == sig && drawable.getDrawable() != null) {
                 return true
             }
-            if (prevSig != null && prevSig.startsWith("${user.id}|") && drawable.getDrawable() != null) {
+            if (prevSig != null && prevSig.startsWith("${user.id}|$tester|") && drawable.getDrawable() != null) {
                 boundBadgeState[drawable] = sig
                 drawable.setColor(color)
                 drawable.setParticles(particles, animated)
                 return true
             }
-            val badgeDrawable = createSupporterDrawable()
+            val badgeDrawable = if (tester) createTesterDrawable() else createSupporterDrawable()
             if (badgeDrawable == null) {
                 boundBadgeState.remove(drawable)
                 drawable.set(null as Drawable?, animated)

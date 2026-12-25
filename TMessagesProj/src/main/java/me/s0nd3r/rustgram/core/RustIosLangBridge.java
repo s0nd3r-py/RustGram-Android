@@ -293,6 +293,7 @@ public final class RustIosLangBridge {
         HashMap<String, String> values = readOverrides(new JSONObject(converted));
         if (values.isEmpty()) return null;
         String base = baseLanguage(language.base_lang_code, baseLanguage(language.plural_code, selectedBase));
+        String plural = pluralLanguage(language.plural_code, base);
         Localization.Builder builder = new Localization.Builder().addLocalization(values);
         builder.addResLocalizationIfAbsent(ApplicationLoader.applicationContext,
                 LocalizationUtils.getLocalizationAsset(new Locale(base)));
@@ -302,7 +303,7 @@ public final class RustIosLangBridge {
         info.nameEnglish = metadataName(language.name, code);
         info.shortName = "ios_" + code.replace('-', '_');
         info.baseLangCode = base;
-        info.pluralLangCode = base;
+        info.pluralLangCode = plural;
         info.isRtl = language.rtl;
         File file = new File(ApplicationLoader.getFilesDirFixed(), info.shortName + "_" + account + "_"
                 + Long.toHexString(System.nanoTime()) + ".ioslang.json");
@@ -436,6 +437,17 @@ public final class RustIosLangBridge {
         if (code == null) return fallback;
         String base = code.toLowerCase(Locale.ROOT).replace('_', '-').split("-", 2)[0];
         return "ru".equals(base) || "uk".equals(base) || "en".equals(base) ? base : fallback;
+    }
+
+    private static String pluralLanguage(String code, String fallback) {
+        if (code == null || code.isEmpty()) return fallback;
+        String base = code.toLowerCase(Locale.ROOT).replace('_', '-').split("-", 2)[0];
+        if (base.length() < 2 || base.length() > 3) return fallback;
+        for (int i = 0; i < base.length(); i++) {
+            char c = base.charAt(i);
+            if (c < 'a' || c > 'z') return fallback;
+        }
+        return base;
     }
 
     private static TLRPC.TL_error error(String text) {

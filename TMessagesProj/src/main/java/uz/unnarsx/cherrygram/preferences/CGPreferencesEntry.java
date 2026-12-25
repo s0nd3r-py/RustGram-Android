@@ -56,6 +56,11 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int otherRow = 5;
     private final int sourceCodeRow = 6;
     private final int aboutRow = 7;
+    private final int headerRow = 8;
+
+    private View headerCardView;
+    private org.telegram.ui.LauncherIconController.LauncherIcon lastHeaderIcon;
+    private int lastHeaderCustomIconGen;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -152,6 +157,11 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             return;
         }
 
+        View header = getOrBuildHeaderCard(getContext());
+        if (header != null) {
+            items.add(UItem.asCustomShadow(headerRow, header));
+        }
+
         items.add(UItem.asHeader(getString(R.string.RG_Categories)));
         items.add(UItem.asButton(generalRow, R.drawable.msg_media, getString(R.string.AP_Header_General))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
@@ -168,6 +178,53 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
         items.add(UItem.asButton(sourceCodeRow, R.drawable.msg_link, getString(R.string.RG_SourceCode), "GitHub"));
         items.add(UItem.asShadow(null));
+    }
+
+    private View getOrBuildHeaderCard(Context context) {
+        if (context == null) return null;
+        org.telegram.ui.LauncherIconController.LauncherIcon icon = org.telegram.ui.LauncherIconController.getCurrentIcon();
+        android.graphics.Bitmap custom = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256);
+        int customGen = custom != null ? custom.getGenerationId() : 0;
+        if (headerCardView != null && lastHeaderIcon == icon && lastHeaderCustomIconGen == customGen) {
+            return headerCardView;
+        }
+        lastHeaderIcon = icon;
+        lastHeaderCustomIconGen = customGen;
+
+        android.widget.LinearLayout card = new android.widget.LinearLayout(context);
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        card.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(18), AndroidUtilities.dp(16), AndroidUtilities.dp(14));
+
+        android.widget.ImageView iconView = new android.widget.ImageView(context);
+        iconView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        if (custom != null) {
+            iconView.setImageBitmap(custom);
+        } else {
+            iconView.setImageDrawable(new uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
+                    context, icon, AndroidUtilities.dp(68)));
+        }
+        card.addView(iconView, org.telegram.ui.Components.LayoutHelper.createLinear(68, 68, android.view.Gravity.CENTER_HORIZONTAL, 0, 0, 0, 10));
+
+        android.widget.TextView nameView = new android.widget.TextView(context);
+        nameView.setText(uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.getAppName());
+        nameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20);
+        nameView.setTypeface(AndroidUtilities.bold());
+        nameView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        nameView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        card.addView(nameView, org.telegram.ui.Components.LayoutHelper.createLinear(
+                org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
+
+        android.widget.TextView versionView = new android.widget.TextView(context);
+        versionView.setText("v" + BuildVars.BUILD_VERSION_STRING);
+        versionView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
+        versionView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        versionView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        card.addView(versionView, org.telegram.ui.Components.LayoutHelper.createLinear(
+                org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT));
+
+        headerCardView = card;
+        return headerCardView;
     }
 
     @Override

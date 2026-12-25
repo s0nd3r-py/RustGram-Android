@@ -648,13 +648,16 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                         "            float2 cR = clamp(float2(coord.x, coord.y - shiftY * (1.0 - disp)), lo, hi);\n" +
                         "            float2 cG = clamp(float2(coord.x, coord.y - shiftY), lo, hi);\n" +
                         "            float2 cB = clamp(float2(coord.x, coord.y - shiftY * (1.0 + disp)), lo, hi);\n" +
-                        "            source = half4(content.eval(cR).r, content.eval(cG).g, content.eval(cB).b, content.eval(cG).a);\n" +
+                        "            half4 sR = content.eval(cR);\n" +
+                        "            half4 sG = content.eval(cG);\n" +
+                        "            half4 sB = content.eval(cB);\n" +
+                        "            half a = max(sG.a, half(0.001));\n" +
+                        "            source = half4(sR.r * (a / max(sR.a, half(0.001))), sG.g, sB.b * (a / max(sB.a, half(0.001))), sG.a);\n" +
                         "        } else {\n" +
                         "            float2 cG = clamp(float2(coord.x, coord.y - shiftY), lo, hi);\n" +
                         "            source = content.eval(cG);\n" +
                         "        }\n" +
-                        "        float hair = clamp(1.0 - abs(maskA - 0.22) / 0.18, 0.0, 1.0);\n" +
-                        "        shine = hair * 0.12 * slope;\n" +
+                        "        shine = 0.0;\n" +
                         "    } else {\n" +
                         "        source = content.eval(coord);\n" +
                         "    }\n" +
@@ -730,9 +733,9 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                 final float nodeH = Math.max(1f, bounds.height() / (float) downsample);
                 runtimeShader.setFloatUniform("node_size", nodeW, nodeH);
                 final float bevel = Math.max(2f, Math.min(nodeH * 0.40f, 36f / downsample));
-                final float refractPx = Math.max(0f, Math.min(nodeH * 0.25f, 18f / downsample));
+                final float refractPx = Math.max(0f, Math.min(nodeH * 0.12f, 5f / downsample));
                 runtimeShader.setFloatUniform("refract_params",
-                        refractEnabled ? 1f : 0f, bevel, refractPx, 0.08f);
+                        refractEnabled ? 1f : 0f, bevel, refractPx, 0.015f);
                 shaderWidth = bounds.width();
                 shaderHeight = bounds.height();
                 shaderDownsample = downsample;

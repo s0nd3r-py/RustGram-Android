@@ -67,6 +67,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int openVaultRow = 17;
     private final int ghostModeRow = 18;
     private final int ghostDontOnlineRow = 19;
+    private final int privacyPolicyRow = 20;
 
     private boolean expandedBiometricSection = false;
     private CGBiometricPrompt.SettingsPrompt settingsPrompt;
@@ -191,7 +192,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
-
+        items.add(UItem.asButton(privacyPolicyRow, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy)));
         items.add(UItem.asButton(deleteAccountRow, R.drawable.msg_delete, getString(R.string.SP_DeleteAccount))
                 .red().slug("deleteAccount"));
         items.add(UItem.asShadow(null));
@@ -288,6 +289,8 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             } else {
                 DeleteAccountDialog.showDeleteAccountDialog(this);
             }
+        } else if (item.id == privacyPolicyRow) {
+            org.telegram.messenger.browser.Browser.openInTelegramBrowser(getContext(), uz.unnarsx.cherrygram.misc.Constants.CG_PRIVACY_URL, null);
         }
     }
 

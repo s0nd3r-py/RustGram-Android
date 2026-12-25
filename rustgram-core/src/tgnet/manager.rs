@@ -3661,7 +3661,15 @@ impl ConnectionsManagerActor {
                         );
                     }
                 }
-                self.running_requests[pos].completed_sent = true;
+                if let Some(cur_pos) = self
+                    .running_requests
+                    .get(pos)
+                    .filter(|r| r.request_token == req_token)
+                    .map(|_| pos)
+                    .or_else(|| self.running_requests.iter().position(|r| r.request_token == req_token))
+                {
+                    self.running_requests[cur_pos].completed_sent = true;
+                }
             }
         }
 
@@ -3679,32 +3687,43 @@ impl ConnectionsManagerActor {
             }
         }
 
+        // handle_internal_rpc_success (e.g. AuthBindTempAuthKey -> finish_handshake ->
+        // clear_requests_for_datacenter) may remove or reorder running_requests.
+        let cur_pos = self
+            .running_requests
+            .get(pos)
+            .filter(|r| r.request_token == req_token)
+            .map(|_| pos)
+            .or_else(|| self.running_requests.iter().position(|r| r.request_token == req_token));
         if !discard_response {
             if allow_init_connection && !is_error {
-                let (is_init_req, is_init_media_req) = {
-                    let req_ro = &self.running_requests[pos];
-                    (req_ro.is_init_request, req_ro.is_init_media_request)
-                };
-                let mut save = false;
-                if let Some(d) = self.datacenters.get_mut(&dc_id) {
-                    if is_init_req && d.last_init_version != self.current_version {
-                        d.last_init_version = self.current_version;
-                        save = true;
-                    } else if is_init_media_req && d.last_init_media_version != self.current_version {
-                        d.last_init_media_version = self.current_version;
-                        save = true;
+                if let Some(p) = cur_pos {
+                    let (is_init_req, is_init_media_req) = {
+                        let req_ro = &self.running_requests[p];
+                        (req_ro.is_init_request, req_ro.is_init_media_request)
+                    };
+                    let mut save = false;
+                    if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                        if is_init_req && d.last_init_version != self.current_version {
+                            d.last_init_version = self.current_version;
+                            save = true;
+                        } else if is_init_media_req && d.last_init_media_version != self.current_version {
+                            d.last_init_media_version = self.current_version;
+                            save = true;
+                        }
+                    }
+                    if save {
+                        self.save_config();
                     }
                 }
-                if save {
-                    self.save_config();
-                }
             }
-            self.running_requests[pos].completed = true;
-            let token_done = self.running_requests[pos].request_token;
-            self.running_requests.remove(pos);
-            self.remove_request_from_guid(token_done);
-        } else {
-            let req_mut = &mut self.running_requests[pos];
+            if let Some(p) = cur_pos {
+                self.running_requests[p].completed = true;
+                self.running_requests.remove(p);
+            }
+            self.remove_request_from_guid(req_token);
+        } else if let Some(p) = cur_pos {
+            let req_mut = &mut self.running_requests[p];
             req_mut.clear(false);
         }
 
@@ -8294,5 +8313,44 @@ mod acknowledgement_tests {
         actor.clear_requests_for_datacenter(2, HandshakeType::All);
         assert!(actor.requests_queue.is_empty(), "queued bind must be dropped on clear_requests_for_datacenter");
         assert!(actor.running_requests.is_empty(), "running bind must be dropped on clear_requests_for_datacenter");
+    }
+
+    #[test]
+    fn bind_temp_auth_key_success_does_not_panic_after_clearing_running_request() {
+        use super::super::mtproto_scheme::TlAuthBindTempAuthKey;
+        let mut actor = actor_with_acks();
+        actor.current_datacenter_id = 2;
+        let dc = actor.datacenters.get_mut(&2).unwrap();
+        dc.auth_key_perm = Some(vec![1; 256]);
+        dc.auth_key_perm_id = 0x1111;
+        let mut hs = HandshakeStateMachine::new(2, HandshakeType::MediaTemp, false, false);
+        hs.stage = HandshakeStage::BindingTempKey;
+        hs.pending_bind_msg_id = 0x4444;
+        hs.temp_pending_key = Some([3u8; 256]);
+        hs.temp_pending_key_id = 0x3333;
+        dc.handshakes.push(hs);
+
+        let mut bind_req = Request::new(
+            0,
+            actor.alloc_internal_token(),
+            ConnectionType::GenericMedia as u32,
+            request_flag::WITHOUT_LOGIN | request_flag::ENABLE_UNAUTHORIZED | request_flag::USE_UNBOUND_KEY,
+            2,
+            0,
+            RpcPayload::AuthBindTempAuthKey(TlAuthBindTempAuthKey {
+                perm_auth_key_id: 0x1111,
+                nonce: 1,
+                expires_at: 999999,
+                encrypted_message: vec![0; 16],
+            }),
+            RequestCallback::None,
+        );
+        bind_req.message_id = 0x4444;
+        actor.running_requests.push(bind_req);
+
+        let mut payload = NativeByteBuffer::from_slice(&TlBool::TRUE_CONSTRUCTOR.to_le_bytes());
+        actor.handle_rpc_result(2, ConnectionType::GenericMedia, 0x4444, 0, &mut payload);
+        assert!(actor.running_requests.is_empty(), "completed bind request must be removed without panicking");
+        assert_eq!(actor.datacenters.get(&2).unwrap().auth_key_media_temp_id, 0x3333);
     }
 }

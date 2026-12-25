@@ -940,6 +940,13 @@
     <string name="RG_Badge_Open_Nft">View Collectible NFT</string>
     <string name="RG_Badge_Support_Action">Get Supporter Badge</string>
     <string name="RG_Badge_Claimed_At">Badge active since %1$s</string>
+    <string name="RG_Badge_Tester_Title">RustGram Tester</string>
+    <string name="RG_Badge_Tester_Role">Beta Tester</string>
+    <string name="RG_Badge_Tester_Desc">Helps test new builds, catch regressions, and improve RustGram stability.</string>
+    <string name="RG_Badge_Role_Supporter">Project Supporter</string>
+    <string name="RG_Badge_Role_Stars">Telegram Stars Supporter</string>
+    <string name="RG_Badge_Role_Gift">Telegram Gift Supporter</string>
+    <string name="RG_Badge_Role_Nft">Collectible NFT Supporter</string>
     <string name="RG_Support_Hero_Title">Voluntary Project Support</string>
     <string name="RG_Support_Hero_Desc">All features in RustGram are free and unlocked for everyone. If you love the client, support development with Telegram Stars, Gifts, or Collectible NFTs to unlock a synced profile badge.</string>
     <string name="RG_Support_Current_Badge">Your Supporter Badge</string>

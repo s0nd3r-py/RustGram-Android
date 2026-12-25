@@ -144,6 +144,8 @@ public final class RustFormatsStage8 {
                 if (key < 0) continue;
                 recognized = true;
                 if (key == Theme.key_chat_inBubble || key == Theme.key_chat_outBubble || key == Theme.key_chat_wallpaper
+                        || key == Theme.key_chat_inBubbleGradient1 || key == Theme.key_chat_inBubbleGradient2 || key == Theme.key_chat_inBubbleGradient3
+                        || key == Theme.key_chat_outBubbleGradient1 || key == Theme.key_chat_outBubbleGradient2 || key == Theme.key_chat_outBubbleGradient3
                         || key == Theme.key_chat_wallpaper_gradient_to1 || key == Theme.key_chat_wallpaper_gradient_to2
                         || key == Theme.key_chat_wallpaper_gradient_to3 || key == Theme.key_chat_wallpaper_gradient_rotation) {
                     colors.put(key, Theme.parseThemeColor(line.getValue(), false));

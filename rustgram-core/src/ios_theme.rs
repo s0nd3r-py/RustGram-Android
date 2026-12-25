@@ -212,7 +212,7 @@ fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
             }
         } else if index == 0 && cleaned == token && parse_ios_color(token).is_some() {
             colors.push(parse_ios_color(token)?);
-        } else if index == 0 && token.len() > 8 {
+        } else if index == 0 && token.len() > 3 {
             if token.len() > 256
                 || !token
                     .bytes()
@@ -635,8 +635,8 @@ static MAPPING: &[(&[&str], &[&str])] = &[
     (&["list.primaryText"], &["windowBackgroundWhiteBlackText"]),
     (&["list.secondaryText"], &["windowBackgroundWhiteGrayText", "windowBackgroundWhiteGrayText2", "key_graySectionText"]),
     (&["list.disabledText"], &["windowBackgroundWhiteGrayText4"]),
-    (&["list.accent"], &["windowBackgroundWhiteBlueText", "windowBackgroundWhiteBlueText4", "windowBackgroundWhiteBlueIcon", "windowBackgroundWhiteLinkText", "windowBackgroundWhiteValueText", "featuredStickers_addButton", "chats_actionBackground", "radioBackgroundChecked"]),
-    (&["list.highlighted", "list.itemHighlightedBg"], &["listSelectorSDK21"]),
+    (&["list.accent"], &["windowBackgroundWhiteBlueText", "windowBackgroundWhiteBlueText2", "windowBackgroundWhiteBlueText3", "windowBackgroundWhiteBlueText4", "windowBackgroundWhiteBlueText5", "windowBackgroundWhiteBlueText6", "windowBackgroundWhiteBlueText7", "windowBackgroundWhiteBlueButton", "windowBackgroundChecked", "windowBackgroundWhiteBlueIcon", "windowBackgroundWhiteLinkText", "windowBackgroundWhiteValueText", "dialogTextBlue", "dialogTextBlue2", "dialogFloatingButton", "dialogCheckboxSquareBackground", "checkboxSquareBackground", "switch2TrackChecked", "featuredStickers_addButton", "featuredStickers_addButton2", "featuredStickers_addButtonPressed", "chats_actionBackground", "chats_actionPressedBackground", "radioBackgroundChecked", "player_progress", "profile_verifiedBackground"]),
+    (&["list.itemHighlightedBg", "list.highlighted"], &["listSelectorSDK21"]),
     (&["list.sectionHeaderText"], &["windowBackgroundWhiteBlueHeader"]),
     (&["list.freeMonoIcon"], &["windowBackgroundWhiteGrayIcon"]),
     (&["list.freeTextSuccess"], &["windowBackgroundWhiteGreenText", "windowBackgroundWhiteGreenText2"]),
@@ -870,9 +870,26 @@ fn apply_surfaces(out: &mut AndroidColors, p: &Palette<'_>, plain: bool) {
     let list = alpha_blend(p.color("chatList.bg"), p.color("list.plainBg"));
     let row = alpha_blend(p.color("chatList.itemBg"), list);
     out.insert("windowBackgroundGray", blocks);
+    out.insert("graySection", blocks);
+    out.insert("dialogBackgroundGray", blocks);
     out.insert("windowBackgroundWhite", card);
     out.insert("chats_listBackground", list);
     out.insert("chats_itemBackground", row);
+    out.insert("chats_menuBackground", card);
+    out.insert("player_background", card);
+    out.insert("inappPlayerBackground", card);
+    out.insert("profile_actionBackground", card);
+    out.insert("actionBarActionModeDefault", card);
+    out.insert("chat_stickersHintPanel", card);
+    out.insert("chats_menuItemText", p.color("list.primaryText"));
+    out.insert("chats_menuItemIcon", p.color("list.freeMonoIcon"));
+    out.insert("player_actionBarTitle", p.color("root.navBar.primaryText"));
+    out.insert("player_button", p.color("root.navBar.button"));
+    out.insert("profile_actionIcon", p.color("root.navBar.button"));
+    out.insert("chat_inFileBackground", p.color("list.itemHighlightedBg"));
+    out.insert("chat_outFileBackground", p.color("chat.message.outgoing.bubble.withWp.bg"));
+    out.insert("chat_inCodeBackground", p.color("list.itemHighlightedBg"));
+    out.insert("chat_outCodeBackground", p.color("chat.message.outgoing.bubble.withWp.bg"));
     let header = alpha_blend(
         p.pick(&["root.navBar.opaqueBackground", "root.navBar.background"]),
         list,
