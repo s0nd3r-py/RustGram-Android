@@ -3042,10 +3042,10 @@ impl ConnectionsManagerActor {
             ParsedMtprotoObject::BadMsgNotification(notif) => match notif {
                 BadMsgNotification::Notification {
                     bad_msg_id,
+                    bad_msg_seqno,
                     error_code,
-                    ..
                 } => {
-                    log::warn!("tgnet dc={dc_id} ct={conn_type:?} bad_msg_notification code={error_code} bad_msg_id={bad_msg_id:#x}");
+                    log::warn!("tgnet dc={dc_id} ct={conn_type:?} bad_msg_notification code={error_code} bad_msg_id={bad_msg_id:#x} bad_msg_seqno={bad_msg_seqno}");
                     if matches!(error_code, 16 | 17 | 19 | 32 | 33 | 64) {
                         let real_id = if message_id != 0 {
                             message_id
@@ -4181,7 +4181,8 @@ impl ConnectionsManagerActor {
                 continue;
             }
 
-            let allow_unbound = if (req_flags & request_flag::USE_UNBOUND_KEY) != 0 { 1 } else { 0 };
+            let is_bind_temp = req_internal_kind == Some(InternalRequestKind::AuthBindTempAuthKey);
+            let allow_unbound = if (req_flags & request_flag::USE_UNBOUND_KEY) != 0 && is_bind_temp { 1 } else { 0 };
             let Some((is_cdn, has_key, authorized, needs_connect)) = self.datacenters.get(&dc_id).map(|dc| {
                 (
                     dc.is_cdn_datacenter,
@@ -4479,7 +4480,8 @@ impl ConnectionsManagerActor {
                 }
             }
 
-            let allow_unbound = if (req.request_flags & request_flag::USE_UNBOUND_KEY) != 0 { 1 } else { 0 };
+            let is_bind_temp = req.internal_kind == Some(InternalRequestKind::AuthBindTempAuthKey);
+            let allow_unbound = if (req.request_flags & request_flag::USE_UNBOUND_KEY) != 0 && is_bind_temp { 1 } else { 0 };
             if !self.datacenters.contains_key(&dc_id) {
                 if !unknown_dcs.contains(&dc_id) {
                     unknown_dcs.push(dc_id);
@@ -4606,6 +4608,12 @@ impl ConnectionsManagerActor {
                     c.session
                         .generate_message_seq_no((req.connection_type_raw & ConnectionType::Proxy as u32) == 0)
                 }) as i32;
+            if is_bind_temp {
+                let sid = self.datacenters.get(&dc_id)
+                    .and_then(|d| d.connections.get(base_ct, cnum))
+                    .map_or(0, |c| c.session.get_session_id());
+                log::warn!("tgnet dc={dc_id} ct={base_ct:?} dispatch bind msg_id={:#x} seq_no={} sid={sid:#x}", req.message_id, req.message_seq_no);
+            }
             req.start_time = current_time;
             req.start_time_millis = now_millis;
             req.connection_token = conn_tok;
@@ -8144,6 +8152,61 @@ mod acknowledgement_tests {
         actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
         assert!(!has_acks(&actor));
         assert_ack_packet(rx.try_recv().unwrap());
+    }
+
+    #[test]
+    fn unbound_temp_key_only_dispatches_bind_before_other_requests() {
+        use super::super::mtproto_scheme::TlAuthBindTempAuthKey;
+        let mut actor = actor_with_acks();
+        let dc = actor.datacenters.get_mut(&2).unwrap();
+        dc.auth_key_perm = Some(vec![1; 256]);
+        dc.auth_key_perm_id = 0x1111;
+        dc.auth_key_temp = None;
+        dc.auth_key_temp_id = 0;
+        let mut hs = HandshakeStateMachine::new(2, HandshakeType::Temp, false, false);
+        hs.stage = HandshakeStage::BindingTempKey;
+        hs.temp_pending_key = Some([2u8; 256]);
+        hs.temp_pending_key_id = 0x2222;
+        dc.handshakes.push(hs);
+        let conn = dc.connections.get_mut(ConnectionType::Generic, 0).unwrap();
+        conn.state = TcpConnectionState::Connected;
+        conn.connection_token = 42;
+        conn.session.recreate_session();
+
+        let cfg_tok = actor.alloc_internal_token();
+        actor.requests_queue.push(Request::new(
+            0,
+            cfg_tok,
+            ConnectionType::Generic as u32,
+            request_flag::WITHOUT_LOGIN | request_flag::ENABLE_UNAUTHORIZED | request_flag::USE_UNBOUND_KEY,
+            2,
+            0,
+            RpcPayload::HelpGetConfig,
+            RequestCallback::None,
+        ));
+        let bind_tok = actor.alloc_internal_token();
+        actor.requests_queue.push(Request::new(
+            0,
+            bind_tok,
+            ConnectionType::Generic as u32,
+            request_flag::WITHOUT_LOGIN | request_flag::ENABLE_UNAUTHORIZED | request_flag::USE_UNBOUND_KEY,
+            2,
+            0,
+            RpcPayload::AuthBindTempAuthKey(TlAuthBindTempAuthKey {
+                perm_auth_key_id: 0x1111,
+                nonce: 1,
+                expires_at: 999999,
+                encrypted_message: vec![0; 16],
+            }),
+            RequestCallback::None,
+        ));
+
+        actor.process_request_queue(0, 0, None);
+        assert_eq!(actor.running_requests.len(), 1, "only AuthBindTempAuthKey may dispatch on unbound key");
+        assert_eq!(actor.running_requests[0].internal_kind, Some(InternalRequestKind::AuthBindTempAuthKey));
+        assert_eq!(actor.running_requests[0].message_seq_no, 1, "AuthBindTempAuthKey must be seq_no=1");
+        assert_eq!(actor.requests_queue.len(), 1, "HelpGetConfig must stay queued until bind succeeds");
+        assert_eq!(actor.requests_queue[0].internal_kind, Some(InternalRequestKind::HelpGetConfig));
     }
 
     #[test]
