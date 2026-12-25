@@ -442,7 +442,7 @@ impl ConnectionsManagerHandle {
         self.send_cmd(ManagerCmd::Init(params));
     }
 
-    pub fn send_java_request(
+    pub fn send_java_request_checked(
         &self,
         object_bytes: Vec<u8>,
         flags: u32,
@@ -451,22 +451,33 @@ impl ConnectionsManagerHandle {
         immediate: bool,
         mut request_token: i32,
         download_size: u32,
-    ) -> i32 {
+    ) -> Result<i32, &'static str> {
         // Push traffic and proxy probes use dedicated state machines. They
         // cannot complete an ordinary Java RPC or own its callback token.
         if matches!(ConnectionType::base_type(connection_type_raw),
             Some(ConnectionType::Push | ConnectionType::Proxy))
         {
-            return 0;
+            log::warn!(
+                "tgnet acct={} send_java_request reject=bad_conn_type token={request_token} ct={connection_type_raw:#x}",
+                self.instance_num
+            );
+            return Err("bad_conn_type");
         }
         if request_token == 0 {
             request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
         }
-        let mut admission = self.admission.lock().unwrap();
-        let Some(lease) = JavaRequestLease::reserve(
+        let mut admission = self.admission.lock().unwrap_or_else(|e| e.into_inner());
+        let lease = match JavaRequestLease::reserve_with_reason(
             &admission.request_usage, request_token, object_bytes.len(), flags,
-        ) else {
-            return 0;
+        ) {
+            Ok(l) => l,
+            Err(reason) => {
+                log::warn!(
+                    "tgnet acct={} send_java_request reject={reason} token={request_token} len={} flags={flags:#x} dc={datacenter_id} ct={connection_type_raw:#x}",
+                    self.instance_num, object_bytes.len()
+                );
+                return Err(reason);
+            }
         };
         if !self.send_cmd_locked(ManagerCmd::SendJavaRequest {
             lease,
@@ -479,12 +490,39 @@ impl ConnectionsManagerHandle {
             request_token,
             download_size,
         }, &mut admission) {
-            return 0;
+            let reason = if self.cmd_tx.is_closed() { "actor_closed" } else { "overflow_full" };
+            log::warn!(
+                "tgnet acct={} send_java_request reject={reason} token={request_token} overflow_len={} draining={} closed={} dc={datacenter_id} ct={connection_type_raw:#x}",
+                self.instance_num, admission.overflow.len(), admission.draining, self.cmd_tx.is_closed()
+            );
+            return Err(reason);
         }
         // The actor takes this same lock before clearing the pending marker.
         admission.pending_sends.insert(request_token);
         admission.accepted_java_requests = admission.accepted_java_requests.saturating_add(1);
-        request_token
+        Ok(request_token)
+    }
+
+    pub fn send_java_request(
+        &self,
+        object_bytes: Vec<u8>,
+        flags: u32,
+        datacenter_id: u32,
+        connection_type_raw: u32,
+        immediate: bool,
+        request_token: i32,
+        download_size: u32,
+    ) -> i32 {
+        self.send_java_request_checked(
+            object_bytes,
+            flags,
+            datacenter_id,
+            connection_type_raw,
+            immediate,
+            request_token,
+            download_size,
+        )
+        .unwrap_or(0)
     }
 
     pub fn cancel_request(&self, token: i32, notify_server: bool) {

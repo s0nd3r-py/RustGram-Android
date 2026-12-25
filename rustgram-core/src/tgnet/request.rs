@@ -315,21 +315,51 @@ pub(super) struct JavaRequestLease {
 }
 
 impl JavaRequestLease {
-    pub(super) fn reserve(
+    pub(super) fn reserve_with_reason(
         usage: &Arc<Mutex<JavaRequestUsage>>, token: i32, bytes: usize, flags: u32,
-    ) -> Option<Self> {
+    ) -> Result<Self, &'static str> {
         let (slots, capacity) = if flags & request_flag::WITHOUT_LOGIN != 0 {
             (MAX_JAVA_REQUESTS, MAX_JAVA_BYTES)
         } else {
             (MAX_JAVA_REQUESTS - LOGIN_RESERVED_REQUESTS, MAX_JAVA_BYTES - LOGIN_RESERVED_BYTES)
         };
         let mut state = usage.lock().unwrap_or_else(|err| err.into_inner());
-        let total = state.payload_bytes.checked_add(bytes)?;
-        if state.tokens.len() >= slots || total > capacity || !state.tokens.insert(token) {
-            return None;
+        let Some(total) = state.payload_bytes.checked_add(bytes) else {
+            log::warn!(
+                "tgnet lease reject=bytes_overflow token={token} bytes={bytes} used_bytes={} used_tokens={}",
+                state.payload_bytes, state.tokens.len()
+            );
+            return Err("lease_bytes_overflow");
+        };
+        if state.tokens.len() >= slots {
+            log::warn!(
+                "tgnet lease reject=slots token={token} used_tokens={} slots={slots} flags={flags:#x}",
+                state.tokens.len()
+            );
+            return Err("lease_slots");
+        }
+        if total > capacity {
+            log::warn!(
+                "tgnet lease reject=bytes token={token} bytes={bytes} total={total} capacity={capacity} used_tokens={}",
+                state.tokens.len()
+            );
+            return Err("lease_bytes");
+        }
+        if !state.tokens.insert(token) {
+            log::warn!(
+                "tgnet lease reject=dup_token token={token} used_tokens={} used_bytes={}",
+                state.tokens.len(), state.payload_bytes
+            );
+            return Err("lease_dup_token");
         }
         state.payload_bytes = total;
-        Some(Self { usage: Arc::clone(usage), token, bytes })
+        Ok(Self { usage: Arc::clone(usage), token, bytes })
+    }
+
+    pub(super) fn reserve(
+        usage: &Arc<Mutex<JavaRequestUsage>>, token: i32, bytes: usize, flags: u32,
+    ) -> Option<Self> {
+        Self::reserve_with_reason(usage, token, bytes, flags).ok()
     }
 }
 

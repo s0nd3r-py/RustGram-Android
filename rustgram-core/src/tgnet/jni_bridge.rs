@@ -328,30 +328,36 @@ extern "system" fn cm_send_request(
 ) {
     // This is a consuming handoff, even on rejection. Reclaim the detached
     // Java buffer before checking the account or entering the actor queue.
-    let accepted = ffi_guard("cm_send_request", false, || {
+    let result: Result<(), &'static str> = ffi_guard("cm_send_request", Err("ffi_panic"), || {
         let Some(raw) = NonNull::new(object as usize as *mut NativeByteBuffer) else {
-            return false;
+            log::warn!("tgnet acct={instance_num} cm_send_request reject=null_buffer token={token} flags={flags:#x} dc={datacenter_id} ct={connection_type:#x}");
+            return Err("null_buffer");
         };
         let pooled = unsafe { PooledBuffer::from_raw(raw) };
         if !valid_account(instance_num) {
-            return false;
+            log::warn!("tgnet acct={instance_num} cm_send_request reject=invalid_account token={token}");
+            return Err("invalid_account");
         }
         let object_bytes = pooled.into_bytes();
-        get_instance(instance_num).send_java_request(
-            object_bytes,
-            flags as u32,
-            datacenter_id as u32,
-            connection_type as u32,
-            immediate != 0,
-            token,
-            download_size.max(0) as u32,
-        ) != 0
+        get_instance(instance_num)
+            .send_java_request_checked(
+                object_bytes,
+                flags as u32,
+                datacenter_id as u32,
+                connection_type as u32,
+                immediate != 0,
+                token,
+                download_size.max(0) as u32,
+            )
+            .map(|_| ())
     });
-    if !accepted {
+    if let Err(reason) = result {
         // Java's finally block must retire the listener instead of waiting
         // forever for a native completion that cannot arrive.
+        let msg = format!("Native request rejected: {reason}");
+        log::warn!("tgnet acct={instance_num} cm_send_request throwing {msg}");
         ffi_guard("cm_send_request rejection", (), || {
-            let _ = env.throw_new("java/lang/IllegalStateException", "Native request rejected");
+            let _ = env.throw_new("java/lang/IllegalStateException", msg);
         });
     }
 }

@@ -172,6 +172,13 @@ pub fn init_rust_core() -> RustResult<i32> {
                 .with_max_level(log::LevelFilter::Info)
                 .with_tag("RustGramCore"),
         );
+        let prev_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let thread = std::thread::current();
+            let tname = thread.name().unwrap_or("<unnamed>");
+            log::error!("[rust_panic] thread={tname} {info}");
+            prev_hook(info);
+        }));
     });
     let _ = crate::runtime::tokio_runtime()?;
     let _ = crate::runtime::rayon_pool()?;
