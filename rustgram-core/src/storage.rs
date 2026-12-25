@@ -540,7 +540,7 @@ impl AccountStorage {
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT dialog_id, date, unread_count, top_message, raw FROM dialogs_cache
              ORDER BY date DESC LIMIT ?1 OFFSET ?2",
         )?;
@@ -553,7 +553,7 @@ impl AccountStorage {
                 raw_tl: row.get(4)?,
             })
         })?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(limit.clamp(0, 256) as usize);
         for item in rows {
             let d = item?;
             self.dialogs_l1.insert(d.dialog_id, d.clone());
@@ -611,7 +611,7 @@ impl AccountStorage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
         let effective_max = if max_id <= 0 { i32::MAX } else { max_id };
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT m.dialog_id, m.message_id, m.date, m.flags, COALESCE(f.text, ''), m.raw
              FROM messages_cache m
              LEFT JOIN messages_fts f ON f.dialog_id = m.dialog_id AND f.message_id = m.message_id
@@ -628,7 +628,7 @@ impl AccountStorage {
                 raw_tl: row.get(5)?,
             })
         })?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(limit.clamp(0, 256) as usize);
         for row in rows {
             out.push(row?);
         }
@@ -708,7 +708,7 @@ impl AccountStorage {
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
-        let mut stmt = conn.prepare("SELECT raw FROM users_cache WHERE user_id = ?1")?;
+        let mut stmt = conn.prepare_cached("SELECT raw FROM users_cache WHERE user_id = ?1")?;
         let mut rows = stmt.query(params![user_id])?;
         if let Some(row) = rows.next()? {
             let raw: Vec<u8> = row.get(0)?;
@@ -739,7 +739,7 @@ impl AccountStorage {
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
-        let mut stmt = conn.prepare("SELECT raw FROM chats_cache WHERE chat_id = ?1")?;
+        let mut stmt = conn.prepare_cached("SELECT raw FROM chats_cache WHERE chat_id = ?1")?;
         let mut rows = stmt.query(params![chat_id])?;
         if let Some(row) = rows.next()? {
             let raw: Vec<u8> = row.get(0)?;
