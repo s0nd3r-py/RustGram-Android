@@ -853,7 +853,7 @@ public final class StyleProbe extends Instrumentation {
                         int bottom = android.graphics.Color.red(sample.getPixel(24, 92));
                         int left = android.graphics.Color.red(sample.getPixel(3, 48));
                         int right = android.graphics.Color.red(sample.getPixel(44, 48));
-                        if (top - bottom < 110 || Math.abs(left - right) > 8) {
+                        if (bottom - top < 110 || Math.abs(left - right) > 8) {
                             throw new ProbeFailure("Wrong orientation of the rendered iOS gradient " + top + "/" + bottom);
                         }
                     } finally {
