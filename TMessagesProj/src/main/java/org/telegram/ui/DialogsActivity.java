@@ -4735,7 +4735,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     // This callback only needs the first visible position. Query it directly instead
                     // of scanning every attached child to recompute both endpoints.
                     int firstVisiblePosition = viewPage.layoutManager.findFirstVisibleItemPosition();
-                    checkListLoad(viewPage);
+                    int lastVisiblePosition = viewPage.layoutManager.findLastVisibleItemPosition();
+                    checkListLoad(viewPage, firstVisiblePosition, lastVisiblePosition);
                     invalidateScrollY = true;
                     if (fragmentView != null) {
                         fragmentView.invalidate();

@@ -7620,12 +7620,12 @@ public class ChatActivity extends BaseFragment implements
                 }
                 scrollUp = dy < 0;
                 int firstVisibleItem = chatLayoutManager.findFirstVisibleItemPosition();
-                if (dy != 0 && (scrollByTouch && recyclerView.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING) || recyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
+                int lastVisibleItem = chatLayoutManager.findLastVisibleItemPosition();
+                if (dy != 0 && (scrollByTouch && recyclerView.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING || recyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING)) {
                     if (forceNextPinnedMessageId != 0) {
                         if ((!scrollUp || forceScrollToFirst)) {
                             forceNextPinnedMessageId = 0;
                         } else if (!chatListView.isFastScrollAnimationRunning() && firstVisibleItem != RecyclerView.NO_POSITION) {
-                            int lastVisibleItem = chatLayoutManager.findLastVisibleItemPosition();
                             MessageObject messageObject = null;
                             boolean foundForceNextPinnedView = false;
                             for (int i = lastVisibleItem; i >= firstVisibleItem; i--) {
@@ -7674,7 +7674,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                     showFloatingTopicView(true);
                 }
-                checkScrollForLoad(true);
+                checkScrollForLoad(true, firstVisibleItem, lastVisibleItem);
                 if (firstVisibleItem != RecyclerView.NO_POSITION) {
                     int totalItemCount = chatAdapter.getItemCount();
                     if (firstVisibleItem == 0 && forwardEndReached[0]) {
@@ -15402,6 +15402,13 @@ public class ChatActivity extends BaseFragment implements
         }
         int firstVisibleItem = chatLayoutManager.findFirstVisibleItemPosition();
         int lastVisibleItem = chatLayoutManager.findLastVisibleItemPosition();
+        checkScrollForLoad(scroll, firstVisibleItem, lastVisibleItem);
+    }
+
+    private void checkScrollForLoad(boolean scroll, int firstVisibleItem, int lastVisibleItem) {
+        if (chatLayoutManager == null || paused || chatAdapter.isFrozen || waitingForGetDifference) {
+            return;
+        }
         if (firstVisibleItem != RecyclerListView.NO_POSITION && lastVisibleItem != RecyclerListView.NO_POSITION) {
             // Reverse layouts can report the visible endpoints in either adapter order.
             if (firstVisibleItem > lastVisibleItem) {
