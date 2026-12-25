@@ -261,7 +261,7 @@ def run():
             failures = logs(uid)
             totals = summarize()
     require(not failures, 'Crash, ANR or native failure in filtered-logcat.txt')
-    for stage in ['dialogs', 'chat', 'settings', 'themes', 'switch', 'radius', 'profile']:
+    for stage in ['dialogs', 'chat-scroll', 'chat', 'settings', 'themes', 'switch', 'radius', 'profile']:
         require(totals.get(stage, {}).get('runs') == 3, 'Incomplete ' + stage)
     require((OUT / 'before.json').exists() and (OUT / 'after.json').exists(), 'Missing memory snapshots')
     if not baseline:

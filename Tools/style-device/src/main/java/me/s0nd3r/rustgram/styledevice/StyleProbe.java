@@ -202,7 +202,10 @@ public final class StyleProbe extends Instrumentation {
                 args.putLong("user_id", ADA);
                 Object chat = screen(UI + "ChatActivity", Bundle.class, args);
                 require(awaitHistory(chat));
-                if (round == 0) sync("snapshot", "chat-media");
+                if (round == 0) {
+                    sync("snapshot", "chat-media");
+                    stressScroll(chat, "chat-scroll");
+                }
                 SystemClock.sleep(175);
                 stressClose(chat);
                 SystemClock.sleep(160);
