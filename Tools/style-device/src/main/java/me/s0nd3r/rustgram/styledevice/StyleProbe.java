@@ -4213,9 +4213,17 @@ public final class StyleProbe extends Instrumentation {
         return fieldFrom(target.getClass(), target, name);
     }
     private static Object fieldFrom(Class<?> cls, Object target, String name) throws Exception {
-        Field field = cls.getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
+        Class<?> current = cls;
+        while (current != null) {
+            try {
+                Field field = current.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(target);
+            } catch (NoSuchFieldException missing) {
+                current = current.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(cls.getName() + "." + name);
     }
     private static void privateSet(Object target, String name, Object value) throws Exception {
         Field field = target.getClass().getDeclaredField(name);
