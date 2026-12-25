@@ -901,7 +901,8 @@ public final class StyleProbe extends Instrumentation {
                     require((boolean) colors.getMethod("isCurrentThemeDark").invoke(null));
                     require((boolean) colors.getMethod("isWallpaperMotion").invoke(null));
                     require((boolean) colors.getMethod("isPatternWallpaper").invoke(null));
-                    int[] expected = {0xc0112233, 0xff223344, 0xff334455, 0xff445566};
+                    // Static bgList stops are reversed for Android's bubble shader.
+                    int[] expected = {0xff445566, 0xff334455, 0xff223344, 0xc0112233};
                     for (int i = 0; i < expected.length; i++) {
                         String key = "key_chat_outBubble" + (i == 0 ? "" : "Gradient" + i);
                         int value = (int) colors.getMethod("getColor", int.class).invoke(null, colors.getField(key).getInt(null));
