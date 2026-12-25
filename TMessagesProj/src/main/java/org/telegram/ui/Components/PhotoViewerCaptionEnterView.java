@@ -300,7 +300,7 @@ public class PhotoViewerCaptionEnterView extends FrameLayout implements Notifica
             public void afterTextChanged(Editable editable) {
                 int charactersLeft = MessagesController.getInstance(currentAccount).getCaptionMaxLengthLimit() - messageEditText.length();
                 if (charactersLeft <= 128) {
-                    lengthText = String.format("%d", charactersLeft);
+                    lengthText = Integer.toString(charactersLeft);
                 } else {
                     lengthText = null;
                 }

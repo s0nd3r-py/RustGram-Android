@@ -614,7 +614,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             int unreadCount = MessagesController.getInstance(currentAccount).getDialogUnreadCount(dialog);
             if (unreadCount != 0) {
                 lastUnreadCount = unreadCount;
-                String countString = String.format(Locale.US, "%d", unreadCount);
+                String countString = Integer.toString(unreadCount);
                 countWidth = Math.max(dp(12), (int) Math.ceil(Theme.dialogs_countTextPaint.measureText(countString)));
                 countLayout = new StaticLayout(countString, Theme.dialogs_countTextPaint, countWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
                 int w = countWidth + dp(18);

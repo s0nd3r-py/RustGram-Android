@@ -1620,9 +1620,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                     boolean ignoreShort = AndroidUtilities.isAccessibilityScreenReaderEnabled();
                     String shortNumber = ignoreShort ? String.valueOf(result[0] = info.participants_count) : LocaleController.formatShortNumber(info.participants_count, result);
                     if (chat.megagroup) {
-                        newSubtitle = LocaleController.formatPluralString("Members", result[0]).replace(String.format("%d", result[0]), shortNumber);
+                        newSubtitle = LocaleController.formatPluralString("Members", result[0]).replace(Integer.toString(result[0]), shortNumber);
                     } else {
-                        newSubtitle = LocaleController.formatPluralString("Subscribers", result[0]).replace(String.format("%d", result[0]), shortNumber);
+                        newSubtitle = LocaleController.formatPluralString("Subscribers", result[0]).replace(Integer.toString(result[0]), shortNumber);
                     }
                 }
             } else {

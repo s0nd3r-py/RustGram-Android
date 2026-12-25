@@ -170,7 +170,7 @@ public class ChatsHelper extends BaseController {
                 .append(' ')
                 .append(forwardsSpan)
                 .append(' ')
-                .append(String.format("%d", messageObject.messageOwner.forwards))
+                .append(Integer.toString(messageObject.messageOwner.forwards))
                 .append( " • ")
                 .append(LocaleController.getInstance().getFormatterDay().format((long) (messageObject.messageOwner.date) * 1000));
         return spannableStringBuilder;
@@ -200,7 +200,7 @@ public class ChatsHelper extends BaseController {
                 .append(isMusic ? "" : " ")
                 .append(hasForwards && !isMusic ? forwardsSpan : "")
                 .append(hasForwards && !isMusic ? " " : "")
-                .append(hasForwards && !isMusic ? String.format("%d", messageObject.messageOwner.forwards) : "")
+                .append(hasForwards && !isMusic ? Integer.toString(messageObject.messageOwner.forwards) : "")
                 .append(isMusic ? "" : " ")
                 .append(hasForwards && !isMusic ? "• " : "");
 

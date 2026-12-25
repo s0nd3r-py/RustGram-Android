@@ -243,7 +243,7 @@ public class PollVotesAlert extends BottomSheet {
             } else {
                 textView.setText(Emoji.replaceEmoji(left, textView.getPaint().getFontMetricsInt(), false));
             }
-            String p = String.format("%d", percent);
+            String p = Integer.toString(percent);
             SpannableStringBuilder builder;
             if (LocaleController.isRTL) {
                 builder = new SpannableStringBuilder(String.format("%s%% – ", percent));
