@@ -192,7 +192,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
-        items.add(UItem.asButton(privacyPolicyRow, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy)));
+        items.add(UItem.asButton(privacyPolicyRow, R.drawable.msg_policy, getString(R.string.PrivacyPolicy)));
         items.add(UItem.asButton(deleteAccountRow, R.drawable.msg_delete, getString(R.string.SP_DeleteAccount))
                 .red().slug("deleteAccount"));
         items.add(UItem.asShadow(null));

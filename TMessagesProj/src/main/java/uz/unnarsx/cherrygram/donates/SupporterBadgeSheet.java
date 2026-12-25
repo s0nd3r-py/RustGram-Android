@@ -84,7 +84,7 @@ public class SupporterBadgeSheet {
         badgeBg.setShape(GradientDrawable.OVAL);
         badgeBg.setColor(accent);
         iconView.setBackground(badgeBg);
-        Drawable icon = ContextCompat.getDrawable(context, isTester ? R.drawable.msg_verified : R.drawable.rg_supporter_badge);
+        Drawable icon = ContextCompat.getDrawable(context, isTester ? R.drawable.menu_verification : R.drawable.rg_supporter_badge);
         if (icon != null) {
             icon = icon.mutate();
             icon.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));

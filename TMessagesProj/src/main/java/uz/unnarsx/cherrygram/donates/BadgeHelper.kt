@@ -189,7 +189,7 @@ enum class BadgeHelper {
         @JvmStatic
         fun createTesterDrawable(context: Context = ApplicationLoader.applicationContext): Drawable? {
             return try {
-                ContextCompat.getDrawable(context, R.drawable.msg_verified)?.mutate()
+                ContextCompat.getDrawable(context, R.drawable.menu_verification)?.mutate()
             } catch (_: Throwable) {
                 createSupporterDrawable(context)
             }
