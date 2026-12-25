@@ -1202,19 +1202,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ inputs.stress_base }}
           FIRST: ${{ inputs.candidate_first }}
-          REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           [[ "$BASE" =~ ^[1-9][0-9]{0,17}$ ]]
           mkdir -p device-results/baseline
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE" > "$RUNNER_TEMP/base.json"
-          jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$REF" '.head_repository.full_name == $repo and .event == "workflow_dispatch" and .path == ".github/workflows/build_rustgram.yml" and .conclusion == "success" and (.head_branch == "codex/avd-baseline" or .head_branch == $ref)' "$RUNNER_TEMP/base.json"
-          if [[ "$(jq -r .head_branch "$RUNNER_TEMP/base.json")" == "$REF" ]]; then
-            BASE_SHA="$(jq -r .head_sha "$RUNNER_TEMP/base.json")"
-            CANDIDATE_SHA="$(jq -r .head_sha "$RUNNER_TEMP/build.json")"
-            gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$CANDIDATE_SHA" > "$RUNNER_TEMP/base-compare.json"
-            jq -e '.status == "ahead" or .status == "identical"' "$RUNNER_TEMP/base-compare.json"
-          fi
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name == $repo and .event == "workflow_dispatch" and .path == ".github/workflows/build_rustgram.yml" and .conclusion == "success"' "$RUNNER_TEMP/base.json"
+          BASE_SHA="$(jq -r .head_sha "$RUNNER_TEMP/base.json")"
+          CANDIDATE_SHA="$(jq -r .head_sha "$RUNNER_TEMP/build.json")"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$CANDIDATE_SHA" > "$RUNNER_TEMP/base-compare.json"
+          jq -e '.status == "ahead" or .status == "identical"' "$RUNNER_TEMP/base-compare.json"
           jq --arg harness "$GITHUB_SHA" '{id, head_sha, head_branch, run_number, comparison_role: "baseline", harness: $harness}' "$RUNNER_TEMP/base.json" > device-results/baseline/build.json
           printf '%s\n' "$FIRST" > device-results/candidate-first.txt
           gh run download "$BASE" --name RustGram-Release-APK --dir device-base
