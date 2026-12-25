@@ -522,7 +522,7 @@ public class DebugSettingsActivity extends UniversalFragment {
         org.telegram.ui.Dictation.DictationLid.forgetLanguage(); // [DICTATION]
         NewsHints.resetAll(); // [NEWS]
         SharedPrefsHelper.cleanupAccount(currentAccount);
-        MessagesController.getEmojiSettings(currentAccount).edit().remove("featured_hidden").remove("emoji_featured_hidden").commit();
+        MessagesController.getEmojiSettings(currentAccount).edit().remove("featured_hidden").remove("emoji_featured_hidden").apply();
         MessagesController.getGlobalNotificationsSettings().edit().remove("disable_sharing_learn").remove("askedAboutFSILockscreen").apply();
         SharedConfig.textSelectionHintShows = 0;
         SharedConfig.lockRecordAudioVideoHint = 0;

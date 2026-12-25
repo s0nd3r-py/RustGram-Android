@@ -8106,7 +8106,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             result[0] = false;
             if (err != null && "INVITE_REQUEST_SENT".equals(err.text)) {
                 SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                preferences.edit().putLong("dialog_join_requested_time_" + dialogId, System.currentTimeMillis()).commit();
+                preferences.edit().putLong("dialog_join_requested_time_" + dialogId, System.currentTimeMillis()).apply();
                 JoinGroupAlert.showBulletin(getContext(), ProfileActivity.this, ChatObject.isChannel(currentChat) && !currentChat.megagroup);
                 if (!fromActions || joinRow != -1) {
                     updateRowsIds();

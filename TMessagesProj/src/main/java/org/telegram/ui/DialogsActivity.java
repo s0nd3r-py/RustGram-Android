@@ -7530,7 +7530,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         }
                     }
                 })
-                .setNegativeButton(getString(R.string.ContactsPermissionAlertNotNow), (dialog, which) -> MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askedAboutFSILockscreen", true).commit())
+                .setNegativeButton(getString(R.string.ContactsPermissionAlertNotNow), (dialog, which) -> MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askedAboutFSILockscreen", true).apply())
                 .create());
         }
         showFiltersHint();
