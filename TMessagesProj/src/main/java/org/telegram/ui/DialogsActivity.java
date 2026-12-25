@@ -4732,19 +4732,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
                     viewPage.dialogsItemAnimator.onListScroll(-dy);
-                    int firstVisiblePosition = -1;
-                    int lastVisiblePosition = -1;
-                    for (int i = 0; i < recyclerView.getChildCount(); i++) {
-                        int position = recyclerView.getChildAdapterPosition(recyclerView.getChildAt(i));
-                        if (position >= 0) {
-                            if (lastVisiblePosition == -1 || position > lastVisiblePosition) {
-                                lastVisiblePosition = position;
-                            }
-                            if (firstVisiblePosition == -1 || position < firstVisiblePosition) {
-                                firstVisiblePosition = position;
-                            }
-                        }
-                    }
+                    // LinearLayoutManager already tracks the visible adapter range. Avoid walking
+                    // every attached child on every scroll frame just to rediscover these positions.
+                    // This keeps the hot path O(1) while preserving NO_POSITION (-1) when empty.
+                    int firstVisiblePosition = viewPage.layoutManager.findFirstVisibleItemPosition();
                     checkListLoad(viewPage);
                     invalidateScrollY = true;
                     if (fragmentView != null) {
