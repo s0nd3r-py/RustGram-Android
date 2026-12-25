@@ -339,17 +339,18 @@ extern "system" fn cm_send_request(
             return Err("invalid_account");
         }
         let object_bytes = pooled.into_bytes();
-        get_instance(instance_num)
-            .send_java_request_checked(
-                object_bytes,
-                flags as u32,
-                datacenter_id as u32,
-                connection_type as u32,
-                immediate != 0,
-                token,
-                download_size.max(0) as u32,
-            )
-            .map(|_| ())
+        if get_instance(instance_num).send_java_request(
+            object_bytes,
+            flags as u32,
+            datacenter_id as u32,
+            connection_type as u32,
+            immediate != 0,
+            token,
+            download_size.max(0) as u32,
+        ) == 0 {
+            return Err("send_java_request_zero");
+        }
+        Ok(())
     });
     if let Err(reason) = result {
         // Java's finally block must retire the listener instead of waiting
