@@ -70,13 +70,34 @@ object Appearance {
  const val UI_STYLE_DEFAULT = 0; const val UI_STYLE_MIUIX = 1
  const val UI_STYLE_AIOS = 2; const val UI_STYLE_MATERIAL3 = 3
 }
+object ColorUtils {
+ fun blendARGB(color1: Int, color2: Int, ratio: Float): Int {
+  val inverseRatio = 1f - ratio
+  val a = ((color1 ushr 24 and 0xff) * inverseRatio + (color2 ushr 24 and 0xff) * ratio).toInt()
+  val r = ((color1 ushr 16 and 0xff) * inverseRatio + (color2 ushr 16 and 0xff) * ratio).toInt()
+  val g = ((color1 ushr 8 and 0xff) * inverseRatio + (color2 ushr 8 and 0xff) * ratio).toInt()
+  val b = ((color1 and 0xff) * inverseRatio + (color2 and 0xff) * ratio).toInt()
+  return (a shl 24) or (r shl 16) or (g shl 8) or b
+ }
+}
 data class Color(val value: Int) {
+ constructor(value: Long) : this(value.toInt())
  companion object { val White = Color(0xffffff) }
  fun readableOn(background: Color) = this
+ fun toArgb() = value
 }
 data class Roles(val surface: Int)
 data class Scheme(val surfaceContainerLow: Color, val primary: Color,
-                  val onPrimary: Color = Color.White, val surfaceTint: Color = primary)
+                  val onPrimary: Color = Color.White, val surfaceTint: Color = primary,
+                  val surfaceContainerHigh: Color = surfaceContainerLow,
+                  val surfaceContainerLowest: Color = surfaceContainerLow,
+                  val surfaceContainerHighest: Color = surfaceContainerLow,
+                  val primaryContainer: Color = primary,
+                  val onPrimaryContainer: Color = onPrimary,
+                  val secondary: Color = primary,
+                  val secondaryContainer: Color = surfaceContainerLow,
+                  val onSecondaryContainer: Color = onPrimary,
+                  val inversePrimary: Color = primary)
 object InterfaceStyle {
  fun current() = CherrygramAppearanceConfig.uiStyle
  fun materialColors(context: Context?, dark: Boolean, dynamic: Boolean): Scheme {

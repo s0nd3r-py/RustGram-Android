@@ -93,6 +93,23 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final View header = getHeader();
+                if (child == listView && needActionBarPadding() && !InterfaceStyle.isModern()
+                        && header != null && header.getVisibility() == View.VISIBLE && header.getHeight() > 0) {
+                    // Clip only the sharp on-screen rows. Telegram captures the list directly,
+                    // outside this parent, so the glass still receives the full overscan.
+                    final float toolbarBottom = (float) Math.floor(header.getY() + header.getHeight()
+                            - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0));
+                    if (toolbarBottom > 0f) {
+                        final int saveCount = canvas.save();
+                        try {
+                            canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
+                            return super.drawChild(canvas, child, drawingTime);
+                        } finally {
+                            canvas.restoreToCount(saveCount);
+                        }
+                    }
+                }
                 return super.drawChild(canvas, child, drawingTime);
             }
 
