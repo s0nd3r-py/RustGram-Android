@@ -268,6 +268,9 @@ public class SpeechPrivacySheet {
             }
             // the words: forming out of the circle on the right, accent first, settling to the text colour
             if (tint == null || fadeW != w) {
+                fadeW = w;
+                fade = new LinearGradient(0, 0, w, 0, new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000}, new float[]{0f, .22f, .78f, 1f}, Shader.TileMode.CLAMP);
+                mask.setShader(fade);
                 tint = new LinearGradient(outEdge, 0, outEdge + 1, 0, wordsColor(), wordsColor(), Shader.TileMode.CLAMP);
                 words.setShader(tint);
             }
@@ -283,13 +286,6 @@ public class SpeechPrivacySheet {
             }
             canvas.restore();
             // the ends fade out
-            if (fade == null || fadeW != w) {
-                fadeW = w;
-                fade = new LinearGradient(0, 0, w, 0, new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000}, new float[]{0f, .22f, .78f, 1f}, Shader.TileMode.CLAMP);
-                mask.setShader(fade);
-                tint = new LinearGradient(outEdge, 0, outEdge + 1, 0, wordsColor(), wordsColor(), Shader.TileMode.CLAMP);
-                words.setShader(tint);
-            }
             canvas.drawRect(0, 0, w, h, mask);
             canvas.restoreToCount(sc);
             // the voice recording's own two filled, slowly turning waves around the circle, breathing with the speech
