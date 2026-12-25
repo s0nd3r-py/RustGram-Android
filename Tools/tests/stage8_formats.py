@@ -141,7 +141,9 @@ def make_java_stubs(base: pathlib.Path) -> list[pathlib.Path]:
             public static int getDefaultColor(int key) { return -key; }
             public static final int key_chat_inBubble=1, key_chat_outBubble=2, key_chat_wallpaper=3,
                 key_chat_wallpaper_gradient_to1=4, key_chat_wallpaper_gradient_to2=5, key_chat_wallpaper_gradient_to3=6,
-                key_chat_wallpaper_gradient_rotation=7, key_wallpaperFileOffset=8;
+                key_chat_wallpaper_gradient_rotation=7, key_wallpaperFileOffset=8,
+                key_chat_inBubbleGradient1=9, key_chat_inBubbleGradient2=10, key_chat_inBubbleGradient3=11,
+                key_chat_outBubbleGradient1=12, key_chat_outBubbleGradient2=13, key_chat_outBubbleGradient3=14;
             public static final class ThemeInfo {
                 public int previewWallpaperOffset, patternBgColor, patternBgGradientColor1, patternBgGradientColor2,
                     patternBgGradientColor3, patternBgGradientRotation, patternIntensity,
