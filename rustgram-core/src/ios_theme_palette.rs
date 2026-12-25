@@ -425,7 +425,7 @@ pub(super) static COLORS: &[(&str, [u32; 4])] = &[
     ("root.tabBar.badgeBackground", [0xffff3b30, 0xffff3b30, 0xffffffff, 0xffef5b5b]),
     ("root.tabBar.badgeStroke", [0xffff3b30, 0xffff3b30, 0xff1c1c1d, 0xffef5b5b]),
     ("root.tabBar.badgeText", [0xffffffff, 0xffffffff, 0xff000000, 0xffffffff]),
-    ("root.tabBar.icon", [0xff959595, 0xff959595, 0xff9b9ba1, 0xffffffff]),
+    ("root.tabBar.icon", [0xff959595, 0xff959595, 0xffffffff, 0xffffffff]),
     ("root.tabBar.selectedIcon", [0xff0088ff, 0xff0088ff, 0xffffffff, 0xff2ea6ff]),
     ("root.tabBar.selectedText", [0xff0088ff, 0xff0088ff, 0xffffffff, 0xff2ea6ff]),
     ("root.tabBar.separator", [0xffb2b2b2, 0xffb2b2b2, 0x8c545458, 0xff384656]),
