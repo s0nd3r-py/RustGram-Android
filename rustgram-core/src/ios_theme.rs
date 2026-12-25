@@ -910,7 +910,10 @@ fn apply_surfaces(out: &mut AndroidColors, p: &Palette<'_>, plain: bool) {
     let tab_unsel = p.color("root.tabBar.icon");
     if tab_unsel == tab_sel {
         // Telegram-iOS Night defaults set both selected and unselected icons to white.
-        out.insert("glass_tabUnselected", if (tab_sel & 0x00ff_ffff) > 0x0080_8080 { 0xff9b_9ba1 } else { 0xff8e_8e93 });
+        out.insert(
+            "glass_tabUnselected",
+            if (tab_sel & 0x00ff_ffff) > 0x0080_8080 { 0xff9b_9ba1_u32 as i32 } else { 0xff8e_8e93_u32 as i32 },
+        );
     }
     let panel = p.color("chat.inputPanel.panelBg");
     let panel = if plain {
