@@ -226,13 +226,14 @@ def run():
     uid = re.search('^package:' + re.escape(PACKAGE) + r' uid:(\d+)$',
                     sh('cmd package list packages -U ' + PACKAGE), re.M)[1]
     out = OUT / 'instrumentation.txt'
-    baseline = json.loads((OUT / 'build.json').read_text())['head_branch'] == 'codex/avd-baseline'
-    if not baseline:
+    build = json.loads((OUT / 'build.json').read_text())
+    legacy_baseline = build.get('head_branch') == 'codex/avd-baseline'
+    if not legacy_baseline:
         (OUT / 'theme-unified-scrolled.png').unlink(missing_ok=True)
     with out.open('w') as stream:
         proc = subprocess.Popen(['adb', '-s', SERIAL, 'shell', 'am', 'instrument', '-w', '-r', '--abi',
                                  'arm64-v8a', '-e', 'stress', '1', '-e', 'baseline',
-                                 '1' if baseline else '0',
+                                 '1' if legacy_baseline else '0',
                              PACKAGE + '.styledevice/.StyleProbe'],
                                 stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
         last = None
@@ -264,7 +265,7 @@ def run():
     for stage in ['dialogs', 'chat-scroll', 'chat', 'settings', 'themes', 'switch', 'radius', 'profile']:
         require(totals.get(stage, {}).get('runs') == 3, 'Incomplete ' + stage)
     require((OUT / 'before.json').exists() and (OUT / 'after.json').exists(), 'Missing memory snapshots')
-    if not baseline:
+    if not legacy_baseline:
         require((OUT / 'theme-unified-scrolled.png').is_file(), 'Missing unified theme carousel screenshot')
 
 
