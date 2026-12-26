@@ -653,7 +653,6 @@ object RustThemeController {
         colors.put(Theme.key_windowBackgroundCheckText, badgeText)
 
         val mutedBadgeBg = textSecondary
-        val mutedBadgeText = ThemeHairline.readableText(0xFFFFFFFF.toInt(), mutedBadgeBg)
         val draftColor = if (sheet.dark) 0xFFFF6961.toInt() else 0xFFC62828.toInt()
         colors.put(Theme.key_chats_name, textPrimary)
         colors.put(Theme.key_chats_secretName, accentText)
@@ -708,8 +707,6 @@ object RustThemeController {
         colors.put(Theme.key_profile_tabText, textSecondary)
         colors.put(Theme.key_profile_tabSelectedText, accentText)
         colors.put(Theme.key_profile_tabSelectedLine, accentText)
-        // Ensure muted badge counters keep crisp readable digits in every preset (e.g. catppuccin_latte).
-        colors.put(Theme.key_chats_tabUnreadUnactiveText, mutedBadgeText)
         colors.put(Theme.key_featuredStickers_buttonProgress, badgeText)
         colors.put(Theme.key_featuredStickers_unread, accent)
         colors.put(Theme.key_dialogFloatingButton, accent)
