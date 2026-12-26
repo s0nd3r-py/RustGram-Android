@@ -22,4 +22,24 @@
     <string name="RGPluginSource">Код плагіна</string>
     <string name="RGPluginActions">Дії плагінів</string>
     <string name="RGPluginMenu">Меню плагінів</string>
+    <string name="RGPluginCatalog">Каталог плагінів</string>
+    <string name="RGPluginCatalogSubtitle">Перегляд перевірених плагінів і встановлення за посиланням</string>
+    <string name="RGPluginCatalogEmpty">Плагіни не знайдено. Можна завантажити свій URL каталогу.</string>
+    <string name="RGPluginCatalogCustomUrl">Завантажити каталог за URL</string>
+    <string name="RGPluginRiskLow">Ризик: Низький</string>
+    <string name="RGPluginRiskMedium">Ризик: Середній</string>
+    <string name="RGPluginRiskHigh">Ризик: Високий</string>
+    <string name="RGPluginRiskIncompatible">Несумісний</string>
+    <string name="RGPluginCapabilities">Можливості: %1$s</string>
+    <string name="RGPluginWarnings">Попередження: %1$s</string>
+    <string name="RGPluginSha256">SHA-256: %1$s</string>
+    <string name="RGPluginEnableConfirm">Увімкнути %1$s?\n\n%2$s</string>
+    <string name="RGPluginEnableAnyway">Усе одно увімкнути</string>
+    <string name="RGPluginInstallAnyway">Усе одно встановити</string>
+    <string name="RGPluginCopiedBy">%1$s скопіював текст у буфер</string>
+    <string name="RGPluginDraftBy">%1$s заповнив чернетку</string>
+    <string name="RGPluginBlockedBy">Надсилання скасовано плагіном %1$s</string>
+    <string name="RGPluginDiagnostics">Діагностика</string>
+    <string name="RGPluginAnalysis">Аналіз безпеки</string>
+    <string name="RGPluginNoDiagnostics">Помилок не зафіксовано</string>
 </resources>
