@@ -235,7 +235,9 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
             @Override
             public void onPageScrollStateChanged(int state) {
                 selection.setScrolling(state != ViewPager.SCROLL_STATE_IDLE);
-                apply.setEnabled(selection.canApply() && !busy);
+                final boolean canApply = selection.canApply() && !busy;
+        apply.setEnabled(canApply);
+        apply.setAlpha(canApply ? 1f : 0.45f);
             }
         });
         updateColors();
@@ -287,7 +289,9 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         String current = selection.preview() == selection.active() ? ", " + getString(R.string.AP_AppIcon_Current_Desc) : "";
         pager.setContentDescription(name + ", " + progress + current);
         apply.setContentDescription(getString(R.string.Apply) + ", " + name);
-        apply.setEnabled(selection.canApply() && !busy);
+        final boolean canApply = selection.canApply() && !busy;
+        apply.setEnabled(canApply);
+        apply.setAlpha(canApply ? 1f : 0.45f);
     }
 
     private void applySelection() {

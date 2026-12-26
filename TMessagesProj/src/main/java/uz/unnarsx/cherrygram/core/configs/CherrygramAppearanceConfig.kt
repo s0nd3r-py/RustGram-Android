@@ -654,7 +654,7 @@ object CherrygramAppearanceConfig {
     /** Main tabs start */
     var showMainTabs by sharedPreferences.boolean("AP_ShowMainTabs", true)
     var openSettingsBySwipe by sharedPreferences.boolean("AP_OpenSettingsBySwipe", false)
-    var mainTabsOrder by sharedPreferences.string("AP_MainTabsPosition_New", "SETTINGS,CHATS,!PROFILE,!CONTACTS,!CALLS,SEARCH")
+    var mainTabsOrder by sharedPreferences.string("AP_MainTabsPosition_New", "CALLS,NEWS,CHATS,SETTINGS,!CONTACTS,!PROFILE,!SEARCH")
     var showSearchInTabs by sharedPreferences.boolean("AP_ShowSearchInTabs_New", true)
     var showMainTabsTitle by sharedPreferences.boolean("AP_ShowMainTabsTitle", true)
     var mainTabsForceOpenChats by sharedPreferences.boolean("AP_MainTabsForceOpenChats", false)

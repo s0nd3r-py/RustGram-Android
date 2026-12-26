@@ -40,7 +40,7 @@ object Constants {
     @JvmField
     var CG_WEB_SITE_URL = "https://github.com/s0nd3r-py/RustGram-Android"
     @JvmField
-    var CG_PRIVACY_URL = "https://github.com/s0nd3r-py/RustGram-Android/blob/main/PRIVACY.md"
+    var CG_PRIVACY_URL = "https://github.com/s0nd3r-py/RustGram-Android/blob/feat/profile-cosmetics/PRIVACY.md"
     @JvmField
     var CG_DONATIONS_AND_TERMS_URL = "https://github.com/s0nd3r-py/RustGram-Android"
 

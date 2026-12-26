@@ -300,8 +300,8 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     private void updateBarSurface() {
         // The glass layout moves the header out of actionBarContainer. Keep the backdrop
         // beneath both the native search/menu and the replacement Compose title.
-        actionBarFadeView.setVisibility(InterfaceStyle.isMiuix() ? View.GONE : View.VISIBLE);
-        actionBarContainer.setBackgroundColor(InterfaceStyle.isMiuix() ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+        actionBarFadeView.setVisibility(View.VISIBLE);
+        actionBarContainer.setBackgroundColor(Color.TRANSPARENT);
         if (InterfaceStyle.isMaterial()) {
             barSurface = getThemedColor(Theme.key_windowBackgroundGray);
             scrolledSurface = ProfileSurface.materialContainer();

@@ -133,7 +133,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             cachedLauncherIconDrawable = new LauncherIconDrawable(getContext(), activeIcon, AndroidUtilities.dp(30));
         }
         final LauncherIconDrawable appIconDrawable = cachedLauncherIconDrawable;
-        items.add(UItem.asButton(appIconRow, R.drawable.msg_photo_settings, getString(R.string.AppIcon))
+        items.add(UItem.asButton(appIconRow, R.drawable.msg_gallery, getString(R.string.AppIcon))
                 .onBind(view -> {
                     ImageView valueImageView = ((TextCell) view).getValueImageView();
                     valueImageView.setImageDrawable(appIconDrawable);
@@ -270,7 +270,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                         clawdSectionRow,
                         R.drawable.msg_openprofile,
                         getString(R.string.RG_ClawdPet_Header),
-                        getClawdModeValueText()
+                        " "
                 )
                 .setCollapsed(!expandedClawdSection)
                 .setClickCallback(v -> {

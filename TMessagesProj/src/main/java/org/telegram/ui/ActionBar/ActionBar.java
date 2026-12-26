@@ -1841,7 +1841,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 if (isTitleCentered()) {
                     final int titleWidth = titleTextView[i].getMeasuredWidth();
                     final int contentWidth = Math.min(titleWidth, titleTextView[i].getTextWidth() + titleTextView[i].getRightDrawableWidth());
-                    final int contentMaxRight = miuix ? getMeasuredWidth() - miuixTitleEnd() : getMeasuredWidth() - (menu != null && menu.getVisibility() != GONE ? menu.getMeasuredWidth() : 0) - dp(8) - titleRightMargin;
+                    final int contentMaxRight = miuix ? getMeasuredWidth() - miuixTitleEnd() - dp(8) : getMeasuredWidth() - (menu != null && menu.getVisibility() != GONE ? menu.getMeasuredWidth() : 0) - dp(12) - titleRightMargin;
                     final int contentLeft = Math.max(textLeft, Math.min((getMeasuredWidth() - contentWidth) / 2, contentMaxRight - contentWidth));
                     final int titleLeft = contentLeft - (titleWidth - contentWidth) / 2;
                     titleTextView[i].layout(titleLeft, additionalTop + textTop - titleTextView[i].getPaddingTop(), titleLeft + titleWidth, additionalTop + textTop + titleTextView[i].getTextHeight() - titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom());
@@ -2747,7 +2747,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 if (isTitleCentered()) {
                     menuWidthWithPadding = menuWidth > 0 ? (menuWidth + p) : 0;
                 }
-                final int rightOffset = lerp(menuWidthWithPadding, Math.max(menuWidthWithPadding, p + s), chatAvatarContainer == null ? 0f : 1f - animatorAvatarContainerHasAvatar.getFloatValue());
+                final int rightOffset = lerp(menuWidthWithPadding, Math.max(menuWidthWithPadding, p + s), chatAvatarContainer == null ? 0f : 1f - animatorAvatarContainerHasAvatar.getFloatValue()) + (menuWidth > 0 ? dp(6) : 0);
 
                 final int leftDefault = lerp(hasBackButton ? getBackPillWidth() - p : 0, s + p, chatAvatarContainer == null ? 0f : 1f - animatorAvatarContainerHasAvatar.getFloatValue());
                 final int rightDefault = getWidth() - rightOffset;

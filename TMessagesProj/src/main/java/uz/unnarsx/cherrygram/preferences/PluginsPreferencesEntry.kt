@@ -97,7 +97,7 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
 
         items.add(UItem.asHeader(getString(R.string.RG_Plugins_Installed)))
         if (installed.isEmpty()) {
-            items.add(UItem.asButton(1, R.drawable.msg_addfolder, getString(R.string.RGPluginFile)))
+            items.add(UItem.asButton(1, R.drawable.msg_add, getString(R.string.RG_Plugins_Actions)))
         } else {
             for ((index, info) in installed) {
                 val failed = PluginHost.failed(info.id)
