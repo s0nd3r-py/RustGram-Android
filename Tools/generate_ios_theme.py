@@ -40,15 +40,15 @@ def sources(directory: Path, download: bool) -> dict[str, str]:
         if download:
             folder = "Display/Source" if name == "UIKitUtils" else "TelegramPresentationData/Sources"
             url = f"https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/{REVISION}/submodules/{folder}/{path.name}"
-            for attempt in range(3):
+            for attempt in range(5):
                 try:
                     with urllib.request.urlopen(url, timeout=40) as response:
                         path.write_bytes(response.read(1_048_576))
                     break
                 except OSError:
-                    if attempt == 2:
+                    if attempt == 4:
                         raise
-                    time.sleep(2 ** attempt)
+                    time.sleep(min(10, 2 ** attempt))
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"Unexpected Swift source: {path}")
