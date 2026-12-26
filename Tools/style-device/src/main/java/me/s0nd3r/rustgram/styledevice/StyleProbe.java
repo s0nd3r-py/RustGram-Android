@@ -69,7 +69,7 @@ public final class StyleProbe extends Instrumentation {
             "AP_ShowMainTabs", "AP_MainTabsPosition_New", "AP_ShowMainTabsTitle", "AP_FoldersAtBottom",
             "useThreeLinesLayout", "lite_mode6", "overrideDevicePerformanceClass", "lite_mode_battery_level", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
             "CP_BlurMessageMenuBackground", "CP_MsgMenuNativeBlur1", "bubbleRadius", "fons_size", "AP_Icon_Replacements1",
-            "RG_CustomFont_v2", "RG_EmojiPack",
+            "RG_CustomFont_v3", "RG_EmojiPack",
             "RG_AvatarShape_v2", "RG_MotionBlurType", "RG_MotionBlurIntensity"
     };
     private static final String[] NAMES = {"Ada", "Bruno", "Clara", "Daniel"};

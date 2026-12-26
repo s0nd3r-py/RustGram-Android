@@ -178,7 +178,7 @@ object Controller {
  }
 }
 fun main() {
- val disk = mutableMapOf<String, Any>("RG_CustomFont_v2" to 4)
+ val disk = mutableMapOf<String, Any>("RG_CustomFont_v3" to 4)
  fun restart(style: Int) { CherrygramAppearanceConfig = Settings(Store(disk), style) }
  for (style in listOf(2, 3)) {
   restart(style)
