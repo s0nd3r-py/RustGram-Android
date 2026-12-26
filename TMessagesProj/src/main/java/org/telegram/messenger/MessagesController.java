@@ -23470,8 +23470,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isSponsoredDisabled() {
-        // Local Premium is a display preference. Never persist it in the account's sponsored_enabled flag.
-        if (RustChatEffectsConfig.localPremium()) return true;
+        // Local Premium / Hide Ads are display preferences. Never persist them in the account's sponsored_enabled flag.
+        if (RustChatEffectsConfig.hideAds()) return true;
         if (!getUserConfig().isPremium()) return false;
         TLRPC.UserFull userFull = getUserFull(getUserConfig().getClientUserId());
         if (userFull == null) return false;

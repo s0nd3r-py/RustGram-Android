@@ -227,7 +227,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean glassModeIsForum;
 
     private boolean useGlassPills() {
-        return !me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+        return true;
     }
 
     private ChatAvatarContainer chatAvatarContainer;

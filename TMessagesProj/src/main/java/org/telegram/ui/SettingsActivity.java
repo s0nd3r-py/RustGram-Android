@@ -300,7 +300,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final boolean scrolled = Float.isNaN(lastTop) || Math.abs(currentTop - lastTop) > 0.25f || currentScroll != lastScrollOffset;
                 lastTop = currentTop;
                 lastScrollOffset = currentScroll;
-                final boolean contentChanged = scrolled || (listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating()));
+                final boolean contentChanged = scrolled;
                 // Refresh the glass backdrop before drawing children to avoid a 1-frame stale strip during fast scroll.
                 if (contentChanged || (rustBannerRenderer != null && rustBannerRenderer.getNeedsAnimationFrame())) {
                     glassEngine.invalidate();
@@ -563,7 +563,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine();
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(this, null));
+        titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(this, this::updateProfileStyle));
         bannerParticlesView = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
         bannerParticlesView.setBannerHeight(0);
         topView.addView(bannerParticlesView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 196, Gravity.TOP | Gravity.FILL_HORIZONTAL));
@@ -617,8 +617,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (!material) {
                 actionBarFadeView.setBackground(glassFade);
             }
-            titleView.setTypeface(material ? SettingsTypography.title() : AndroidUtilities.bold());
-            subtitleView.setTypeface(material ? SettingsTypography.body() : originalSubtitleFont);
+            titleView.setTypeface(material ? SettingsTypography.title() : (me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull() != null ? me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull() : AndroidUtilities.bold()));
+            Typeface customSub = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+            subtitleView.setTypeface(material ? SettingsTypography.body() : (customSub != null ? customSub : originalSubtitleFont));
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? MaterialExpressiveTokens.BODY_MEDIUM : 13);
             if (material) {
                 // onPrimary for the camera's featuredStickers_addButton fill.
@@ -1472,7 +1473,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             avatarDrawable.setInfo(account, user);
             avatarView.getImageReceiver().setCurrentAccount(account);
             avatarView.setForUserOrChat(user, avatarDrawable);
-            textView.setText(UserObject.getUserName(user));
+            CharSequence accountName = UserObject.getUserName(user);
+            if (user != null) {
+                me.s0nd3r.rustgram.cosmetics.UserCosmetics accountCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(user.id, account);
+                if (accountCosmetics != null) {
+                    accountName = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
+                            accountName, accountCosmetics, textView.getPaint(), Integer.MAX_VALUE);
+                }
+            }
+            textView.setText(accountName);
 
             botDrawable.setCurrentAccount(account);
             emojiStatusDrawable.setCurrentAccount(account);

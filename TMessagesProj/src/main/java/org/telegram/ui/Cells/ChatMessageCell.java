@@ -10081,8 +10081,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                 h = photoHeight;
                                 scale2 /= h;
                                 w = (int) (w / scale2);
-                            } else if (h < dp(120)) {
-                                h = dp(120);
+                            } else if (h < dp(48)) {
+                                h = dp(48);
                                 float hScale = (float) attribute.h / h;
                                 if (attribute.w / hScale < photoWidth) {
                                     w = (int) (attribute.w / hScale);
@@ -10313,12 +10313,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     captionLayout.bounceFrom(prevCaptionLayout);
                     if (fixPhotoWidth) {
                         captionWidth = captionLayout.textWidth;
-                        // feature: blur on sides, instead of cropping photo
-//                                if (!currentMessageObject.isVideo() && !currentMessageObject.isGif() && captionWidth > photoWidth - dp(10)) {
-//                                    fitPhotoImage = true;
-//                                    photoImage.setAspectFit(true);
-//                                    photoImage.setRoundRadiusEnabled(false);
-//                                }
+                        if (!currentMessageObject.isVideo() && !currentMessageObject.isGif() && captionWidth > photoWidth - dp(10)) {
+                            fitPhotoImage = true;
+                            photoImage.setAspectFit(true);
+                        }
                         if (captionWidth > widthForCaption) {
                             captionWidth = widthForCaption;
                         }
@@ -17792,7 +17790,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
         if (shouldMakeMessageTransparent()) {
-            canvas.saveLayerAlpha(null, (int) (255 * 0.75f), Canvas.ALL_SAVE_FLAG);
+            canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (255 * 0.75f), Canvas.ALL_SAVE_FLAG);
         }
         if (!wasLayout) {
             onLayout(false, getLeft(), getTop(), getRight(), getBottom());
@@ -24050,8 +24048,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             h = photoHeight;
             scale2 /= h;
             w = (int) (w / scale2);
-        } else if (h < dp(120)) {
-            h = dp(120);
+        } else if (h < dp(48)) {
+            h = dp(48);
             float hScale = (float) imageH / h;
             if (imageW / hScale < photoWidth) {
                 w = (int) (imageW / hScale);

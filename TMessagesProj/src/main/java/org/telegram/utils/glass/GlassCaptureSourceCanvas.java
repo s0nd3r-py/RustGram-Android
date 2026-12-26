@@ -182,23 +182,25 @@ public class GlassCaptureSourceCanvas {
             position.capture(capture, frostedFilteredRequested, rootView.getWidth(), rootView.getHeight());
         }
 
-        debugRenderNode.setPosition(0, 0, rootView.getWidth(), rootView.getHeight());
-        final RecordingCanvas recordingCanvas = debugRenderNode.beginRecording();
-        for (int a = 0; a < positionsCount; a++) {
-            final Position position = positions.get(a);
-            recordingCanvas.save();
-            recordingCanvas.clipRect(position.originalPosition);
-            recordingCanvas.translate(
-                    position.normalizedPositionGlassWithOffset.left,
-                    position.normalizedPositionGlassWithOffset.top);
-            recordingCanvas.scale(position.glassDownsample, position.glassDownsample);
-            recordingCanvas.drawRenderNode(position.renderNode);
-            recordingCanvas.restore();
-            recordingCanvas.drawRect(position.originalPosition, Theme.DEBUG_GREEN_STROKE);
-            recordingCanvas.drawRect(
-                    position.normalizedPositionGlassWithOffset, Theme.DEBUG_RED_STROKE);
+        if (org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION) {
+            debugRenderNode.setPosition(0, 0, rootView.getWidth(), rootView.getHeight());
+            final RecordingCanvas recordingCanvas = debugRenderNode.beginRecording();
+            for (int a = 0; a < positionsCount; a++) {
+                final Position position = positions.get(a);
+                recordingCanvas.save();
+                recordingCanvas.clipRect(position.originalPosition);
+                recordingCanvas.translate(
+                        position.normalizedPositionGlassWithOffset.left,
+                        position.normalizedPositionGlassWithOffset.top);
+                recordingCanvas.scale(position.glassDownsample, position.glassDownsample);
+                recordingCanvas.drawRenderNode(position.renderNode);
+                recordingCanvas.restore();
+                recordingCanvas.drawRect(position.originalPosition, Theme.DEBUG_GREEN_STROKE);
+                recordingCanvas.drawRect(
+                        position.normalizedPositionGlassWithOffset, Theme.DEBUG_RED_STROKE);
+            }
+            debugRenderNode.endRecording();
         }
-        debugRenderNode.endRecording();
     }
 
 

@@ -67,58 +67,9 @@ public class InstantCameraVideoEncoderOverlayHelper {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
 
             if (i == TEXTURE_INDEX_WATERMARK_LOGO) {
-                final int logoSize = Math.round(width * 0.2f);
-                final int logoOffset = Math.round(width * 28 / 1536f);
-                final int trueSize = logoSize - logoOffset - logoOffset;
-
-                final RLottieNative rLottie = RLottieNative.createFromRawJson(AndroidUtilities.readRes(R.raw.round_overlay_animation_cherry));
-                final Bitmap logoBitmap = Bitmap.createBitmap(logoSize, logoSize, Bitmap.Config.ARGB_8888);
-
-                Bitmap bitmap = Bitmap.createBitmap(trueSize * 8, trueSize * 4, Bitmap.Config.ALPHA_8);
-                Canvas canvas = new Canvas(bitmap);
-                for (int x = 0; x < 8; x++) {
-                    for (int y = 0; y < 4; y++) {
-                        final int index = y * 8 + x;
-                        if (index >= 27) {
-                            continue;
-                        }
-
-                        final float l, t, r, b;
-                        l = x / 8f;
-                        t = y / 4f;
-                        r = (x + 1) / 8f;
-                        b = (y + 1) / 4f;
-
-                        setTextureCords(texData, TEXTURE_BUFFER_WATERMARK_LOGO_POSITION + index * 8, l, t, r, b);
-                        rLottie.getFrame(index * 2, logoBitmap, true);
-                        canvas.drawBitmap(logoBitmap, trueSize * x - logoOffset, trueSize * y - logoOffset, null);
-                    }
-                }
-
-                float scale2 = (float) trueSize / videoWidth;
-                setVertexCords(verData, VERTEX_BUFFER_WATERMARK_LOGO_POSITION, -1, -1f + scale2 * 2f, -1f + scale2 * 2f, -1);
-
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0);
-
-                bitmap.recycle();
-                logoBitmap.recycle();
-                rLottie.recycle();
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_ALPHA, 1, 1, 0, GLES20.GL_ALPHA, GLES20.GL_UNSIGNED_BYTE, null);
             } else if (i == TEXTURE_INDEX_WATERMARK_TEXT) {
-                final int logoSize = Math.round(width * 372f / 1536f);
-                float scale = (float) logoSize / videoWidth;
-                setVertexCords(verData, VERTEX_BUFFER_WATERMARK_TEXT_POSITION, 1f - scale * 2f, -1f + scale * 2f, 1, -1);
-
-                Bitmap bitmap = AndroidUtilities.getBitmapFromRaw(R.raw.round_blur_overlay_text_cherry);
-                if (bitmap != null) {
-                    Bitmap sBitmap = Bitmap.createScaledBitmap(bitmap, logoSize, logoSize, true);
-                    Bitmap aBitmap = sBitmap.extractAlpha();
-
-                    GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, aBitmap, 0);
-
-                    aBitmap.recycle();
-                    sBitmap.recycle();
-                    bitmap.recycle();
-                }
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_ALPHA, 1, 1, 0, GLES20.GL_ALPHA, GLES20.GL_UNSIGNED_BYTE, null);
             } else  {
                 GLES20.glTexImage2D(
                         GLES20.GL_TEXTURE_2D,
@@ -237,44 +188,7 @@ public class InstantCameraVideoEncoderOverlayHelper {
             GLES20.glUseProgram(0);
         }
 
-        {
-            final Program program = programRenderWatermark;
-
-            GLES20.glEnable(GLES20.GL_BLEND);
-            GLES20.glUseProgram(program.program);
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-
-            for (int a = 0; a < 2; a++) {
-                if (a == 0) {
-                    GLES20.glVertexAttribPointer(program.attributePositionHandle, 3, GLES20.GL_FLOAT, false, 12, attributeVertexBuffer.position(VERTEX_BUFFER_WATERMARK_TEXT_POSITION));
-                    GLES20.glEnableVertexAttribArray(program.attributePositionHandle);
-                    GLES20.glVertexAttribPointer(program.attributeTextureHandle, 2, GLES20.GL_FLOAT, false, 8, attributeTextureBuffer.position(TEXTURE_BUFFER_Y_REVERSE_POSITION));
-                    GLES20.glEnableVertexAttribArray(program.attributeTextureHandle);
-
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glTextures[TEXTURE_INDEX_WATERMARK_TEXT]);
-                } else {
-                    final int frame = logoFrame % 27;
-                    logoFrame += 1;
-
-                    GLES20.glVertexAttribPointer(program.attributePositionHandle, 3, GLES20.GL_FLOAT, false, 12, attributeVertexBuffer.position(VERTEX_BUFFER_WATERMARK_LOGO_POSITION));
-                    GLES20.glEnableVertexAttribArray(program.attributePositionHandle);
-                    GLES20.glVertexAttribPointer(program.attributeTextureHandle, 2, GLES20.GL_FLOAT, false, 8, attributeTextureBuffer.position(TEXTURE_BUFFER_WATERMARK_LOGO_POSITION + frame * 8));
-                    GLES20.glEnableVertexAttribArray(program.attributeTextureHandle);
-
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glTextures[TEXTURE_INDEX_WATERMARK_LOGO]);
-                }
-
-                GLES20.glUniform1i(program.uniformTextureHandle, 0);
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
-                GLES20.glDisableVertexAttribArray(program.attributeTextureHandle);
-                GLES20.glDisableVertexAttribArray(program.attributePositionHandle);
-            }
-
-            GLES20.glUseProgram(0);
-            GLES20.glDisable(GLES20.GL_BLEND);
-        }
+        // RustGram: do not bake CherryGram watermark onto recorded round videos.
     }
 
     public void destroy() {

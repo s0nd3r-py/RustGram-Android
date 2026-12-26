@@ -72,6 +72,11 @@ public class AvatarDrawable extends Drawable {
     private LinearGradient gradient2;
     private boolean drawAvatarBackground = true;
     private boolean rotate45Background = false;
+    private boolean forcePlainRect = false;
+
+    public void setForcePlainRect(boolean value) {
+        forcePlainRect = value;
+    }
     private long avatarUserId;
     private int avatarAccount;
 
@@ -669,12 +674,17 @@ public class AvatarDrawable extends Drawable {
                 canvas.save();
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
-            int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(avatarUserId, avatarAccount);
-            if (roundRadius > 0 && (shape == me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE || roundRadius < size * 0.40f)) {
+            if (forcePlainRect) {
                 AndroidUtilities.rectTmp.set(0, 0, size, size);
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
+                canvas.drawRect(AndroidUtilities.rectTmp, backgroundPaint);
             } else {
-                me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint, shape);
+                int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(avatarUserId, avatarAccount);
+                if (roundRadius > 0 && (shape == me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE || roundRadius < size * 0.40f)) {
+                    AndroidUtilities.rectTmp.set(0, 0, size, size);
+                    canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
+                } else {
+                    me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint, shape);
+                }
             }
             if (rotate45Background) {
                 canvas.restore();

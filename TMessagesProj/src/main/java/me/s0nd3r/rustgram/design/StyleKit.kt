@@ -239,7 +239,9 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
                 title1 = defaults.title1.withFamily(), title2 = defaults.title2.withFamily(),
                 title3 = defaults.title3.withFamily(), title4 = defaults.title4.withFamily())
         }
-        MiuixTheme(colors = base, textStyles = typography, content = content)
+        MiuixTheme(colors = base, textStyles = typography) {
+            CompositionLocalProvider(LocalTextStyle provides typography.main, content = content)
+        }
     } else if (style == MATERIAL_STYLE) {
         val typography = remember(materialFamily) {
             MaterialExpressiveTokens.typography(materialFamily ?: FontFamily.SansSerif)
@@ -450,8 +452,8 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
             if (pressed) MaterialExpressiveTokens.MEDIUM.dp else MaterialExpressiveTokens.LARGE_INCREASED.dp,
             MaterialExpressiveTokens.spatial(), label = "Compose corner")
         FloatingActionButton(onClick = click, interactionSource = source, shape = RoundedCornerShape(radius),
-            modifier = Modifier.size(MaterialExpressiveTokens.TOUCH.dp),
-            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            modifier = Modifier.size(56.dp),
+            elevation = FloatingActionButtonDefaults.elevation(2.dp, 4.dp, 2.dp, 3.dp),
             containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer.readableOn(colors.primaryContainer)) {
             Icon(Icons.Default.Edit, label, Modifier.size(MaterialExpressiveTokens.ICON.dp))
         }

@@ -11417,8 +11417,8 @@ public class MessageObject {
                 }
                 if (h > photoHeight) {
                     h = photoHeight;
-                } else if (h < dp(120)) {
-                    h = dp(120);
+                } else if (h < dp(48)) {
+                    h = dp(48);
                 }
                 if (!fast && needDrawBluredPreview()) {
                     if (AndroidUtilities.isTablet()) {

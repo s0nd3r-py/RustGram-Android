@@ -118,7 +118,7 @@ half4 main(float2 coord) {
     // Subtle glass-body tint; slightly clearer right along the curved bottom refraction lip.
     float yNorm = clamp(coord.y / max(viewSize.y, 1.0), 0.0, 1.0);
     float fade = mix(1.0, 1.0 - 0.16 * yNorm * yNorm, clamp(fadeRatio, 0.0, 1.0));
-    float tintScale = fade * (1.0 - 0.30 * slope);
+    float tintScale = fade * (1.0 - 0.08 * slope);
     float tA = clamp(tintColor.a * tintScale, 0.0, 1.0);
     float3 tRgb = tintColor.a > 0.0001 ? tintColor.rgb / tintColor.a : float3(0.0);
     col = mix(col, tRgb, tA);

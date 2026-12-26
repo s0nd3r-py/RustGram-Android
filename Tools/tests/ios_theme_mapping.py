@@ -18,7 +18,7 @@ wire = {name: field for field, name in re.findall(
 body = source[source.index('fn apply_wallpaper('):source.index('fn relative_luminance(')]
 outputs = set(re.findall(r'"(\w+)"', body)) - {
     'incoming', 'outgoing', 'withWp', 'withoutWp', 'withDefaultWp', 'withCustomWp', 'true',
-    'highlightedBg', 'reactionInactiveBg', 'reactionInactiveFg', 'reactionActiveFg',
+    'highlightedBg', 'reactionActiveBg', 'reactionInactiveFg', 'reactionActiveFg',
 }
 missing = {key for key in outputs if wire.get(key) not in fields}
 if missing:

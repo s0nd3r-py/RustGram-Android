@@ -36,7 +36,9 @@ internal fun MaterialDestinationBar(entries: List<Destination>, selected: Int, b
     // Insets are already consumed by MainTabsActivity. ShortNavigationBar's equal-width
     // policy would move icons away from their native long-press and scrub targets.
     Surface(Modifier.fillMaxSize(), color = surface,
-        shape = RoundedCornerShape(MaterialExpressiveTokens.LARGE_INCREASED.dp)) {
+        shape = RoundedCornerShape(MaterialExpressiveTokens.LARGE_INCREASED.dp),
+        tonalElevation = 3.dp, shadowElevation = 2.dp,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f))) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             // The native slots start at MAIN_TABS_MARGIN + 4 dp; the overlay
             // already consumed MAIN_TABS_MARGIN. These 4 dp align drawing and hit targets.
@@ -46,8 +48,7 @@ internal fun MaterialDestinationBar(entries: List<Destination>, selected: Int, b
                     val weight = widths.getOrNull(index)?.coerceAtLeast(1)?.toFloat() ?: 1f
                     val scale = animateFloatAsState(if (active) 1f else .92f,
                         MaterialExpressiveTokens.spatial(), label = "Destination icon")
-                    key(surface) {
-                        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
                             ShortNavigationBarItem(
                                 modifier = Modifier.weight(weight).fillMaxHeight(),
                                 selected = active, onClick = { click(index) }, colors = itemColors,
@@ -80,7 +81,6 @@ internal fun MaterialDestinationBar(entries: List<Destination>, selected: Int, b
                                 }) else null
                             )
                         }
-                    }
                 }
             }
         }

@@ -4071,7 +4071,47 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         int backgroundColor = 0;
-        if (translationX != 0 || cornerProgress != 0.0f) {
+        if (translationX > 0 && currentDialogFolderId == 0 && !promoDialog) {
+            canvas.save();
+            canvas.translate(0, -translateY);
+            canvas.clipRect(0, 0, Math.min(getMeasuredWidth(), translationX + dp(14)), getMeasuredHeight());
+            final int h = getMeasuredHeight();
+            final float pillH = dp(40);
+            final float pillW = dp(58);
+            final float gap = dp(8);
+            final float topY = (h - pillH) * 0.5f - dp(6);
+            final float rPill = pillH * 0.5f;
+            final boolean isUnreadNow = unreadCount > 0 || markUnread;
+            final float left1 = dp(10);
+            rect.set(left1, topY, left1 + pillW, topY + pillH);
+            Theme.dialogs_pinnedPaint.setColor(0xFF6E6E73);
+            canvas.drawRoundRect(rect, rPill, rPill, Theme.dialogs_pinnedPaint);
+            Drawable readIcon = isUnreadNow ? Theme.dialogs_swipeReadDrawable : Theme.dialogs_swipeUnreadDrawable;
+            if (readIcon != null) {
+                int iw = Math.min(dp(24), readIcon.getIntrinsicWidth());
+                int ih = Math.min(dp(24), readIcon.getIntrinsicHeight());
+                int cx = (int) rect.centerX(), cy = (int) rect.centerY();
+                readIcon.setBounds(cx - iw / 2, cy - ih / 2, cx + iw / 2, cy + ih / 2);
+                readIcon.draw(canvas);
+            }
+            String readLabel = getString(isUnreadNow ? R.string.MarkAsRead : R.string.MarkAsUnread);
+            canvas.drawText(readLabel, rect.centerX(), rect.bottom + dp(13), Theme.dialogs_archiveTextPaintSmall);
+            final float left2 = left1 + pillW + gap;
+            rect.set(left2, topY, left2 + pillW, topY + pillH);
+            Theme.dialogs_pinnedPaint.setColor(0xFF34C759);
+            canvas.drawRoundRect(rect, rPill, rPill, Theme.dialogs_pinnedPaint);
+            Drawable pinIcon = getIsPinned() ? Theme.dialogs_swipeUnpinDrawable : Theme.dialogs_swipePinDrawable;
+            if (pinIcon != null) {
+                int iw = Math.min(dp(24), pinIcon.getIntrinsicWidth());
+                int ih = Math.min(dp(24), pinIcon.getIntrinsicHeight());
+                int cx = (int) rect.centerX(), cy = (int) rect.centerY();
+                pinIcon.setBounds(cx - iw / 2, cy - ih / 2, cx + iw / 2, cy + ih / 2);
+                pinIcon.draw(canvas);
+            }
+            String pinLabel = getString(getIsPinned() ? R.string.SwipeUnpin : R.string.SwipePin);
+            canvas.drawText(pinLabel, rect.centerX(), rect.bottom + dp(13), Theme.dialogs_archiveTextPaintSmall);
+            canvas.restore();
+        } else if (translationX != 0 || cornerProgress != 0.0f) {
             canvas.save();
             canvas.translate(0, -translateY);
             String swipeMessage;
@@ -4256,7 +4296,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             gtx += translationX;
         }
 
-        float cornersRadius = dp(8) * cornerProgress;
+        float swipeCornerProgress = Math.min(1f, Math.abs(translationX) / dp(24));
+        float cornersRadius = Math.max(dp(8) * cornerProgress, dp(14) * swipeCornerProgress);
         // Only paint a separate surface when the theme distinguishes the row from the list.
         if (Theme.hasThemeKey(Theme.key_chats_itemBackground)) {
             int rowColor = Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider);
@@ -4281,7 +4322,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         } else if (getIsPinned() || drawPinBackground) {
             Theme.dialogs_pinnedPaint.setColor(Theme.getColor(Theme.key_chats_pinnedOverlay, resourcesProvider));
             Theme.dialogs_pinnedPaint.setAlpha((int) (Theme.dialogs_pinnedPaint.getAlpha() * (1f - rightFragmentOpenedProgress)));
-            if (InterfaceStyle.isMaterial() && !isSelected && translationX == 0 && cornerProgress == 0) {
+            if (materialRow && !isSelected && translationX == 0 && cornerProgress == 0) {
                 rect.set(dp(8), dp(2), getMeasuredWidth() - dp(8), getMeasuredHeight() - translateY - dp(2));
                 canvas.drawRoundRect(rect, dp(16), dp(16), Theme.dialogs_pinnedPaint);
             }
@@ -5074,7 +5115,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             canvas.restore();
         }
 
-        if (useSeparator && !InterfaceStyle.isMaterial()) {
+        if (useSeparator) {
             int left;
             if (fullSeparator || currentDialogFolderId != 0 && archiveHidden && !fullSeparator2 || fullSeparator2 && !archiveHidden) {
                 left = 0;

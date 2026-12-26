@@ -185,7 +185,9 @@ object RustCosmeticsSheets {
                     }
 
                     override fun onDraw(canvas: Canvas) {
-                        if (isSelected) canvas.drawPath(outline, ring)
+                        if (isSelected) {
+                            canvas.drawPath(outline, ring)
+                        }
                         val save = canvas.save()
                         if (canvas.clipPath(crop)) super.onDraw(canvas)
                         canvas.restoreToCount(save)
@@ -194,7 +196,11 @@ object RustCosmeticsSheets {
                 tile.contentDescription = RustAvatarShapeHelper.getShapeTitle(shapeId)
                 tile.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 tile.background = Theme.getSelectorDrawable(false)
-                val placeholder = AvatarDrawable().apply { setInfo(picker.account, user); setRoundRadius(1) }
+                val placeholder = AvatarDrawable().apply {
+                    setInfo(picker.account, user)
+                    setRoundRadius(1)
+                    setForcePlainRect(true)
+                }
                 tile.imageReceiver.setCurrentAccount(picker.account)
                 tile.setRoundRadius(0)
                 tile.setImage(location, "50_50", placeholder, user)
@@ -228,9 +234,20 @@ object RustCosmeticsSheets {
         val colorViews = mutableMapOf<String, View>()
         val selectedInk = picker.color(Theme.key_dialogButton)
         val normalInk = picker.color(Theme.key_dialogTextBlack)
+        val chipBg = ColorUtils.setAlphaComponent(normalInk, 14)
+        val chipSelectedBg = ColorUtils.setAlphaComponent(selectedInk, 34)
+        fun chipDrawable(selected: Boolean) = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(18f).toFloat()
+            setColor(if (selected) chipSelectedBg else chipBg)
+            if (selected) {
+                setStroke(dp(1.5f), selectedInk)
+            }
+        }
         fun TextView.markFont(selected: Boolean) {
             isSelected = selected
             setTextColor(if (selected) selectedInk else normalInk)
+            background = chipDrawable(selected)
         }
         fun colorKey() = catalog.colors.firstOrNull {
             it.id != "custom" && style.color.equals(it.color, true) && style.color2.equals(it.color2, true)
@@ -252,11 +269,10 @@ object RustCosmeticsSheets {
             val sample = TextView(context).apply {
                 text = fontLabel(font.id)
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-                setPadding(dp(12f), 0, dp(12f), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+                setPadding(dp(16f), 0, dp(16f), 0)
                 typeface = RustNameStyleHelper.cachedTypeface(font.id) ?: AndroidUtilities.bold()
                 markFont(style.font == font.id)
-                background = Theme.getSelectorDrawable(false)
                 setOnClickListener {
                     fontChosen = true
                     if (style.font == font.id) return@setOnClickListener
@@ -267,7 +283,9 @@ object RustCosmeticsSheets {
                 }
             }
             fontViews[font.id] = sample
-            fonts.addView(sample, WRAP_CONTENT, dp(48f))
+            fonts.addView(sample, LinearLayout.LayoutParams(WRAP_CONTENT, dp(36f)).apply {
+                setMargins(dp(4f), dp(6f), dp(4f), dp(6f))
+            })
         }
         for (color in catalog.colors) {
             val view = Swatch(context, color, picker.provider)

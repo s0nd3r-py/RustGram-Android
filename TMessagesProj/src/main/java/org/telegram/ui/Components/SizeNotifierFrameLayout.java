@@ -73,6 +73,11 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private AnimatedFileDrawable animatedWallpaperDrawable;
     private int animatedWallpaperVersion = -1;
     private boolean animatedWallpaperLoading;
+    private float animatedWallpaperScale = 1f;
+    private float animatedWallpaperOffsetX = 0f;
+    private float animatedWallpaperOffsetY = 0f;
+    private float animatedWallpaperDimAlpha = 0f;
+    private int animatedWallpaperPrefsVersion = -1;
     private final android.graphics.Paint animatedWallpaperDimPaint = new android.graphics.Paint();
 
 
@@ -172,17 +177,34 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     if (giftContainer != null) {
                         giftContainer.hide();
                     }
+                    final int curPrefsVer = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersionCounter();
+                    if (animatedWallpaperPrefsVersion != curPrefsVer) {
+                        animatedWallpaperPrefsVersion = curPrefsVer;
+                        animatedWallpaperScale = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getScale();
+                        animatedWallpaperOffsetX = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetX();
+                        animatedWallpaperOffsetY = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetY();
+                        animatedWallpaperDimAlpha = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getDimAlpha();
+                    }
+                    final int savedClip = canvas.save();
+                    if (bottomClip != 0) {
+                        canvas.clipRect(0, 0, getMeasuredWidth(), getMeasuredHeight() - bottomClip);
+                    }
+                    final int bgH = Math.max(getMeasuredHeight(), getMeasuredHeight() - backgroundTranslationY);
+                    if (backgroundTranslationY != 0) {
+                        canvas.translate(0, backgroundTranslationY * 0.2f);
+                    }
                     me.s0nd3r.rustgram.core.RustAnimatedWallpaper.drawScaled(
                             canvas,
                             animatedWallpaperDrawable,
                             getMeasuredWidth(),
-                            getMeasuredHeight(),
-                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getScale(),
-                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetX(),
-                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetY(),
-                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getDimAlpha(),
+                            bgH,
+                            animatedWallpaperScale,
+                            animatedWallpaperOffsetX,
+                            animatedWallpaperOffsetY,
+                            animatedWallpaperDimAlpha,
                             animatedWallpaperDimPaint
                     );
+                    canvas.restoreToCount(savedClip);
                     checkSnowflake(canvas);
                     return;
                 }

@@ -209,9 +209,15 @@ object InterfaceStyle {
                 onPrimaryContainer = role(Theme.key_chat_messageTextOut, ink).readableOn(container),
                 secondary = secondary, secondaryContainer = selected, onSecondaryContainer = ink.readableOn(selected),
                 background = canvas, onBackground = ink.readableOn(canvas), outline = tone(.55f), outlineVariant = tone(.21f),
-                surfaceTint = accent, surface = canvas, surfaceContainer = surface, surfaceContainerLow = surface,
-                surfaceContainerLowest = surface, surfaceDim = canvas, surfaceBright = tone(.16f),
-                surfaceVariant = raised, surfaceContainerHigh = tone(.08f), surfaceContainerHighest = raised,
+                surfaceTint = accent, surface = canvas,
+                surfaceContainerLowest = Color(ColorUtils.blendARGB(canvas.toArgb(), surface.toArgb(), if (dark) 0.45f else 0.70f)),
+                surfaceContainerLow = Color(ColorUtils.blendARGB(canvas.toArgb(), surface.toArgb(), if (dark) 0.75f else 0.85f)),
+                surfaceContainer = surface,
+                surfaceDim = Color(ColorUtils.blendARGB(canvas.toArgb(), ink.toArgb(), if (dark) 0.0f else 0.04f)),
+                surfaceBright = tone(.18f),
+                surfaceVariant = raised,
+                surfaceContainerHigh = tone(if (dark) .09f else .05f),
+                surfaceContainerHighest = tone(if (dark) .15f else .09f),
                 onSurface = ink, onSurfaceVariant = secondary)
         } else null
         if (scheme != null) {
@@ -352,8 +358,10 @@ object InterfaceStyle {
         put(surface, Theme.key_chat_inBubble,
             Theme.key_glass_targetMainTabs, Theme.key_chats_menuBackground, Theme.key_actionBarActionModeDefault,
             Theme.key_chat_emojiPanelBackground, Theme.key_player_background)
-        put(scheme?.surfaceContainerHigh?.toArgb() ?: surface, Theme.key_dialogBackground,
-            Theme.key_profile_actionBackground, Theme.key_actionBarDefaultSubmenuBackground, Theme.key_chat_serviceBackground)
+        put(scheme?.surfaceContainerHigh?.toArgb() ?: ColorUtils.blendARGB(surface, text, if (dark) .06f else .03f),
+            Theme.key_dialogBackground, Theme.key_profile_actionBackground, Theme.key_chat_serviceBackground)
+        put(scheme?.surfaceContainerHighest?.toArgb() ?: ColorUtils.blendARGB(surface, text, if (dark) .11f else .06f),
+            Theme.key_actionBarDefaultSubmenuBackground)
         put(scheme?.surfaceContainerHigh?.toArgb() ?: roles?.surfaceVariant ?: mi.surfaceContainerHigh.toArgb(),
             Theme.key_dialogSearchBackground, Theme.key_chat_messagePanelBackground)
         put(raised, Theme.key_windowBackgroundWhiteInputField, Theme.key_switchTrack, Theme.key_switch2Track)

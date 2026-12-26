@@ -1,6 +1,7 @@
 package uz.unnarsx.cherrygram.preferences
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.view.View
 import me.s0nd3r.rustgram.core.RustPluginController
@@ -12,6 +13,9 @@ import me.s0nd3r.rustgram.plugins.PluginImport
 import me.s0nd3r.rustgram.plugins.PluginStore
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
+import org.telegram.ui.ActionBar.ActionBar
+import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.SimpleActionBarMenu
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
@@ -23,6 +27,41 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
 
     override fun getTitle(): CharSequence = getString(R.string.RG_Plugins_Title)
     override fun getKey() = "rg_plugins"
+
+    override fun createView(context: Context): View {
+        val view = super.createView(context)
+        val menu: SimpleActionBarMenu = simpleActionBar.createMenu()
+        menu.addItem(MENU_ADD, R.drawable.msg_add)
+        simpleActionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
+            override fun onItemClick(id: Int) {
+                when (id) {
+                    -1 -> finishFragment()
+                    MENU_ADD -> showAddSheet()
+                }
+            }
+        })
+        return view
+    }
+
+    private fun showAddSheet() {
+        val activity = parentActivity ?: return
+        val titles = arrayOf(
+            getString(R.string.RGPluginFile),
+            getString(R.string.RGPluginLink),
+            getString(R.string.RGPluginPaste)
+        )
+        val icons = intArrayOf(R.drawable.msg_addfolder, R.drawable.msg_link, R.drawable.msg_edit)
+        showDialog(AlertDialog.Builder(activity, resourcesProvider)
+            .setTitle(getString(R.string.RG_Plugins_Actions))
+            .setItems(titles, icons) { _, which ->
+                when (which) {
+                    0 -> PluginImport.document(this, REQUEST)
+                    1 -> RustPluginInstallSheet.fromLink(this)
+                    2 -> PluginDialogs.input(this, getString(R.string.RGPluginSource), multi = true,
+                        limit = 128 * 1024, button = R.string.Open) { RustPluginInstallSheet.preview(this, it.toByteArray()) }
+                }
+            }.create())
+    }
 
     override fun onResume() {
         super.onResume()
@@ -53,18 +92,31 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        items.add(UItem.asHeader(getString(R.string.RG_Plugins_Actions)))
-        items.add(UItem.asButton(1, R.drawable.msg_addfolder, getString(R.string.RGPluginFile)))
-        items.add(UItem.asButton(2, R.drawable.msg_link, getString(R.string.RGPluginLink)))
-        items.add(UItem.asButton(3, R.drawable.msg_edit, getString(R.string.RGPluginPaste)))
+        val installed = plugins.withIndex().filter { !RustPluginController.isBuiltIn(it.value.id) }
+        val builtIn = plugins.withIndex().filter { RustPluginController.isBuiltIn(it.value.id) }
+
+        items.add(UItem.asHeader(getString(R.string.RG_Plugins_Installed)))
+        if (installed.isEmpty()) {
+            items.add(UItem.asButton(1, R.drawable.msg_addfolder, getString(R.string.RGPluginFile)))
+        } else {
+            for ((index, info) in installed) {
+                val failed = PluginHost.failed(info.id)
+                val meta = listOf(info.version.take(24), info.author.take(60))
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                val detail = if (failed) {
+                    listOf(getString(R.string.RGPluginFailed), meta).filter { it.isNotBlank() }.joinToString(" · ")
+                } else meta.ifBlank { getString(if (info.enabled) R.string.NotificationsOn else R.string.NotificationsOff) }
+                items.add(SettingsHelper.asTextDetail(100 + index, R.drawable.msg_settings, info.name.take(80), detail))
+            }
+        }
         items.add(UItem.asShadow(null))
-        for (builtIn in listOf(false, true)) {
-            val entries = plugins.withIndex().filter { RustPluginController.isBuiltIn(it.value.id) == builtIn }
-            if (entries.isEmpty()) continue
-            items.add(UItem.asHeader(getString(if (builtIn) R.string.RGPluginBuiltIn else R.string.RG_Plugins_Installed)))
-            for ((index, info) in entries) {
+
+        if (builtIn.isNotEmpty()) {
+            items.add(UItem.asHeader(getString(R.string.RGPluginBuiltIn)))
+            for ((index, info) in builtIn) {
+                val failed = PluginHost.failed(info.id)
                 val state = when {
-                    PluginHost.failed(info.id) -> R.string.RGPluginFailed
+                    failed -> R.string.RGPluginFailed
                     info.enabled -> R.string.NotificationsOn
                     else -> R.string.NotificationsOff
                 }
@@ -74,17 +126,11 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
             }
             items.add(UItem.asShadow(null))
         }
-        items.add(UItem.asButton(4, R.drawable.settings_filled_solar, getString(R.string.RGPluginPacks)))
-        items.add(UItem.asShadow(null))
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
-            1 -> PluginImport.document(this, REQUEST)
-            2 -> RustPluginInstallSheet.fromLink(this)
-            3 -> PluginDialogs.input(this, getString(R.string.RGPluginSource), multi = true,
-                limit = 128 * 1024, button = R.string.Open) { RustPluginInstallSheet.preview(this, it.toByteArray()) }
-            4 -> presentFragment(IconPacksPreferencesEntry())
+            1 -> showAddSheet()
             else -> plugins.getOrNull(item.id - 100)?.let { presentFragment(RustPluginSettingsActivity(it)) }
         }
     }
@@ -95,5 +141,8 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         PluginImport.file(this, data?.data ?: return, PluginStore.MAX_BYTES) { RustPluginInstallSheet.preview(this, it) }
     }
 
-    companion object { private const val REQUEST = 7419 }
+    companion object {
+        private const val REQUEST = 7419
+        private const val MENU_ADD = 10
+    }
 }

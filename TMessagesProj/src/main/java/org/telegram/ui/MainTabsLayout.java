@@ -370,8 +370,9 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
                     selectorRectF.inset(dp(2.5f), dp(3.5f));
                 }
                 final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
-                selectorPaint.setColor(isMaterialMainTabs() ? InterfaceStyle.materialIndicator() :
-                        Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
+                final boolean isDarkTabs = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                selectorPaint.setColor(isMaterialMainTabs() ? InterfaceStyle.materialIndicator()
+                        : (isDarkTabs ? 0x42000000 : 0x16000000));
                 canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
             }
         }

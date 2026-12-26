@@ -210,7 +210,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         nameView.setText(uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.getAppName());
         nameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20);
         nameView.setTypeface(AndroidUtilities.bold());
-        nameView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        uz.unnarsx.cherrygram.core.helpers.ThemeBind.textColor(nameView, Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
         nameView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         card.addView(nameView, org.telegram.ui.Components.LayoutHelper.createLinear(
                 org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
@@ -218,7 +218,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         android.widget.TextView versionView = new android.widget.TextView(context);
         versionView.setText("v" + BuildVars.BUILD_VERSION_STRING);
         versionView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
-        versionView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        uz.unnarsx.cherrygram.core.helpers.ThemeBind.textColor(versionView, Theme.key_windowBackgroundWhiteGrayText, getResourceProvider());
         versionView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         card.addView(versionView, org.telegram.ui.Components.LayoutHelper.createLinear(
                 org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT));

@@ -21,16 +21,16 @@ public class BlurredBackgroundProviderImpl {
     public static BlurredBackgroundProvider mainTabs(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {
-                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.68f : 0.74f;
+                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.72f : 0.78f;
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
-            .setStrokeColorTop(0x11000000, 0x05FFFFFF)
-            .setStrokeColorBottom(0x20000000, 0x08FFFFFF)
-            .setShadowColor(0x20000000, 0x00000000)
+            .setStrokeColorTop(0x18000000, 0x28FFFFFF)
+            .setStrokeColorBottom(0x24000000, 0x16FFFFFF)
+            .setShadowColor(0x20000000, 0x24000000)
             .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
-            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .setStrokeWidth(dpf2(0.5f), dpf2(0.65f))
             .build();
     }
 

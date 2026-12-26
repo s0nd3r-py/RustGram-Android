@@ -934,6 +934,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 canvas.clipPath(topBlurCornerRegions);
                 canvas.saveLayer(cx - radius, y, cx + radius, y + radius, null);
                 iBlur3SourceGlassFrosted.draw(canvas, cx - radius, y, cx + radius, y + radius);
+                final int savedCornerAlpha = blurScrimPaint.getAlpha();
+                blurScrimPaint.setAlpha(Math.min(255, (int) (savedCornerAlpha * 0.85f)));
+                canvas.drawRect(cx - radius, y, cx + radius, y + radius, blurScrimPaint);
+                blurScrimPaint.setAlpha(savedCornerAlpha);
                 canvas.translate(cx, y);
                 canvas.drawCircle(0, 0, radius, topBlurCornerFadePaint);
                 canvas.restore();
@@ -1046,7 +1050,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         dp(22),
                         dp(18),
                         0.10f,
-                        isThemeLight ? 0.85f : 0.65f,
+                        isThemeLight ? 0.45f : 0.05f,
                         0.55f
                 );
                 if (drawn) {
@@ -2632,7 +2636,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         dialogCell.setSliding(false);
                     } else {
                         dialogCell.setSliding(true);
-                        return makeMovementFlags(0, ItemTouchHelper.LEFT);
+                        return makeMovementFlags(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
                     }
                 }
             }
@@ -2692,6 +2696,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
                 TLRPC.Dialog dialog = getMessagesController().dialogs_dict.get(dialogId);
                 if (dialog == null) {
+                    return;
+                }
+
+                if (direction == ItemTouchHelper.RIGHT && !getMessagesController().isPromoDialog(dialogId, false) && folderId == 0) {
+                    ArrayList<Long> selectedDialogs = new ArrayList<>();
+                    selectedDialogs.add(dialogId);
+                    canReadCount = dialog.unread_count > 0 || dialog.unread_mark ? 1 : 0;
+                    performSelectedDialogsAction(selectedDialogs, canReadCount > 0 ? read : pin, true, false);
                     return;
                 }
 

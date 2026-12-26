@@ -162,9 +162,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
+            final boolean isDarkTab = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
             paintCounterBackground.setColor(isMaterialMainTab()
                     ? Theme.multAlpha(InterfaceStyle.materialIndicator(), alpha)
-                    : Theme.multAlpha(colorSelected, 0.09f * alpha));
+                    : Theme.multAlpha(isDarkTab ? 0x42000000 : 0x16000000, alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             tmpRectF.inset(dpf2(2.5f), dpf2(3.5f));
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
@@ -218,7 +219,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             } else {
                 final boolean material = isMaterialMainTab();
                 final int color = material ? Theme.getColor(Theme.key_chats_unreadCounter, resourcesProvider)
-                        : Theme.getColor(foldersAtBottom ? Theme.key_actionBarTabLine : Theme.key_telegram_color);
+                        : Theme.getColor(foldersAtBottom ? Theme.key_actionBarTabLine : Theme.key_fill_RedNormal);
                 final float error = isHasCounterErrorAnimator.getFloatValue();
                 final int background = ColorUtils.blendARGB(color, Theme.getColor(Theme.key_fill_RedNormal), error);
                 paintCounterBackground.setColor(background);

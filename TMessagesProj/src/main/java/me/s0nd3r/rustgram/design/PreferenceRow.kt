@@ -57,10 +57,14 @@ object SettingsTypography {
         var applied = false
         InterfaceStyle.observe(cell) {
             val material = InterfaceStyle.isMaterial()
-            if (material || applied) {
+            val miuix = InterfaceStyle.isMiuix()
+            if (material || miuix || applied) {
                 if (material) {
                     text.typeface = title()
                     text.setTextSize(TypedValue.COMPLEX_UNIT_SP, MaterialExpressiveTokens.TITLE_MEDIUM.toFloat())
+                } else if (miuix) {
+                    text.typeface = RustFontController.getBoldTypefaceOrNull() ?: originalFont
+                    text.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalSize)
                 } else {
                     text.typeface = originalFont
                     text.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalSize)
@@ -72,7 +76,7 @@ object SettingsTypography {
                     margins.rightMargin = end
                     text.layoutParams = margins
                 }
-                applied = material
+                applied = material || miuix
             }
         }
     }

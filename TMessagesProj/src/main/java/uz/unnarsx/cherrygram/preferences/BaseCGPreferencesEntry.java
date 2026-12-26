@@ -126,7 +126,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                 lastToolbarBottom = toolbarBottom;
                 lastScrollOffset = currentScroll;
                 // Refresh glass before drawing children to eliminate the 1-frame stale strip on fast fling.
-                if (changed || (listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating()))) {
+                if (changed) {
                     glassEngine.invalidate();
                 }
                 super.dispatchDraw(canvas);

@@ -801,7 +801,7 @@ fn apply_bubble(out: &mut AndroidColors, p: &Palette<'_>, outgoing: bool, plain:
             "chat_outBubbleSelected",
         ),
         (
-            "reactionInactiveBg",
+            "reactionActiveBg",
             "chat_inReactionButtonBackground",
             "chat_outReactionButtonBackground",
         ),
@@ -821,16 +821,21 @@ fn apply_bubble(out: &mut AndroidColors, p: &Palette<'_>, outgoing: bool, plain:
             p.color(&format!("{prefix}.{field}")),
         );
     }
-    // Swift's bubble shadow is optional. Do not invent one when omitted.
-    if let Some(color) = p.explicit(&format!("{prefix}.shadow.color")) {
-        out.insert(
-            if outgoing {
-                "chat_outBubbleShadow"
-            } else {
-                "chat_inBubbleShadow"
-            },
-            color,
-        );
+    // Swift's bubble shadow is optional; fall back to an explicit stroke border.
+    if let Some(color) = p
+        .explicit(&format!("{prefix}.shadow.color"))
+        .or_else(|| p.explicit(&format!("{prefix}.stroke")))
+    {
+        if ((color as u32) >> 24) != 0 {
+            out.insert(
+                if outgoing {
+                    "chat_outBubbleShadow"
+                } else {
+                    "chat_inBubbleShadow"
+                },
+                color,
+            );
+        }
     }
 }
 
@@ -887,9 +892,40 @@ fn apply_surfaces(out: &mut AndroidColors, p: &Palette<'_>, plain: bool) {
     out.insert("player_button", p.color("root.navBar.button"));
     out.insert("profile_actionIcon", p.color("root.navBar.button"));
     out.insert("chat_inFileBackground", p.color("list.itemHighlightedBg"));
-    out.insert("chat_outFileBackground", p.color("chat.message.outgoing.bubble.withWp.bg"));
+    let out_variant = if plain { "withoutWp" } else { "withWp" };
+    let out_bg = p.color(&format!("chat.message.outgoing.bubble.{out_variant}.bg"));
+    let out_fg = p.color("chat.message.outgoing.primaryText");
+    let out_card = mix_rgb(out_bg, out_fg, 0.08, ((out_bg as u32) >> 24).max(200));
+    out.insert("chat_outFileBackground", out_card);
     out.insert("chat_inCodeBackground", p.color("list.itemHighlightedBg"));
-    out.insert("chat_outCodeBackground", p.color("chat.message.outgoing.bubble.withWp.bg"));
+    out.insert("chat_outCodeBackground", out_card);
+    let modal_blocks = p
+        .explicit("list.modalBlocksBg")
+        .map(|c| alpha_blend(c, blocks))
+        .unwrap_or(blocks);
+    let modal_card = p
+        .explicit("list.itemModalBlocksBg")
+        .map(|c| alpha_blend(c, modal_blocks))
+        .unwrap_or(card);
+    if modal_card == card {
+        let lift_target = if relative_luminance(card) < 0.179 {
+            0xFFFF_FFFFu32 as i32
+        } else {
+            0xFF00_0000u32 as i32
+        };
+        out.insert("dialogBackground", mix_rgb(card, lift_target, 0.04, 255));
+        if p.explicit("contextMenu.background").is_none() {
+            out.insert(
+                "actionBarDefaultSubmenuBackground",
+                mix_rgb(card, lift_target, 0.08, 255),
+            );
+        }
+    } else {
+        out.insert("dialogBackground", modal_card);
+    }
+    if modal_blocks != blocks {
+        out.insert("dialogBackgroundGray", modal_blocks);
+    }
     let header = alpha_blend(
         p.pick(&["root.navBar.opaqueBackground", "root.navBar.background"]),
         list,
