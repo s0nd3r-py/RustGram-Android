@@ -3017,6 +3017,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (userId > 0) {
             me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.prepareAccount(currentAccount);
+            if (myProfile) {
+                me.s0nd3r.rustgram.presence.RustPresenceSync.restoreOwnCosmeticsAsync(currentAccount);
+            }
             NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         }
         return true;

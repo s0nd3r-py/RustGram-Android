@@ -51,6 +51,7 @@ public final class ProfileCustomizationActivity extends BannerAndActivityPrefere
         if (!super.onFragmentCreate()) return false;
         uid = getUserConfig().getClientUserId();
         RustCosmeticsManager.prepareAccount(currentAccount);
+        me.s0nd3r.rustgram.presence.RustPresenceSync.restoreOwnCosmeticsAsync(currentAccount);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         getNotificationCenter().addObserver(this, NotificationCenter.mainUserInfoChanged);
         if (RustCosmeticsManager.isEnabled()) RustCosmeticsManager.fetchCatalogAsync(catalog -> Unit.INSTANCE);

@@ -121,6 +121,7 @@ object RustCosmeticsSheets {
                         return@setOnClickListener
                     }
                     if (RustCosmeticsManager.saveLocal(account, data)) {
+                        me.s0nd3r.rustgram.presence.RustPresenceSync.syncCosmeticsAsync(account, data)
                         sheet.dismiss()
                         onApplied?.invoke()
                     }

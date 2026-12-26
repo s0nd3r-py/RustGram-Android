@@ -659,6 +659,14 @@ object RustPresenceSync {
             val badge = parseBadgeJson(badgeObj)
             updateBadgeCacheEntry(userId, badge, origin, hasBadgeField = root.has("badge"))
 
+            root.optJSONObject("cosmetics")?.let { cObj ->
+                parseCosmeticsBackup(userId, cObj)?.let { restored ->
+                    AndroidUtilities.runOnUIThread {
+                        me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(restored)
+                    }
+                }
+            }
+
             RemoteProfileData(userId, banner, presence, badge)
         } catch (_: Throwable) {
             null
@@ -1149,6 +1157,108 @@ object RustPresenceSync {
             }
             if (ok && autoColors != null && current()) prefs.markAutoBannerSynced(url, autoColors)
             if (!ok) Log.w(TAG, "Banner settings sync failed")
+        }
+    }
+
+    private fun parseCosmeticsBackup(
+        expectedUid: Long,
+        obj: JSONObject
+    ): me.s0nd3r.rustgram.cosmetics.UserCosmetics? {
+        if (expectedUid <= 0L) return null
+        val uidStr = obj.optString("uid", "")
+        if (uidStr.isNotEmpty() && uidStr != expectedUid.toString()) return null
+        val font = obj.optString("font", "default").ifEmpty { "default" }
+        val color = obj.optString("color", "")
+        val color2 = if (color.isNotEmpty()) obj.optString("color2", "") else ""
+        val shape = obj.optString("avatar_shape", "circle").ifEmpty { "circle" }
+        val effect = obj.optString("banner_effect", "none").ifEmpty { "none" }
+        val updated = obj.optLong("updated_at", 0L)
+        if (updated <= 0L) return null
+        val builtin = me.s0nd3r.rustgram.cosmetics.CosmeticsDefaults.catalog
+        if (builtin.fonts.none { it.id == font } || builtin.shapes.none { it.id == shape } ||
+            builtin.effects.none { it.id == effect }) return null
+        return me.s0nd3r.rustgram.cosmetics.UserCosmetics(expectedUid, font, color, color2, shape, effect, updated)
+    }
+
+    /** Persist the user's own cosmetics selection (font, color, gradient, shape, banner effect) to rustgram-sync. */
+    @JvmStatic
+    fun syncCosmeticsAsync(account: Int, data: me.s0nd3r.rustgram.cosmetics.UserCosmetics) {
+        val url = getWorkerUrl()
+        val myUid = UserConfig.getInstance(account).clientUserId
+        if (url.isEmpty() || myUid <= 0L || myUid != data.uid) return
+        val payload = JSONObject().apply {
+            put("font", data.font)
+            put("color", data.color)
+            put("color2", if (data.color.isNotEmpty()) data.color2 else "")
+            put("avatar_shape", data.avatarShape)
+            put("banner_effect", data.bannerEffect)
+        }.toString()
+        fun current(): Boolean = url == getWorkerUrl() && UserConfig.getInstance(account).clientUserId == myUid
+        transportQueue.postRunnable {
+            if (!current()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: run {
+                Log.w(TAG, "syncCosmeticsAsync skipped: no session token")
+                return@postRunnable
+            }
+            if (!current()) return@postRunnable
+            val raw = httpFallbackBytes(
+                method = "PUT",
+                path = "/v1/cosmetics/me",
+                bodyBytes = payload.toByteArray(Charsets.UTF_8),
+                bearer = token,
+                extraHeaders = mapOf("Content-Type" to "application/json"),
+                retryOn401OwnerUid = myUid,
+                origin = url,
+                stillAllowed = ::current
+            )?.let { String(it, Charsets.UTF_8) } ?: return@postRunnable
+            val saved = try {
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) null
+                else root.optJSONObject("cosmetics")?.let { parseCosmeticsBackup(myUid, it) }
+            } catch (_: Throwable) {
+                null
+            } ?: return@postRunnable
+            if (!current()) return@postRunnable
+            AndroidUtilities.runOnUIThread {
+                if (current()) {
+                    me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(saved, acknowledgeDraft = data)
+                }
+            }
+        }
+    }
+
+    /** Restore the user's own cosmetics from rustgram-sync on fresh login/reinstall. */
+    @JvmStatic
+    fun restoreOwnCosmeticsAsync(account: Int) {
+        val url = getWorkerUrl()
+        val myUid = UserConfig.getInstance(account).clientUserId
+        if (url.isEmpty() || myUid <= 0L) return
+        fun current(): Boolean = url == getWorkerUrl() && UserConfig.getInstance(account).clientUserId == myUid
+        transportQueue.postRunnable {
+            if (!current()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: return@postRunnable
+            if (!current()) return@postRunnable
+            val raw = httpFallbackBytes(
+                method = "GET",
+                path = "/v1/cosmetics/me",
+                bearer = token,
+                retryOn401OwnerUid = myUid,
+                origin = url,
+                stillAllowed = ::current
+            )?.let { String(it, Charsets.UTF_8) } ?: return@postRunnable
+            val restored = try {
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) null
+                else root.optJSONObject("cosmetics")?.let { parseCosmeticsBackup(myUid, it) }
+            } catch (_: Throwable) {
+                null
+            } ?: return@postRunnable
+            if (!current()) return@postRunnable
+            AndroidUtilities.runOnUIThread {
+                if (current()) {
+                    me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(restored)
+                }
+            }
         }
     }
 

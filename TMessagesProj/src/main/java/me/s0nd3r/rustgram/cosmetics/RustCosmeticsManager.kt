@@ -320,6 +320,33 @@ object RustCosmeticsManager {
         return true
     }
 
+    /** Apply cosmetics restored from the user's sync worker without overriding an unsynced draft. */
+    @JvmStatic
+    fun applyRemoteBackup(data: UserCosmetics, acknowledgeDraft: UserCosmetics? = null) {
+        if (data.uid <= 0 || data.updatedAt <= 0L) return
+        val uid = data.uid
+        val existingDraft = local[uid]
+        val ackMatches = acknowledgeDraft != null && existingDraft != null && existingDraft.data?.sameSelection(acknowledgeDraft) == true
+        if (existingDraft != null && !ackMatches) return
+        val previous = ramCache.get(uid)?.data
+        val changed = previous == null || !previous.sameSelection(data) || ackMatches
+        absent.remove(uid)
+        ramCache.put(uid, CacheEntry(data, System.currentTimeMillis()))
+        if (ackMatches) {
+            local.remove(uid)
+            CherrygramAppearanceConfig.forOwnerUid(uid).saveLocalCosmetics(null)
+        } else if (existingDraft == null) {
+            // Keep a local mirror of the user's own restored style for instant cold start.
+            if (owners.values.contains(uid)) {
+                CherrygramAppearanceConfig.forOwnerUid(uid).saveLocalCosmetics(data)
+            }
+        }
+        if (changed) {
+            publishCache()
+            saveLater()
+        }
+    }
+
     internal fun publish(account: Int, data: UserCosmetics, done: (Int) -> Unit) {
         val uid = owner(account)
         if (uid <= 0 || uid != data.uid || owners[account] != uid) return done(401)

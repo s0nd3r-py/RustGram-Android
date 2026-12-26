@@ -225,6 +225,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public boolean onFragmentCreate() {
         me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.prepareAccount(currentAccount);
+        me.s0nd3r.rustgram.presence.RustPresenceSync.restoreOwnCosmeticsAsync(currentAccount);
         if (me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.isEnabled()) {
             me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.fetchCatalogAsync(catalog -> kotlin.Unit.INSTANCE);
         }

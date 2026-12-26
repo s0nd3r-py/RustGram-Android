@@ -12060,7 +12060,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             if (scroll != 0) {
                 AndroidUtilities.doOnLayout(page.listView, () -> page.listView.scrollBy(0, scroll));
             }
-            page.emptyView.setPadding(0, tabsTop, 0, paddingBottom);
+            page.emptyView.setPadding(0, tabsTop, 0, paddingBottom + (isSelf() && isStoriesView() ? dp(56) : 0));
             if (savedMessagesContainer != null && savedMessagesContainer.getParent() == page) {
                 setTopMargin(savedMessagesContainer, tabsTop + dp(48 + 8));
             }
