@@ -223,6 +223,10 @@ object InterfaceStyle {
         } else null
         if (scheme != null) {
             applyMaterialRoles(colors, scheme, dark, colors.get(Theme.key_chat_inBubble, scheme.surfaceContainer.toArgb()))
+        } else {
+            val dlgBg = colors.get(Theme.key_dialogBackground, colors.get(Theme.key_windowBackgroundWhite, if (dark) 0xff1c1c1e.toInt() else -1))
+            val dlgInk = colors.get(Theme.key_dialogTextBlack, if (dark) -1 else 0xff000000.toInt())
+            colors.put(Theme.key_dialogTopBackground, ColorUtils.blendARGB(dlgBg, dlgInk, if (dark) 0.10f else 0.06f))
         }
         val mi = if (isMiuix()) {
             val defaults = if (dark) miDark() else miLight()
@@ -489,6 +493,17 @@ object InterfaceStyle {
             }
         }
         if (isMiuix()) applyMiuixChrome(colors, dark, if (roles == null) mi.surface.toArgb() else null)
+        // Always theme permission dialog icon header instead of keeping Telegram's blue fallback.
+        if (roles == null) {
+            val headerSurface = if (isMiuix()) {
+                mi.surfaceContainerHigh.toArgb()
+            } else {
+                val dlgBg = colors.get(Theme.key_dialogBackground, colors.get(Theme.key_windowBackgroundWhite, if (dark) 0xff1c1c1e.toInt() else -1))
+                val dlgInk = colors.get(Theme.key_dialogTextBlack, if (dark) -1 else 0xff000000.toInt())
+                ColorUtils.blendARGB(dlgBg, dlgInk, if (dark) 0.10f else 0.06f)
+            }
+            put(headerSurface, Theme.key_dialogTopBackground)
+        }
         // Native/Material overrides can change the bubble colors. Compare the final palette.
         fun link(key: Int, bubble: Int) = ThemeHairline.readableText(colors.get(key), colors.get(bubble))
         put(link(Theme.key_chat_messageLinkIn, Theme.key_chat_inBubble), Theme.key_chat_messageLinkIn)
@@ -548,9 +563,9 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     val surface = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhite)) else null
     val scheme = InterfaceStyle.composeColors(dark)
     val font = Appearance.customFont
-    val family = if (InterfaceStyle.isModern()) {
-        remember(font, InterfaceStyle.revision) { RustFontController.getRegularTypefaceOrNull()?.let { FontFamily(it) } }
-    } else null
+    val family = remember(font, InterfaceStyle.revision) {
+        RustFontController.getRegularTypefaceOrNull()?.let { FontFamily(it) }
+    }
     val pack = Appearance.iconReplacement
     val destinationIcons: (ImageVector) -> Int? = remember(pack, InterfaceStyle.revision) {
         { icon ->

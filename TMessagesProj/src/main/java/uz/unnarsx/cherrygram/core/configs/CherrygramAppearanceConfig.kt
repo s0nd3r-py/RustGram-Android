@@ -459,9 +459,8 @@ object CherrygramAppearanceConfig {
             .putBoolean("RG_PaletteEnabled_v1_$style", id.isNotEmpty()).apply()
     }
     var customFont: Int
-        get() = sharedPreferences.getInt("RG_CustomFont_v2",
-            if (InterfaceStyle.current() == UI_STYLE_AIOS) RustFontController.FONT_UNBOUNDED else RustFontController.FONT_DEFAULT)
-        set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v2", value).apply()
+        get() = sharedPreferences.getInt("RG_CustomFont_v3", RustFontController.FONT_UNBOUNDED)
+        set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v3", value).apply()
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
     @Volatile
     var avatarShape = sharedPreferences.getInt("RG_AvatarShape_v2", 2)

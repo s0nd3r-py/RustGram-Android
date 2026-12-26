@@ -182,8 +182,12 @@ public class DialogsEmptyCell extends LinearLayout {
                 }
             }
             if (prevIcon != icon) {
-                imageView.setAnimation(icon, 100, 100);
-                imageView.playAnimation();
+                if (icon == R.raw.utyan_newborn) {
+                    me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(imageView, currentAccount, 1, 100, icon);
+                } else {
+                    imageView.setAnimation(icon, 100, 100);
+                    imageView.playAnimation();
+                }
                 prevIcon = icon;
             }
         } else {

@@ -774,8 +774,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     private View createEmptySearchView(Context context) {
         RLottieImageView sticker = new RLottieImageView(context);
-        sticker.setAnimation(R.raw.utyan_empty, 130, 130);
-        sticker.playAnimation();
+        me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(sticker, currentAccount, 5, 130, R.raw.utyan_empty);
 
         TextView title = new TextView(context);
         title.setText(getString(R.string.SearchEmptyViewTitle2));

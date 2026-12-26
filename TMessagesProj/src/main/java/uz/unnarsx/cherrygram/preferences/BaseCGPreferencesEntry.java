@@ -311,6 +311,19 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         setActionBarVisibilityFactor(barFactor);
     }
 
+    private android.graphics.drawable.GradientDrawable materialBarBg;
+    private void applyMaterialBarColor(int color) {
+        if (materialBarBg == null) {
+            float r = dp(22);
+            materialBarBg = new android.graphics.drawable.GradientDrawable();
+            materialBarBg.setCornerRadii(new float[]{0f, 0f, 0f, 0f, r, r, r, r});
+        }
+        materialBarBg.setColor(color);
+        if (actionBarFadeView.getBackground() != materialBarBg) {
+            actionBarFadeView.setBackground(materialBarBg);
+        }
+    }
+
     private void setActionBarVisibilityFactor(float factor) {
         barFactor = factor;
         if (!needActionBarPadding()) {
@@ -321,7 +334,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
             }
         }
         if (InterfaceStyle.isMaterial()) {
-            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(barSurface, scrolledSurface, factor));
+            applyMaterialBarColor(ColorUtils.blendARGB(barSurface, scrolledSurface, factor));
             actionBarFadeView.setAlpha(needActionBarPadding() ? 1f : factor);
         } else {
             actionBarFadeView.setAlpha(factor);
@@ -330,7 +343,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
 
     private void updateActionBarFadeHeight(int safeTop) {
         if (actionBarFadeView == null) return;
-        final int height = safeTop + currentPreferenceHeight() + dp(24);
+        final int height = safeTop + currentPreferenceHeight() + (InterfaceStyle.isMaterial() ? 0 : dp(24));
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;

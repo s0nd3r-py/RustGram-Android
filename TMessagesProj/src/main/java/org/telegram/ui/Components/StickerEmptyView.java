@@ -280,28 +280,36 @@ public class StickerEmptyView extends FrameLayout implements NotificationCenter.
     }
 
     private void setSticker() {
-        if (stickerType == STICKER_TYPE_NO_CONTACTS || stickerType == STICKER_TYPE_SEARCH) {
-            stickerView.setImageDrawable(new RLottieDrawable(R.raw.utyan_empty, dp(130), dp(130)));
-            return;
-        }
-
-        String imageFilter = null;
+        String imageFilter = "130_130";
         TLRPC.Document document = null;
         TLRPC.TL_messages_stickerSet set = null;
         if (stickerType == STICKER_TYPE_DONE) {
             document = MediaDataController.getInstance(currentAccount).getEmojiAnimatedSticker("\uD83D\uDC4D");
+            imageFilter = null;
         } else {
-            set = MediaDataController.getInstance(currentAccount).getStickerSetByName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME);
-            if (set == null) {
-                set = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME);
+            // Prefer Clawd pack (t.me/addstickers/Clawdee) across all empty states.
+            set = me.s0nd3r.rustgram.core.ClawdeeStickerHelper.getPack(currentAccount);
+            if (set != null && set.documents != null && !set.documents.isEmpty()) {
+                int idx = Math.floorMod(Math.max(0, stickerType), set.documents.size());
+                document = set.documents.get(idx);
+            } else {
+                MediaDataController.getInstance(currentAccount).loadStickersByEmojiOrName(
+                        me.s0nd3r.rustgram.core.ClawdeeStickerHelper.PACK_NAME, false, set == null);
+                if (stickerType == STICKER_TYPE_NO_CONTACTS || stickerType == STICKER_TYPE_SEARCH) {
+                    stickerView.setImageDrawable(new RLottieDrawable(R.raw.utyan_empty, dp(130), dp(130)));
+                    return;
+                }
+                set = MediaDataController.getInstance(currentAccount).getStickerSetByName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME);
+                if (set == null) {
+                    set = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME);
+                }
+                if (set != null && stickerType >= 0 && stickerType < set.documents.size()) {
+                    document = set.documents.get(stickerType);
+                }
             }
-            if (set != null && stickerType >= 0 && stickerType < set.documents.size()) {
-                document = set.documents.get(stickerType);
-            }
-            imageFilter = "130_130";
         }
 
-        if (!LiteMode.isEnabled(LiteMode.FLAGS_ANIMATED_STICKERS)) {
+        if (imageFilter != null && !LiteMode.isEnabled(LiteMode.FLAGS_ANIMATED_STICKERS)) {
             imageFilter += "_firstframe";
         }
 
@@ -312,7 +320,8 @@ public class StickerEmptyView extends FrameLayout implements NotificationCenter.
             }
 
             ImageLocation imageLocation = ImageLocation.getForDocument(document);
-            stickerView.setImage(imageLocation, imageFilter, "tgs", svgThumb, set);
+            String ext = me.s0nd3r.rustgram.core.ClawdeeStickerHelper.documentExt(document);
+            stickerView.setImage(imageLocation, imageFilter, ext, svgThumb, set);
             if (stickerType == 9 || stickerType == STICKER_TYPE_NO_CONTACTS) {
                 stickerView.getImageReceiver().setAutoRepeat(1);
             } else {
@@ -329,7 +338,8 @@ public class StickerEmptyView extends FrameLayout implements NotificationCenter.
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.diceStickersDidLoad) {
             String name = (String) args[0];
-            if (AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME.equals(name) && getVisibility() == VISIBLE) {
+            if ((me.s0nd3r.rustgram.core.ClawdeeStickerHelper.PACK_NAME.equals(name)
+                    || AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME.equals(name)) && getVisibility() == VISIBLE) {
                 setSticker();
             }
         }

@@ -87,8 +87,8 @@ object PreferenceAppBar {
             val barHeight = inset + rowHeight
             onMaterialBar.accept(materialBar)
             // The native backdrop paints the same scroll transition under plain and searchable bars.
-            val backgroundColor = if (InterfaceStyle.isMaterial()) android.graphics.Color.TRANSPARENT
-                else Theme.getColor(Theme.key_actionBarDefault)
+            // Keep both Material You and MIUIX transparent so the blur/fade curtain shows cleanly behind the text.
+            val backgroundColor = android.graphics.Color.TRANSPARENT
             val current = host
             if (current != null) {
                 current.setBackgroundColor(backgroundColor)
@@ -156,6 +156,7 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
         CompositionLocalProvider(MiContentColor provides MiuixTheme.colorScheme.onSurface) {
             SmallTopAppBar(
                 title = title,
+                color = Color.Transparent,
                 modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.systemBars),
                 defaultWindowInsetsPadding = false,
                 horizontalPadding = 8.dp,

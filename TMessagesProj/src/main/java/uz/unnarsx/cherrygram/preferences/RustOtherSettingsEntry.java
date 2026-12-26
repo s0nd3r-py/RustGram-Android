@@ -21,7 +21,6 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
     private final int botStudioRow = 1;
     private final int diagnosticsRow = 2;
     private final int experimentalRow = 3;
-    private final int supportRow = 4;
     private final int aboutRow = 5;
     private final int proxyRow = 6;
     private final int exportSettingsRow = 7;
@@ -55,9 +54,6 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(importSettingsRow, R.drawable.msg_photo_settings_solar, getString(R.string.CG_ImportSettings)));
         items.add(UItem.asButton(resetSettingsRow, R.drawable.msg_reset_solar, getString(R.string.CG_ResetSettings)).red());
         items.add(UItem.asShadow(null));
-
-        items.add(UItem.asButton(supportRow, R.drawable.filled_star_plus, getString(R.string.DP_Support)));
-        items.add(UItem.asShadow(null));
     }
 
     @Override
@@ -74,8 +70,6 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
             BackupHelper.INSTANCE.importSettings(this);
         } else if (item.id == resetSettingsRow) {
             BackupHelper.INSTANCE.resetSettings(this);
-        } else if (item.id == supportRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(this);
         } else if (item.id == aboutRow) {
             CherrygramPreferencesNavigator.INSTANCE.createAbout(this);
         } else if (item.id == proxyRow) {

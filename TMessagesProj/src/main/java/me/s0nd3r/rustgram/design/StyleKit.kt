@@ -249,7 +249,28 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
         MaterialTheme(colorScheme = requireNotNull(colors), typography = typography,
             shapes = MaterialExpressiveTokens.shapes, content = content)
     } else {
-        MaterialTheme(colorScheme = requireNotNull(colors), typography = rustType, shapes = rustShapes, content = content)
+        val typography = remember(materialFamily) {
+            if (materialFamily == null) return@remember rustType
+            fun TextStyle.withFamily() = copy(fontFamily = materialFamily)
+            rustType.copy(
+                displayLarge = rustType.displayLarge.withFamily(),
+                displayMedium = rustType.displayMedium.withFamily(),
+                displaySmall = rustType.displaySmall.withFamily(),
+                headlineLarge = rustType.headlineLarge.withFamily(),
+                headlineMedium = rustType.headlineMedium.withFamily(),
+                headlineSmall = rustType.headlineSmall.withFamily(),
+                titleLarge = rustType.titleLarge.withFamily(),
+                titleMedium = rustType.titleMedium.withFamily(),
+                titleSmall = rustType.titleSmall.withFamily(),
+                bodyLarge = rustType.bodyLarge.withFamily(),
+                bodyMedium = rustType.bodyMedium.withFamily(),
+                bodySmall = rustType.bodySmall.withFamily(),
+                labelLarge = rustType.labelLarge.withFamily(),
+                labelMedium = rustType.labelMedium.withFamily(),
+                labelSmall = rustType.labelSmall.withFamily()
+            )
+        }
+        MaterialTheme(colorScheme = requireNotNull(colors), typography = typography, shapes = rustShapes, content = content)
     }
 }
 

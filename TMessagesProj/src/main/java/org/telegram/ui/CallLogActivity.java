@@ -188,8 +188,7 @@ public class CallLogActivity extends BaseFragment implements NotificationCenter.
 			this.progressView = progressView;
 
 			imageView = new RLottieImageView(context);
-			imageView.setAnimation(R.raw.utyan_call, 110, 110);
-			imageView.setAutoRepeat(false);
+			me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(imageView, currentAccount, 3, 110, R.raw.utyan_call);
 			addView(imageView, LayoutHelper.createFrame(110, 110, Gravity.CENTER, 52, 17, 52, 60));
 			imageView.setOnClickListener(v -> {
 				if (!imageView.isPlaying()) {

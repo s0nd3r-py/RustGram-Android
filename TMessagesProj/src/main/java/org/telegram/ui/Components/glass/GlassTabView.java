@@ -161,11 +161,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     protected void dispatchDraw(@NonNull Canvas canvas) {
         final float viewWidth = hasVisualWidth ? visualWidth : getWidth();
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
-        if (selectedFactor > 0 && !skipDrawSelector) {
+        if (selectedFactor > 0 && !skipDrawSelector && !InterfaceStyle.isModern()) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
             final boolean isDarkTab = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            paintCounterBackground.setColor(isMaterialMainTab()
-                    ? Theme.multAlpha(InterfaceStyle.materialIndicator(), alpha)
+            final boolean isIos = InterfaceStyle.isIos();
+            paintCounterBackground.setColor(isIos
+                    ? Theme.multAlpha(isDarkTab ? 0x26FFFFFF : 0x52FFFFFF, alpha)
                     : Theme.multAlpha(isDarkTab ? 0x42000000 : 0x16000000, alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             tmpRectF.inset(dpf2(2.5f), dpf2(3.5f));
@@ -174,10 +175,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             canvas.save();
             canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
             canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
-            if (!isMaterialMainTab() && InterfaceStyle.isIos()) {
+            if (isIos) {
                 paintIosLensRim.setStyle(Paint.Style.STROKE);
-                paintIosLensRim.setStrokeWidth(dpf2(0.85f));
-                paintIosLensRim.setColor(Theme.multAlpha(isDarkTab ? 0x33FFFFFF : 0x55FFFFFF, alpha));
+                paintIosLensRim.setStrokeWidth(dpf2(0.95f));
+                paintIosLensRim.setColor(Theme.multAlpha(isDarkTab ? 0x44FFFFFF : 0x80FFFFFF, alpha));
                 canvas.drawRoundRect(tmpRectF, r, r, paintIosLensRim);
             }
             canvas.restore();

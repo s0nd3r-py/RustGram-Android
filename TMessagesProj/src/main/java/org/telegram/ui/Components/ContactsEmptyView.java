@@ -100,7 +100,7 @@ public class ContactsEmptyView extends LinearLayout {
     }
 
     private void setSticker() {
-        stickerView.setImageDrawable(new RLottieDrawable(R.raw.utyan_empty, dp(110), dp(110)));
+        me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(stickerView, currentAccount, 2, 110, R.raw.utyan_empty);
     }
 
     @Override

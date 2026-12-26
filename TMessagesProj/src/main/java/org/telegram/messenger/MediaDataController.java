@@ -214,6 +214,7 @@ public class MediaDataController extends BaseController {
         loadRepliesOfDraftReplies(replyMessageOwners);
 
         loadStickersByEmojiOrName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME, false, true);
+        me.s0nd3r.rustgram.core.ClawdeeStickerHelper.preload(currentAccount);
         loadEmojiThemes();
         loadRecentAndTopReactions(false);
         loadAvatarConstructor(false);

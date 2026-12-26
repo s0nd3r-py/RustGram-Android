@@ -61,12 +61,23 @@ public class StickerImageView extends BackupImageView implements NotificationCen
         TLRPC.Document document = null;
         TLRPC.TL_messages_stickerSet set = null;
 
-        set = MediaDataController.getInstance(currentAccount).getStickerSetByName(stickerPackName);
+        String pack = AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME.equals(stickerPackName)
+                ? me.s0nd3r.rustgram.core.ClawdeeStickerHelper.PACK_NAME : stickerPackName;
+        set = MediaDataController.getInstance(currentAccount).getStickerSetByName(pack);
         if (set == null) {
-            set = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(stickerPackName);
+            set = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(pack);
         }
-        if (set != null && set.documents.size() > stickerNum) {
-            document = set.documents.get(stickerNum);
+        if (set != null && set.documents != null && !set.documents.isEmpty()) {
+            document = set.documents.get(Math.floorMod(stickerNum, set.documents.size()));
+        } else if (!pack.equals(stickerPackName)) {
+            MediaDataController.getInstance(currentAccount).loadStickersByEmojiOrName(pack, false, set == null);
+            set = MediaDataController.getInstance(currentAccount).getStickerSetByName(stickerPackName);
+            if (set == null) {
+                set = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(stickerPackName);
+            }
+            if (set != null && set.documents.size() > stickerNum) {
+                document = set.documents.get(stickerNum);
+            }
         }
         imageFilter = "130_130";
 
@@ -80,7 +91,7 @@ public class StickerImageView extends BackupImageView implements NotificationCen
 
         if (document != null) {
             ImageLocation imageLocation = ImageLocation.getForDocument(document);
-            setImage(imageLocation, imageFilter, "tgs", svgThumb, set);
+            setImage(imageLocation, imageFilter, me.s0nd3r.rustgram.core.ClawdeeStickerHelper.documentExt(document), svgThumb, set);
         } else {
             imageReceiver.clearImage();
             MediaDataController.getInstance(currentAccount).loadStickersByEmojiOrName(stickerPackName, false, set == null);

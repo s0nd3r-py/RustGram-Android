@@ -64,9 +64,7 @@ public class ChatBigEmptyView extends LinearLayout {
             addView(statusTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
         } else {
             RLottieImageView imageView = new RLottieImageView(context);
-            imageView.setAutoRepeat(true);
-            imageView.setAnimation(R.raw.utyan_saved_messages, 120, 120);
-            imageView.playAnimation();
+            me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(imageView, org.telegram.messenger.UserConfig.selectedAccount, 0, 120, R.raw.utyan_saved_messages);
             addView(imageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 2, 0, 0));
         }
 

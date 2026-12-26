@@ -24,9 +24,21 @@ public final class RustBannerPhoto {
     private int fadeHeight, scrimHeight;
 
     public static LinearGradient newFade() {
-        return new LinearGradient(0, 0.20f, 0, 0.62f,
-                new int[]{Color.TRANSPARENT, 0x40000000, 0xC8000000, Color.BLACK},
-                new float[]{0f, 0.42f, 0.80f, 1f}, Shader.TileMode.CLAMP);
+        // Smoothstep-sampled 9-stop ramp eliminates Mach-band stripe across colored backdrops.
+        return new LinearGradient(0, 0.18f, 0, 0.68f,
+                new int[]{
+                    Color.TRANSPARENT,
+                    0x0A000000,
+                    0x24000000,
+                    0x4A000000,
+                    0x7A000000,
+                    0xAA000000,
+                    0xD2000000,
+                    0xEE000000,
+                    Color.BLACK
+                },
+                new float[]{0f, 0.14f, 0.28f, 0.42f, 0.56f, 0.70f, 0.82f, 0.92f, 1f},
+                Shader.TileMode.CLAMP);
     }
 
     public void clear() {
@@ -42,7 +54,7 @@ public final class RustBannerPhoto {
         // would otherwise stretch the outermost pixel over the uncovered area.
         if (Build.VERSION.SDK_INT < 28 || !canvas.isHardwareAccelerated()
                 || !(bounds.left <= 0.01f && bounds.top <= 0.01f && bounds.right >= width - 0.01f
-                && bounds.bottom >= height * 0.62f - 0.01f)) {
+                && bounds.bottom >= height * 0.68f - 0.01f)) {
             return false;
         }
         boolean changed = bitmap != image;
@@ -63,9 +75,9 @@ public final class RustBannerPhoto {
             fade.setLocalMatrix(transform);
         }
         if (changed || scrimHeight != top) {
-            // Combine the two black scrims. Top opacity = 40 + 80 * (255 - 40) / 255.
-            LinearGradient scrim = new LinearGradient(0, 0, 0, top,
-                    0x6B000000, 0x28000000, Shader.TileMode.CLAMP);
+            // Fade top scrim smoothly to fully transparent so no dark band meets the colored backdrop.
+            LinearGradient scrim = new LinearGradient(0, 0, 0, Math.max(top, height * 0.42f),
+                    0x66000000, 0x00000000, Shader.TileMode.CLAMP);
             ComposeShader shaded = new ComposeShader(texture, scrim, PorterDuff.Mode.SRC_OVER);
             paint.setShader(new ComposeShader(shaded, fade, PorterDuff.Mode.DST_OUT));
             scrimHeight = top;

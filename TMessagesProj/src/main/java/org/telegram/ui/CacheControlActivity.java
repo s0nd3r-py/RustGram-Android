@@ -1963,10 +1963,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             super(context);
 
             imageView = new RLottieImageView(context);
-            imageView.setAutoRepeat(true);
-            imageView.setAnimation(R.raw.utyan_cache, 150, 150);
+            me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(imageView, currentAccount, 4, 150, R.raw.utyan_cache);
             addView(imageView, LayoutHelper.createFrame(150, 150, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 16, 0, 0));
-            imageView.playAnimation();
 
             percentsTextView = new AnimatedTextView(context, false, true, true);
             percentsTextView.setAnimationProperties(.35f, 0, 120, CubicBezierInterpolator.EASE_OUT);

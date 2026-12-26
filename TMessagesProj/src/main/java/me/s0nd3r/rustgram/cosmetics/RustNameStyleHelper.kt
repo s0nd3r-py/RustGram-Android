@@ -126,15 +126,29 @@ object RustNameStyleHelper {
 
     @JvmStatic
     fun applyToTextView(view: TextView, data: UserCosmetics, fallbackColor: Int, fallbackTypeface: Typeface) {
-        if (view.typeface !== fallbackTypeface) view.typeface = fallbackTypeface
+        val face = nameTypeface(data) ?: fallbackTypeface
+        if (view.typeface !== face) view.typeface = face
         if (view.currentTextColor != fallbackColor) view.setTextColor(fallbackColor)
         val source = view.text
         val previous = (source as? Spanned)?.getSpans(0, source.length, NameSpan::class.java)
-        if (previous?.singleOrNull()?.matches(data, view.paint) == true) return
         val name = if (previous.isNullOrEmpty()) source else SpannableString(source).apply {
             for (span in previous) removeSpan(span)
         }
-        val styled = styledName(name, data, view.paint, Int.MAX_VALUE)
-        if (styled !== source) view.text = styled
+        val plain = name?.toString().orEmpty()
+        val hasGradient = data.nameColor != 0 && data.nameColor2 != 0 && data.nameColor != data.nameColor2 && plain.isNotEmpty()
+        if (hasGradient) {
+            // Paint directly on TextView.paint so SingleLine/BoringLayout/Gravity.CENTER always show the gradient.
+            val width = Layout.getDesiredWidth(plain, view.paint).coerceAtLeast(1f)
+            view.paint.shader = LinearGradient(0f, 0f, width, 0f, data.nameColor, data.nameColor2, Shader.TileMode.CLAMP)
+            view.setTextColor(data.nameColor)
+            if (source !== name) view.text = name
+            view.invalidate()
+        } else {
+            if (view.paint.shader != null) view.paint.shader = null
+            if (data.nameColor != 0) view.setTextColor(data.nameColor)
+            val styled = styledName(name, data, view.paint, Int.MAX_VALUE)
+            if (styled !== source) view.text = styled
+            view.invalidate()
+        }
     }
 }

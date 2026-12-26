@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.annotation.SuppressLint;
@@ -354,6 +355,31 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
         invalidate();
     }
 
+    private final Paint selectorRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float longPressLens;
+    private android.animation.ValueAnimator longPressLensAnimator;
+    private void animateLongPressLens(boolean active) {
+        if (longPressLensAnimator != null) {
+            longPressLensAnimator.cancel();
+            longPressLensAnimator = null;
+        }
+        final float target = active ? 1f : 0f;
+        if (Math.abs(longPressLens - target) < 0.005f) {
+            longPressLens = target;
+            invalidate();
+            return;
+        }
+        longPressLensAnimator = android.animation.ValueAnimator.ofFloat(longPressLens, target);
+        longPressLensAnimator.setDuration(active ? 190 : 240);
+        longPressLensAnimator.setInterpolator(active ? org.telegram.ui.Components.CubicBezierInterpolator.EASE_OUT_QUINT
+                : new android.view.animation.OvershootInterpolator(1.1f));
+        longPressLensAnimator.addUpdateListener(a -> {
+            longPressLens = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        longPressLensAnimator.start();
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (materialContent) return;
@@ -366,14 +392,41 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
                         x - sWidth / 2f, (getHeight() - sHeight) / 2f,
                         x + sWidth / 2f, (getHeight() + sHeight) / 2f
                 );
+                final boolean isIos = InterfaceStyle.isIos();
+                final float lens = longPressLens;
                 if (isForMainTabsCG) {
-                    selectorRectF.inset(dp(2.5f), dp(3.5f));
+                    if (isIos && lens > 0.001f) {
+                        // FlowTab-CMP / iOS 26 Liquid Glass lens: expands taller & wider than the bar while held.
+                        final float expandX = dp(2.5f) - dp(9.5f) * lens;
+                        final float expandY = dp(3.5f) - dp(11.5f) * lens;
+                        selectorRectF.inset(expandX, expandY);
+                    } else {
+                        selectorRectF.inset(dp(2.5f), dp(3.5f));
+                    }
                 }
                 final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
                 final boolean isDarkTabs = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-                selectorPaint.setColor(isMaterialMainTabs() ? InterfaceStyle.materialIndicator()
-                        : (isDarkTabs ? 0x42000000 : 0x16000000));
-                canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
+                if (isMaterialMainTabs()) {
+                    selectorPaint.setColor(InterfaceStyle.materialIndicator());
+                    canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
+                } else if (isIos) {
+                    // Luminous translucent glass pill with specular rim instead of flat dark fill.
+                    final int glassFill = isDarkTabs
+                            ? androidx.core.graphics.ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(32 + 24 * lens))
+                            : androidx.core.graphics.ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(110 + 70 * lens));
+                    selectorPaint.setColor(glassFill);
+                    canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
+                    selectorRimPaint.setStyle(Paint.Style.STROKE);
+                    selectorRimPaint.setStrokeWidth(dpf2(0.85f + 0.55f * lens));
+                    final int rimColor = isDarkTabs
+                            ? androidx.core.graphics.ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(58 + 72 * lens))
+                            : androidx.core.graphics.ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(135 + 85 * lens));
+                    selectorRimPaint.setColor(rimColor);
+                    canvas.drawRoundRect(selectorRectF, r, r, selectorRimPaint);
+                } else {
+                    selectorPaint.setColor(isDarkTabs ? 0x42000000 : 0x16000000);
+                    canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
+                }
             }
         }
 
@@ -616,28 +669,12 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
 
         private void longTouchStart() {
             animatorIsScaled.setValue(true, true);
-
-            /*
-            if (!scaleX.isRunning()) {
-                scaleX.setStartVelocity(-0.45f);
-                scaleY.setStartVelocity(-0.45f);
-            }
-            scaleX.animateToFinalPosition(1.012f);
-            scaleY.animateToFinalPosition(1.012f);
-            */
+            animateLongPressLens(true);
         }
 
         private void longTouchEnd() {
             animatorIsScaled.setValue(false, true);
-
-            /*
-            if (!scaleX.isRunning()) {
-                scaleX.setStartVelocity(0.25f);
-                scaleY.setStartVelocity(0.25f);
-            }
-            scaleX.animateToFinalPosition(1f);
-            scaleY.animateToFinalPosition(1f);
-            */
+            animateLongPressLens(false);
         }
     });
 

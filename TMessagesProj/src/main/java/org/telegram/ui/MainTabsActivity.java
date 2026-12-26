@@ -891,9 +891,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         o.setBlur(true, false);
         o.translate(0, -dp(4));
         o.setGravity(Gravity.LEFT);
-        final ShapeDrawable bg = Theme.createRoundRectDrawable(dp(28), getThemedColor(Theme.key_windowBackgroundWhite));
-        bg.getPaint().setShadowLayer(dp(6), 0, dp(1), Theme.multAlpha(0xFF000000, 0.15f));
-        o.setScrimViewBackground(bg);
+        if (!InterfaceStyle.isModern()) {
+            final ShapeDrawable bg = Theme.createRoundRectDrawable(dp(28), getThemedColor(Theme.key_windowBackgroundWhite));
+            bg.getPaint().setShadowLayer(dp(6), 0, dp(1), Theme.multAlpha(0xFF000000, 0.15f));
+            o.setScrimViewBackground(bg);
+        }
         GlassPopupBackground.apply(o, getResourceProvider());
         o.show();
         return true;
@@ -924,9 +926,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         });*/
         o.setBlur(true, false);
         o.translate(0, -dp(4));
-        final ShapeDrawable bg = Theme.createRoundRectDrawable(dp(28), getThemedColor(Theme.key_windowBackgroundWhite));
-        bg.getPaint().setShadowLayer(dp(6), 0, dp(1), Theme.multAlpha(0xFF000000, 0.15f));
-        o.setScrimViewBackground(bg);
+        if (!InterfaceStyle.isModern()) {
+            final ShapeDrawable bg = Theme.createRoundRectDrawable(dp(28), getThemedColor(Theme.key_windowBackgroundWhite));
+            bg.getPaint().setShadowLayer(dp(6), 0, dp(1), Theme.multAlpha(0xFF000000, 0.15f));
+            o.setScrimViewBackground(bg);
+        }
         GlassPopupBackground.apply(o, getResourceProvider());
         o.show();
         return true;
@@ -1933,6 +1937,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final GlassSettings settings = GlassEngine.getCurrentGlassSettings();
         if (!settings.isBlurEnabled) {
             return null;
+        }
+        if (settings.isLiquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && iBlur3SourceTabGlass != null) {
+            return iBlur3SourceTabGlass;
         }
         return iBlur3SourceTabFrosted;
     }

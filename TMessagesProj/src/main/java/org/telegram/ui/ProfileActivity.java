@@ -2021,7 +2021,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final int bannerH = Math.max(1, y1);
                         // Fade the banner away to reveal the profile backdrop already drawn
                         // below it, including its selected colours and transition progress.
-                        final float fadeEnd = bannerH * 0.62f;
+                        final float fadeEnd = bannerH * 0.68f;
                         final int bannerLayerBottom = Math.min(bannerH, (int) Math.ceil(fadeEnd) + 2);
                         final float expanded = Utilities.clamp01((v - height) / Math.max(1f, dp(88)));
                         final float alpha = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * expanded;
@@ -2069,12 +2069,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                         canvas.drawBitmap(bitmap, null, rustBannerRect, rustBannerPaint);
                                     }
                                 }
-                                // A neutral scrim keeps white names legible over bright photos.
-                                rustScrimPaint.setShader(null);
-                                rustScrimPaint.setColor(0x28000000);
-                                rustScrimPaint.setAlpha(40);
-                                canvas.drawRect(0, 0, w, bannerH, rustScrimPaint);
-                                rustScrimPaint.setAlpha(255);
+                                // Keep only the fading top scrim so no dark stripe meets the colored backdrop.
                                 drawRustTopScrim(canvas, w);
                             }
                             drawRustBannerMask(canvas, w, bannerH);

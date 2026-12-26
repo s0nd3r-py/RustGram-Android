@@ -26,16 +26,26 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
+import okhttp3.ConnectionPool;
+import okhttp3.Dispatcher;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -53,12 +63,29 @@ public class UpdateHelper extends BaseRemoteHelper {
         void onDownloadStateChanged(boolean downloading, int progress, File downloadedFile, String error);
     }
 
+    private static final int DOWNLOAD_BUFFER_SIZE = 256 * 1024;
+    private static final long MIN_PARALLEL_SIZE = 4L * 1024L * 1024L;
+    private static final int PARALLEL_CHUNKS = 6;
+    private static final int MAX_CHUNK_RETRIES = 3;
+
+    private final Dispatcher httpDispatcher = createDispatcher();
     private final OkHttpClient httpClient = new OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
+            .dispatcher(httpDispatcher)
+            .connectionPool(new ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
             .build();
+    private final ExecutorService downloadExecutor = Executors.newFixedThreadPool(PARALLEL_CHUNKS + 1);
+
+    private static Dispatcher createDispatcher() {
+        Dispatcher d = new Dispatcher();
+        d.setMaxRequests(16);
+        d.setMaxRequestsPerHost(8);
+        return d;
+    }
 
     private final CopyOnWriteArraySet<DownloadListener> listeners = new CopyOnWriteArraySet<>();
     private final AtomicBoolean downloading = new AtomicBoolean(false);
@@ -386,7 +413,7 @@ public class UpdateHelper extends BaseRemoteHelper {
         downloadProgress = 0;
         notifyListeners(true, 0, null, null);
 
-        Utilities.globalQueue.postRunnable(() -> {
+        downloadExecutor.execute(() -> {
             File targetFile = getUpdateApkFile(update);
             if (targetFile == null) {
                 downloading.set(false);
@@ -397,54 +424,143 @@ public class UpdateHelper extends BaseRemoteHelper {
             if (parentDir != null) {
                 File[] oldFiles = parentDir.listFiles();
                 if (oldFiles != null) {
+                    String prefix = targetFile.getName();
                     for (File old : oldFiles) {
-                        if (!old.equals(targetFile)) {
+                        if (!old.equals(targetFile) && !old.getName().startsWith(prefix + ".part")) {
                             old.delete();
                         }
                     }
                 }
             }
             File tmpFile = new File(targetFile.getAbsolutePath() + ".tmp");
+            List<File> partFiles = new ArrayList<>();
             try {
-                Request request = new Request.Builder()
-                        .url(update.url)
-                        .header("User-Agent", "RustGram-Android")
-                        .build();
-
-                try (Response response = httpClient.newCall(request).execute()) {
-                    if (!response.isSuccessful() || response.body() == null) {
-                        throw new IllegalStateException("HTTP " + response.code());
+                // Probe final CDN URL, Content-Length, and Range support once (avoids redirect RTTs per chunk).
+                String finalUrl = update.url;
+                long totalBytes = -1L;
+                boolean supportsRanges = false;
+                try {
+                    Request headReq = new Request.Builder()
+                            .url(update.url)
+                            .head()
+                            .header("User-Agent", "RustGram-Android")
+                            .header("Accept-Encoding", "identity")
+                            .build();
+                    try (Response headResp = httpClient.newCall(headReq).execute()) {
+                        if (headResp.isSuccessful()) {
+                            finalUrl = headResp.request().url().toString();
+                            String lenHdr = headResp.header("Content-Length");
+                            if (lenHdr != null) {
+                                try {
+                                    totalBytes = Long.parseLong(lenHdr.trim());
+                                } catch (NumberFormatException ignored) {}
+                            }
+                            String rangeHdr = headResp.header("Accept-Ranges");
+                            supportsRanges = rangeHdr != null && rangeHdr.toLowerCase(Locale.US).contains("bytes");
+                        }
                     }
-                    ResponseBody body = response.body();
-                    long totalBytes = body.contentLength();
-                    long downloadedBytes = 0;
-                    int lastPercent = 0;
+                } catch (Exception ignored) {
+                    // Fall back to byte-range probe below.
+                }
 
-                    try (InputStream in = body.byteStream();
-                         FileOutputStream out = new FileOutputStream(tmpFile)) {
-                        byte[] buf = new byte[32 * 1024];
-                        int read;
-                        while ((read = in.read(buf)) != -1) {
-                            out.write(buf, 0, read);
-                            downloadedBytes += read;
-                            if (totalBytes > 0) {
-                                int percent = (int) Math.min(100, (downloadedBytes * 100L) / totalBytes);
-                                if (percent != lastPercent) {
-                                    lastPercent = percent;
-                                    downloadProgress = percent;
-                                    notifyListeners(true, percent, null, null);
+                if (totalBytes <= 0L || !supportsRanges) {
+                    try {
+                        Request probeReq = new Request.Builder()
+                                .url(finalUrl)
+                                .header("User-Agent", "RustGram-Android")
+                                .header("Accept-Encoding", "identity")
+                                .header("Range", "bytes=0-0")
+                                .build();
+                        try (Response probeResp = httpClient.newCall(probeReq).execute()) {
+                            if (probeResp.code() == 206) {
+                                finalUrl = probeResp.request().url().toString();
+                                String contentRange = probeResp.header("Content-Range");
+                                if (contentRange != null) {
+                                    int slash = contentRange.lastIndexOf('/');
+                                    if (slash >= 0 && slash + 1 < contentRange.length()) {
+                                        try {
+                                            totalBytes = Long.parseLong(contentRange.substring(slash + 1).trim());
+                                            supportsRanges = totalBytes > 0L;
+                                        } catch (NumberFormatException ignored) {}
+                                    }
+                                }
+                            } else if (probeResp.isSuccessful() && probeResp.body() != null) {
+                                finalUrl = probeResp.request().url().toString();
+                                totalBytes = probeResp.body().contentLength();
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+
+                final AtomicLong downloadedTotal = new AtomicLong(0L);
+                final AtomicLong lastNotifyMs = new AtomicLong(0L);
+                final int[] lastPercent = new int[]{0};
+                final long finalTotal = totalBytes;
+                final Runnable reportProgress = () -> {
+                    if (finalTotal <= 0L) return;
+                    long done = downloadedTotal.get();
+                    int percent = (int) Math.min(99, (done * 100L) / finalTotal);
+                    long now = System.currentTimeMillis();
+                    if (percent > lastPercent[0] && (now - lastNotifyMs.get() >= 80L || percent >= 99)) {
+                        lastPercent[0] = percent;
+                        lastNotifyMs.set(now);
+                        downloadProgress = percent;
+                        notifyListeners(true, percent, null, null);
+                    }
+                };
+
+                if (supportsRanges && totalBytes >= MIN_PARALLEL_SIZE) {
+                    int chunks = PARALLEL_CHUNKS;
+                    long chunkSize = (totalBytes + chunks - 1) / chunks;
+                    List<Future<?>> futures = new ArrayList<>(chunks);
+                    final String resolvedUrl = finalUrl;
+                    for (int i = 0; i < chunks; i++) {
+                        long start = i * chunkSize;
+                        if (start >= totalBytes) break;
+                        long end = Math.min(totalBytes - 1, start + chunkSize - 1);
+                        File partFile = new File(targetFile.getAbsolutePath() + ".part" + i);
+                        partFiles.add(partFile);
+                        long expectedLen = end - start + 1;
+                        long existingLen = partFile.exists() ? Math.min(partFile.length(), expectedLen) : 0L;
+                        if (existingLen > 0L) {
+                            downloadedTotal.addAndGet(existingLen);
+                        }
+                        futures.add(downloadExecutor.submit(() -> {
+                            downloadChunkWithRetry(resolvedUrl, partFile, start, end, downloadedTotal, reportProgress);
+                            return null;
+                        }));
+                    }
+                    reportProgress.run();
+                    for (Future<?> f : futures) {
+                        f.get();
+                    }
+                    try (BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(tmpFile), DOWNLOAD_BUFFER_SIZE)) {
+                        byte[] mergeBuf = new byte[DOWNLOAD_BUFFER_SIZE];
+                        for (File part : partFiles) {
+                            try (FileInputStream in = new FileInputStream(part)) {
+                                int n;
+                                while ((n = in.read(mergeBuf)) != -1) {
+                                    out.write(mergeBuf, 0, n);
                                 }
                             }
                         }
                         out.flush();
                     }
+                } else {
+                    downloadSingleWithRetry(finalUrl, tmpFile, totalBytes, downloadedTotal, reportProgress);
                 }
 
+                if (totalBytes > 0L && tmpFile.length() != totalBytes) {
+                    throw new IllegalStateException("Incomplete APK download (" + tmpFile.length() + "/" + totalBytes + ")");
+                }
                 if (targetFile.exists()) {
                     targetFile.delete();
                 }
                 if (!tmpFile.renameTo(targetFile)) {
                     throw new IllegalStateException("Failed to finalize APK");
+                }
+                for (File part : partFiles) {
+                    part.delete();
                 }
                 downloading.set(false);
                 downloadProgress = 100;
@@ -457,6 +573,96 @@ public class UpdateHelper extends BaseRemoteHelper {
                 notifyListeners(false, 0, null, e.getMessage() != null ? e.getMessage() : "Download failed");
             }
         });
+    }
+
+    private void downloadChunkWithRetry(String url, File partFile, long start, long end,
+                                        AtomicLong totalCounter, Runnable reportProgress) throws Exception {
+        long expectedLen = end - start + 1;
+        Exception lastErr = null;
+        for (int attempt = 0; attempt < MAX_CHUNK_RETRIES; attempt++) {
+            long have = partFile.exists() ? partFile.length() : 0L;
+            if (have > expectedLen) {
+                partFile.delete();
+                have = 0L;
+            }
+            if (have == expectedLen) return;
+            try {
+                long reqStart = start + have;
+                Request req = new Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "RustGram-Android")
+                        .header("Accept-Encoding", "identity")
+                        .header("Range", "bytes=" + reqStart + "-" + end)
+                        .build();
+                try (Response resp = httpClient.newCall(req).execute()) {
+                    if (resp.code() != 206 || resp.body() == null) {
+                        throw new IllegalStateException("Range HTTP " + resp.code());
+                    }
+                    try (InputStream in = resp.body().byteStream();
+                         BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(partFile, have > 0L), DOWNLOAD_BUFFER_SIZE)) {
+                        byte[] buf = new byte[DOWNLOAD_BUFFER_SIZE];
+                        int read;
+                        while ((read = in.read(buf)) != -1) {
+                            out.write(buf, 0, read);
+                            totalCounter.addAndGet(read);
+                            reportProgress.run();
+                        }
+                        out.flush();
+                    }
+                }
+                if (partFile.length() == expectedLen) return;
+            } catch (Exception e) {
+                lastErr = e;
+                try {
+                    Thread.sleep(400L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ie;
+                }
+            }
+        }
+        throw lastErr != null ? lastErr : new IllegalStateException("Chunk download failed");
+    }
+
+    private void downloadSingleWithRetry(String url, File tmpFile, long totalBytes,
+                                         AtomicLong totalCounter, Runnable reportProgress) throws Exception {
+        Exception lastErr = null;
+        for (int attempt = 0; attempt < MAX_CHUNK_RETRIES; attempt++) {
+            try {
+                Request req = new Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "RustGram-Android")
+                        .header("Accept-Encoding", "identity")
+                        .build();
+                try (Response resp = httpClient.newCall(req).execute()) {
+                    if (!resp.isSuccessful() || resp.body() == null) {
+                        throw new IllegalStateException("HTTP " + resp.code());
+                    }
+                    totalCounter.set(0L);
+                    try (InputStream in = resp.body().byteStream();
+                         BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(tmpFile), DOWNLOAD_BUFFER_SIZE)) {
+                        byte[] buf = new byte[DOWNLOAD_BUFFER_SIZE];
+                        int read;
+                        while ((read = in.read(buf)) != -1) {
+                            out.write(buf, 0, read);
+                            totalCounter.addAndGet(read);
+                            reportProgress.run();
+                        }
+                        out.flush();
+                    }
+                }
+                if (totalBytes <= 0L || tmpFile.length() == totalBytes) return;
+            } catch (Exception e) {
+                lastErr = e;
+                try {
+                    Thread.sleep(500L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ie;
+                }
+            }
+        }
+        throw lastErr != null ? lastErr : new IllegalStateException("Download failed");
     }
 
     private static final class InstanceHolder {

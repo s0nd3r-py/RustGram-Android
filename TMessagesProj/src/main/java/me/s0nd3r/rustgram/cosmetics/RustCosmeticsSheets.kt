@@ -36,6 +36,7 @@ import org.telegram.ui.Cells.ThemePreviewMessagesCell
 import org.telegram.ui.Components.AvatarDrawable
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.EditTextBoldCursor
+import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView
 
 object RustCosmeticsSheets {
@@ -406,10 +407,55 @@ object RustCosmeticsSheets {
         val picker = Picker(fragment, context, R.string.RG_CosmeticsParticles, onApplied)
         var selected = picker.initial.bannerEffect
         var effectChosen = false
-        val frame = FrameLayout(context).apply { setBackgroundColor(picker.color(Theme.key_featuredStickers_addButton)) }
+
+        // Native rounded Telegram-style profile header preview card (avatar + styled name + live sprites).
+        val account = fragment.currentAccount
+        val user = UserConfig.getInstance(account).currentUser
+        val headerBgTop = if (Theme.isCurrentThemeDark()) 0xFF1E222B.toInt() else picker.color(Theme.key_actionBarDefault)
+        val headerBgBottom = picker.color(Theme.key_dialogBackground)
+        val previewCard = FrameLayout(context).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(headerBgTop, headerBgBottom)
+            ).apply { cornerRadius = dp(18f).toFloat() }
+            clipToOutline = true
+        }
         val particles = RustBannerParticlesView(context).apply { setEffect(selected) }
-        frame.addView(particles, MATCH_PARENT, MATCH_PARENT)
-        picker.root.addView(frame, MATCH_PARENT, dp(96f))
+        previewCard.addView(particles, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16f), dp(18f), dp(16f), dp(16f))
+        }
+        val avatar = org.telegram.ui.Components.BackupImageView(context).apply {
+            val ad = org.telegram.ui.Components.AvatarDrawable()
+            if (user != null) {
+                ad.setInfo(account, user)
+                setForUserOrChat(user, ad)
+            } else {
+                setImageDrawable(ad)
+            }
+            setRoundRadius(dp(34f))
+        }
+        col.addView(avatar, LayoutHelper.createLinear(68, 68, Gravity.CENTER_HORIZONTAL))
+        val nameView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17f)
+            typeface = org.telegram.messenger.AndroidUtilities.bold()
+            gravity = Gravity.CENTER
+            maxLines = 1
+            text = org.telegram.messenger.UserObject.getUserName(user) ?: "RustGram"
+            RustNameStyleHelper.applyToTextView(
+                this,
+                picker.initial,
+                picker.color(Theme.key_dialogTextBlack),
+                org.telegram.messenger.AndroidUtilities.bold()
+            )
+        }
+        col.addView(nameView, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 10, 0, 0))
+        previewCard.addView(col, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        picker.root.addView(previewCard, LayoutHelper.createLinear(MATCH_PARENT, 152, 16f, 8f, 16f, 8f))
+
         val effects = RustCosmeticsManager.currentCatalog.effects
         val cells = mutableMapOf<String, RadioCell>()
         for (effect in effects) {

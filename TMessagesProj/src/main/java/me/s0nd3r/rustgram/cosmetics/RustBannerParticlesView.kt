@@ -4,9 +4,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
@@ -18,13 +23,14 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Lightweight zero-allocation falling particle overlay for profile & settings banners.
+ * Zero-allocation falling particle overlay for profile, settings & effect preview banners.
+ * Pre-renders crisp ARGB sprite bitmaps matching chat SnowflakesEffect fidelity.
  * Automatically pauses when detached, invisible, window unfocused, or in battery saver.
  */
 class RustBannerParticlesView(context: Context) : View(context) {
 
     companion object {
-        private const val MAX_PARTICLES = 24
+        private const val MAX_PARTICLES = 28
         const val EFFECT_NONE = "none"
         const val EFFECT_SNOW = "snow"
         const val EFFECT_SPARKS = "sparks"
@@ -33,8 +39,8 @@ class RustBannerParticlesView(context: Context) : View(context) {
         const val EFFECT_PETALS = "petals"
     }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val petalPath = Path()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dstRect = RectF()
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val rng = Random(42L)
 
@@ -44,8 +50,16 @@ class RustBannerParticlesView(context: Context) : View(context) {
     private val vx = FloatArray(MAX_PARTICLES)
     private val vy = FloatArray(MAX_PARTICLES)
     private val sz = FloatArray(MAX_PARTICLES)
+    private val rot = FloatArray(MAX_PARTICLES)
+    private val vrot = FloatArray(MAX_PARTICLES)
     private val alpha = FloatArray(MAX_PARTICLES)
     private val phase = FloatArray(MAX_PARTICLES)
+    private val variant = IntArray(MAX_PARTICLES)
+
+    private var spriteEffect: String = EFFECT_NONE
+    private var spriteDark: Boolean = false
+    private var spriteA: Bitmap? = null
+    private var spriteB: Bitmap? = null
 
     private var effectId: String = EFFECT_NONE
     private var lastFrameMs: Long = 0L
@@ -96,7 +110,6 @@ class RustBannerParticlesView(context: Context) : View(context) {
         bannerHeight = next
         if (effectId == EFFECT_NONE) return
         if (wasVisible != (next > 0) && isAttachedToWindow) {
-            // Called by the host's onDraw. Register the power receiver outside that frame.
             removeCallbacks(updateVisibility)
             postOnAnimation(updateVisibility)
         }
@@ -138,7 +151,6 @@ class RustBannerParticlesView(context: Context) : View(context) {
     private fun isActive() = effectId != EFFECT_NONE && bannerHeight > 0 && !externallyPaused &&
         visibleToUser && isAttachedToWindow && hasWindowFocus() && visibility == VISIBLE
 
-    // Keep binder calls off the per-frame path, including when the banner is covered.
     private fun refreshAnimation() {
         lastFrameMs = 0L
         val active = isActive()
@@ -165,6 +177,117 @@ class RustBannerParticlesView(context: Context) : View(context) {
 
     private fun shouldAnimate() = isActive() && !powerSave && SharedConfig.animationsEnabled()
 
+    private fun activeCount(): Int = when (effectId) {
+        EFFECT_SNOW -> 26
+        EFFECT_SPARKS -> 22
+        EFFECT_STARS -> 20
+        EFFECT_ASH -> 22
+        EFFECT_PETALS -> 16
+        else -> 0
+    }
+
+    private fun ensureSprites(effect: String, dark: Boolean) {
+        if (spriteEffect == effect && spriteDark == dark && spriteA != null && spriteB != null) return
+        spriteEffect = effect
+        spriteDark = dark
+        spriteA?.recycle()
+        spriteB?.recycle()
+        val s = 64
+        spriteA = createSprite(effect, dark, false, s)
+        spriteB = createSprite(effect, dark, true, s)
+    }
+
+    private fun createSprite(effect: String, dark: Boolean, alt: Boolean, size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val cx = size / 2f
+        val cy = size / 2f
+        val r = size * 0.42f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        when (effect) {
+            EFFECT_SNOW -> {
+                val color = if (dark) 0xFFFFFFFF.toInt() else 0xFFE2E8F0.toInt()
+                if (alt) {
+                    p.shader = RadialGradient(cx, cy, r * 0.65f, color, color and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                    c.drawCircle(cx, cy, r * 0.65f, p)
+                } else {
+                    p.color = color
+                    p.style = Paint.Style.STROKE
+                    p.strokeCap = Paint.Cap.ROUND
+                    p.strokeWidth = size * 0.055f
+                    for (k in 0 until 6) {
+                        val a = Math.toRadians((k * 60).toDouble())
+                        val dx = cos(a).toFloat()
+                        val dy = sin(a).toFloat()
+                        c.drawLine(cx, cy, cx + dx * r, cy + dy * r, p)
+                        val bx = cx + dx * r * 0.60f
+                        val by = cy + dy * r * 0.60f
+                        val bLen = r * 0.28f
+                        val a1 = a + Math.toRadians(45.0)
+                        val a2 = a - Math.toRadians(45.0)
+                        c.drawLine(bx, by, bx + cos(a1).toFloat() * bLen, by + sin(a1).toFloat() * bLen, p)
+                        c.drawLine(bx, by, bx + cos(a2).toFloat() * bLen, by + sin(a2).toFloat() * bLen, p)
+                    }
+                    p.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy, size * 0.07f, p)
+                }
+            }
+            EFFECT_STARS -> {
+                val core = if (dark) 0xFFFFFFFF.toInt() else 0xFFFFF3C4.toInt()
+                val glow = if (alt) 0xFFFFD54F.toInt() else 0xFFE0F2FE.toInt()
+                p.shader = RadialGradient(cx, cy, r * 0.9f, (glow and 0x00FFFFFF) or 0xAA000000.toInt(), glow and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                c.drawCircle(cx, cy, r * 0.9f, p)
+                p.shader = null
+                p.color = core
+                p.style = Paint.Style.FILL
+                val path = Path().apply {
+                    val inner = r * 0.22f
+                    moveTo(cx, cy - r)
+                    quadTo(cx + inner * 0.45f, cy - inner * 0.45f, cx + r, cy)
+                    quadTo(cx + inner * 0.45f, cy + inner * 0.45f, cx, cy + r)
+                    quadTo(cx - inner * 0.45f, cy + inner * 0.45f, cx - r, cy)
+                    quadTo(cx - inner * 0.45f, cy - inner * 0.45f, cx, cy - r)
+                    close()
+                }
+                c.drawPath(path, p)
+            }
+            EFFECT_PETALS -> {
+                val cTop = if (alt) 0xFFFFCDD2.toInt() else 0xFFFFB7C5.toInt()
+                val cBot = if (alt) 0xFFF48FB1.toInt() else 0xFFE57399.toInt()
+                p.shader = LinearGradient(cx, cy - r, cx, cy + r, cTop, cBot, Shader.TileMode.CLAMP)
+                val path = Path().apply {
+                    moveTo(cx, cy + r * 0.85f)
+                    cubicTo(cx - r * 0.95f, cy + r * 0.2f, cx - r * 0.72f, cy - r * 0.75f, cx - r * 0.14f, cy - r * 0.88f)
+                    lineTo(cx, cy - r * 0.62f)
+                    lineTo(cx + r * 0.14f, cy - r * 0.88f)
+                    cubicTo(cx + r * 0.72f, cy - r * 0.75f, cx + r * 0.95f, cy + r * 0.2f, cx, cy + r * 0.85f)
+                    close()
+                }
+                c.drawPath(path, p)
+                p.shader = null
+                p.color = 0x55FFFFFF
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = size * 0.03f
+                p.strokeCap = Paint.Cap.ROUND
+                c.drawLine(cx, cy + r * 0.62f, cx, cy - r * 0.28f, p)
+            }
+            EFFECT_SPARKS -> {
+                val outer = if (alt) 0xFFFF7043.toInt() else 0xFFFFB347.toInt()
+                p.shader = RadialGradient(cx, cy, r * 0.95f,
+                    intArrayOf(0xFFFFFFFF.toInt(), outer, outer and 0x00FFFFFF),
+                    floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+                c.drawCircle(cx, cy, r * 0.95f, p)
+            }
+            else -> { // ash
+                val col = if (dark) { if (alt) 0xFFD1D5DB.toInt() else 0xFF9CA3AF.toInt() }
+                          else { if (alt) 0xFF6B7280.toInt() else 0xFF4B5563.toInt() }
+                p.shader = RadialGradient(cx, cy, r * 0.75f, col, col and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                c.drawCircle(cx, cy, r * 0.75f, p)
+            }
+        }
+        return bmp
+    }
+
     private fun seedParticles(w: Float, h: Float, randomY: Boolean) {
         val count = activeCount()
         for (i in 0 until count) {
@@ -173,50 +296,48 @@ class RustBannerParticlesView(context: Context) : View(context) {
         initialized = true
     }
 
-    private fun activeCount(): Int = when (effectId) {
-        EFFECT_SNOW -> 22
-        EFFECT_SPARKS -> 18
-        EFFECT_STARS -> 20
-        EFFECT_ASH -> 20
-        EFFECT_PETALS -> 14
-        else -> 0
-    }
-
     private fun respawn(i: Int, w: Float, h: Float, randomY: Boolean) {
         px[i] = rng.nextFloat() * w
-        py[i] = if (randomY) rng.nextFloat() * h else -dp(6f).toFloat()
+        py[i] = if (randomY) rng.nextFloat() * h else -dp(14f).toFloat()
         phase[i] = rng.nextFloat() * 6.283185f
+        rot[i] = rng.nextFloat() * 360f
+        variant[i] = if (rng.nextFloat() < 0.5f) 0 else 1
         when (effectId) {
             EFFECT_SPARKS -> {
-                if (!randomY) py[i] = h + dp(4f)
-                vy[i] = -dp(26f + rng.nextFloat() * 34f).toFloat()
+                if (!randomY) py[i] = h + dp(8f)
+                vy[i] = -dp(24f + rng.nextFloat() * 38f).toFloat()
                 vx[i] = dp(-8f + rng.nextFloat() * 16f).toFloat()
-                sz[i] = dp(1.5f + rng.nextFloat() * 2.0f).toFloat()
-                alpha[i] = 0.55f + rng.nextFloat() * 0.45f
+                sz[i] = dp(6f + rng.nextFloat() * 7f).toFloat()
+                vrot[i] = 0f
+                alpha[i] = 0.65f + rng.nextFloat() * 0.35f
             }
             EFFECT_STARS -> {
-                vy[i] = dp(6f + rng.nextFloat() * 10f).toFloat()
+                vy[i] = dp(6f + rng.nextFloat() * 11f).toFloat()
                 vx[i] = dp(-3f + rng.nextFloat() * 6f).toFloat()
-                sz[i] = dp(2.0f + rng.nextFloat() * 2.6f).toFloat()
-                alpha[i] = 0.45f + rng.nextFloat() * 0.55f
+                sz[i] = dp(8f + rng.nextFloat() * 9f).toFloat()
+                vrot[i] = -14f + rng.nextFloat() * 28f
+                alpha[i] = 0.55f + rng.nextFloat() * 0.45f
             }
             EFFECT_ASH -> {
-                vy[i] = dp(12f + rng.nextFloat() * 18f).toFloat()
+                vy[i] = dp(11f + rng.nextFloat() * 17f).toFloat()
                 vx[i] = dp(4f + rng.nextFloat() * 10f).toFloat()
-                sz[i] = dp(1.4f + rng.nextFloat() * 2.2f).toFloat()
-                alpha[i] = 0.30f + rng.nextFloat() * 0.45f
+                sz[i] = dp(5f + rng.nextFloat() * 6f).toFloat()
+                vrot[i] = -20f + rng.nextFloat() * 40f
+                alpha[i] = 0.40f + rng.nextFloat() * 0.45f
             }
             EFFECT_PETALS -> {
-                vy[i] = dp(18f + rng.nextFloat() * 22f).toFloat()
-                vx[i] = dp(-10f + rng.nextFloat() * 20f).toFloat()
-                sz[i] = dp(3.0f + rng.nextFloat() * 2.6f).toFloat()
-                alpha[i] = 0.55f + rng.nextFloat() * 0.40f
+                vy[i] = dp(18f + rng.nextFloat() * 24f).toFloat()
+                vx[i] = dp(-9f + rng.nextFloat() * 18f).toFloat()
+                sz[i] = dp(9f + rng.nextFloat() * 7f).toFloat()
+                vrot[i] = -55f + rng.nextFloat() * 110f
+                alpha[i] = 0.65f + rng.nextFloat() * 0.35f
             }
             else -> { // snow
-                vy[i] = dp(16f + rng.nextFloat() * 22f).toFloat()
+                vy[i] = dp(15f + rng.nextFloat() * 24f).toFloat()
                 vx[i] = dp(-5f + rng.nextFloat() * 10f).toFloat()
-                sz[i] = dp(1.4f + rng.nextFloat() * 2.3f).toFloat()
-                alpha[i] = 0.40f + rng.nextFloat() * 0.50f
+                sz[i] = dp(if (variant[i] == 0) 9f + rng.nextFloat() * 7f else 6f + rng.nextFloat() * 5f).toFloat()
+                vrot[i] = -32f + rng.nextFloat() * 64f
+                alpha[i] = 0.48f + rng.nextFloat() * 0.50f
             }
         }
     }
@@ -232,6 +353,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
             lastFrameMs = 0L
             return
         }
+        ensureSprites(effectId, Theme.isCurrentThemeDark())
         if (!initialized) seedParticles(w, h, true)
 
         val now = SystemClock.uptimeMillis()
@@ -241,24 +363,18 @@ class RustBannerParticlesView(context: Context) : View(context) {
         elapsedMs += elapsed
         val dt = elapsed / 1000f
         val count = activeCount()
-        val isDark = Theme.isCurrentThemeDark()
-        val baseRgb = when (effectId) {
-            EFFECT_SPARKS -> 0xFFB347
-            EFFECT_STARS -> if (isDark) 0xFFE082 else 0xD99018
-            EFFECT_ASH -> if (isDark) 0xB8BDC6 else 0x6B7280
-            EFFECT_PETALS -> if (isDark) 0xFF9EBB else 0xE06088
-            else -> if (isDark) 0xFFFFFF else 0xCBD5E1
-        }
         val tSec = (elapsedMs % 314159L) / 1000f
-        val drift = dp(9f)
-        val edge = dp(8f)
-        val wrap = dp(6f)
-        val fade = minOf(h * 0.25f, dp(32f).toFloat()).coerceAtLeast(1f)
+        val drift = dp(11f)
+        val edge = dp(16f)
+        val wrap = dp(10f)
+        val fadeBottom = minOf(h * 0.28f, dp(36f).toFloat()).coerceAtLeast(1f)
+        val fadeTop = minOf(h * 0.16f, dp(18f).toFloat()).coerceAtLeast(1f)
 
         for (i in 0 until count) {
             if (animate) {
-                px[i] += (vx[i] + sin(tSec * 1.4f + phase[i]) * drift) * dt
+                px[i] += (vx[i] + sin(tSec * 1.35f + phase[i]) * drift) * dt
                 py[i] += vy[i] * dt
+                rot[i] += vrot[i] * dt
                 if (px[i] < -edge) px[i] = w + wrap
                 if (px[i] > w + edge) px[i] = -wrap.toFloat()
                 if (effectId == EFFECT_SPARKS) {
@@ -268,37 +384,27 @@ class RustBannerParticlesView(context: Context) : View(context) {
                 }
             }
 
-            // Disappear with the banner instead of floating over the account labels.
-            if (py[i] >= h || py[i] + sz[i] < 0f) continue
-            var a = alpha[i] * ((h - py[i]) / fade).coerceAtMost(1f)
-            if (effectId == EFFECT_STARS) {
-                a *= 0.55f + 0.45f * sin(tSec * 3.2f + phase[i])
-            }
-            paint.color = ((a * 255f).toInt().coerceIn(0, 255) shl 24) or baseRgb
-            val cx = px[i]
+            val r = sz[i] * 0.5f
             val cy = py[i]
-            val r = sz[i]
+            if (cy - r >= h || cy + r <= 0f) continue
+            val bmp = (if (variant[i] == 0) spriteA else spriteB) ?: continue
 
-            when (effectId) {
-                EFFECT_STARS -> {
-                    paint.strokeWidth = r * 0.55f
-                    canvas.drawLine(cx - r, cy, cx + r, cy, paint)
-                    canvas.drawLine(cx, cy - r, cx, cy + r, paint)
-                }
-                EFFECT_PETALS -> {
-                    petalPath.rewind()
-                    val ang = tSec * 1.8f + phase[i]
-                    val dx = cos(ang) * r
-                    val dy = sin(ang) * r
-                    petalPath.moveTo(cx - dx, cy - dy)
-                    petalPath.quadTo(cx - dy * 0.7f, cy + dx * 0.7f, cx + dx, cy + dy)
-                    petalPath.quadTo(cx + dy * 0.7f, cy - dx * 0.7f, cx - dx, cy - dy)
-                    petalPath.close()
-                    canvas.drawPath(petalPath, paint)
-                }
-                else -> {
-                    canvas.drawCircle(cx, cy, r, paint)
-                }
+            var a = alpha[i] * ((h - cy) / fadeBottom).coerceIn(0f, 1f)
+            if (effectId == EFFECT_SPARKS) {
+                a *= (cy / fadeTop).coerceIn(0.15f, 1f) * (0.72f + 0.28f * sin(tSec * 4.5f + phase[i]))
+            } else if (effectId == EFFECT_STARS) {
+                a *= 0.45f + 0.55f * sin(tSec * 3.0f + phase[i])
+            }
+            paint.alpha = (a * 255f).toInt().coerceIn(0, 255)
+            val cx = px[i]
+            dstRect.set(cx - r, cy - r, cx + r, cy + r)
+            if (vrot[i] != 0f) {
+                val sc = canvas.save()
+                canvas.rotate(rot[i], cx, cy)
+                canvas.drawBitmap(bmp, null, dstRect, paint)
+                canvas.restoreToCount(sc)
+            } else {
+                canvas.drawBitmap(bmp, null, dstRect, paint)
             }
         }
 

@@ -562,7 +562,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView = new TextView(context);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
         titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine();
+        titleView.setMaxLines(1);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(this, () -> {
             updateProfileStyle();
@@ -671,9 +671,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.rustGramCosmeticsUpdated) {
-            if (((java.util.Set<?>) args[0]).contains(getUserConfig().getClientUserId())) {
+            java.util.Set<?> ids = (java.util.Set<?>) args[0];
+            if (ids.contains(getUserConfig().getClientUserId())) {
                 if (titleView != null) updateProfileStyle();
                 if (avatarView != null) avatarView.invalidate();
+            }
+            if (listView != null && listView.adapter != null) {
+                listView.adapter.update(true);
             }
             return;
         }
@@ -735,11 +739,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void updateProfileStyle() {
         me.s0nd3r.rustgram.cosmetics.UserCosmetics selfCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getSelfCosmetics(currentAccount);
+        Typeface customBold = me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull();
+        Typeface fallbackBold = InterfaceStyle.isMaterial() ? SettingsTypography.title()
+                : (customBold != null ? customBold : AndroidUtilities.bold());
         me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.applyToTextView(
                 titleView,
                 selfCosmetics,
                 getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
-                InterfaceStyle.isMaterial() ? SettingsTypography.title() : AndroidUtilities.bold()
+                fallbackBold
         );
         if (bannerParticlesView != null) {
             bannerParticlesView.setEffect(selfCosmetics.getBannerEffect());
@@ -753,7 +760,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (InterfaceStyle.isMaterial() && actionBarFadeView != null) {
             materialBarSurface = getThemedColor(Theme.key_windowBackgroundGray);
             materialScrolledSurface = ProfileSurface.materialContainer();
-            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
+            applyMaterialBarColor(ColorUtils.blendARGB(
                     materialBarSurface, materialScrolledSurface, materialBarFactor));
         }
 
@@ -873,6 +880,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
     }
 
+    private GradientDrawable materialBarBg;
+    private void applyMaterialBarColor(int color) {
+        if (materialBarBg == null) {
+            float r = dp(22);
+            materialBarBg = new GradientDrawable();
+            materialBarBg.setCornerRadii(new float[]{0f, 0f, 0f, 0f, r, r, r, r});
+        }
+        materialBarBg.setColor(color);
+        if (actionBarFadeView.getBackground() != materialBarBg) {
+            actionBarFadeView.setBackground(materialBarBg);
+        }
+    }
+
     private void setActionBarVisibilityFactor(float factor) {
         materialBarFactor = factor;
         updateBannerStatusBar();
@@ -881,7 +901,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         if (actionBarFadeView != null) {
             if (InterfaceStyle.isMaterial()) {
-                actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
+                applyMaterialBarColor(ColorUtils.blendARGB(
                         materialBarSurface, materialScrolledSurface, factor));
             }
             actionBarFadeView.setAlpha(factor);
@@ -972,7 +992,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void updateActionBarFadeHeight(int insetTop) {
         if (actionBarFadeView == null) return;
-        int height = insetTop + ActionBar.getCurrentActionBarHeight() + dp(24);
+        int height = insetTop + ActionBar.getCurrentActionBarHeight() + (InterfaceStyle.isMaterial() ? 0 : dp(24));
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;
