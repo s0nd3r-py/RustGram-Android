@@ -563,7 +563,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine();
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(this, this::updateProfileStyle));
+        titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(this, () -> {
+            updateProfileStyle();
+            return kotlin.Unit.INSTANCE;
+        }));
         bannerParticlesView = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
         bannerParticlesView.setBannerHeight(0);
         topView.addView(bannerParticlesView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 196, Gravity.TOP | Gravity.FILL_HORIZONTAL));

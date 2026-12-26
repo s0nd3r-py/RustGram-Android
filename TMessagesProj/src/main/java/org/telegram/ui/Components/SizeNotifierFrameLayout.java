@@ -177,7 +177,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     if (giftContainer != null) {
                         giftContainer.hide();
                     }
-                    final int curPrefsVer = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersionCounter();
+                    final int curPrefsVer = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion();
                     if (animatedWallpaperPrefsVersion != curPrefsVer) {
                         animatedWallpaperPrefsVersion = curPrefsVer;
                         animatedWallpaperScale = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getScale();

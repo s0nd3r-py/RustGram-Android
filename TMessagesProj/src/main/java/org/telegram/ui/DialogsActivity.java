@@ -906,6 +906,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private final float[] topBlurRadii = new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f};
         private float topBlurCornerRadius = 0f;
         private final Paint topBlurCornerFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint topBlurCornerScrimPaint = new Paint();
+        private int lastTopBlurScrimColor;
+        private int lastTopBlurScrimAlpha;
         private float topBlurFadeRadius;
         private final android.graphics.Path topBlurCornerRegions = new android.graphics.Path();
 
@@ -934,10 +937,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 canvas.clipPath(topBlurCornerRegions);
                 canvas.saveLayer(cx - radius, y, cx + radius, y + radius, null);
                 iBlur3SourceGlassFrosted.draw(canvas, cx - radius, y, cx + radius, y + radius);
-                final int savedCornerAlpha = blurScrimPaint.getAlpha();
-                blurScrimPaint.setAlpha(Math.min(255, (int) (savedCornerAlpha * 0.85f)));
-                canvas.drawRect(cx - radius, y, cx + radius, y + radius, blurScrimPaint);
-                blurScrimPaint.setAlpha(savedCornerAlpha);
+                if (lastTopBlurScrimAlpha > 0) {
+                    topBlurCornerScrimPaint.setColor(lastTopBlurScrimColor);
+                    topBlurCornerScrimPaint.setAlpha(Math.min(255, (int) (lastTopBlurScrimAlpha * 0.85f)));
+                    canvas.drawRect(cx - radius, y, cx + radius, y + radius, topBlurCornerScrimPaint);
+                }
                 canvas.translate(cx, y);
                 canvas.drawCircle(0, 0, radius, topBlurCornerFadePaint);
                 canvas.restore();
@@ -1013,6 +1017,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
             if (top) {
+                lastTopBlurScrimColor = blurScrimPaint.getColor();
+                lastTopBlurScrimAlpha = blurScrimPaint.getAlpha();
                 updateTopBlurClipPath(rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom);
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canBlurChatHeader() || iBlur3SourceGlassFrosted == null) {

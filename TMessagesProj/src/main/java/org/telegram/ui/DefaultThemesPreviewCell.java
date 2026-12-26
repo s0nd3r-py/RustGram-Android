@@ -443,9 +443,9 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         if (preset == null) return "🎨";
         String id = preset.getId().toLowerCase(java.util.Locale.US);
         if ("auto".equals(id)) return "✨";
-        int accent = preset.getAccent();
+        int accent = preset.getAccentArgb();
         float[] hsv = new float[3];
-        Color.colorToHSV(accent, hsv);
+        android.graphics.Color.colorToHSV(accent, hsv);
         float hue = hsv[0];
         if (preset.getDark()) {
             if (hsv[1] < 0.15f) return "🌑";
