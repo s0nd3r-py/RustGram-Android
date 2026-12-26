@@ -352,7 +352,7 @@ fun main(args: Array<String>) {
   check(config.disableDividers == (style == 1))
   check(config.oneUI_SwitchStyle == (style == 1))
   check(config.glareEffectsType == (if(style == 2) 1 else 0))
-  check(config.customFont == (if(style == 2) 6 else 0))
+  check(config.customFont == 6)
   check(raw.all == beforeStyles) { "style defaults persisted a derived value" }
  }
  for(style in listOf(1, 3, 2)) {
