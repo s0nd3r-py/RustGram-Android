@@ -54,12 +54,8 @@ enabled = method(preview_cell, 'public boolean isEnabled(RecyclerView.ViewHolder
 assert 'return true;' in enabled
 assert 'new ThemeSmallPreviewView' in chat_sheet
 unified = method(preview_cell, 'private boolean refreshUnifiedPreviews(')
-assert 'items.addAll(lightStock);' in unified
-assert 'items.addAll(lightPresets);' in unified
-assert 'items.addAll(darkStock);' in unified
-assert 'items.addAll(darkPresets);' in unified
+assert 'if (item.info.isDark() == dark) items.add(item);' in unified
 assert 'if (!HOME_EMOJI.equals(item.chatTheme.getEmoticon())) items.add(item);' in unified
-assert 'items.addAll(stockItems.subList(builtStock.size(), stockItems.size()));' in unified
 assert 'adapter.setItems(items);' in unified
 
 # Local themes and palette entries acquire Telegram's animated emoji document.
