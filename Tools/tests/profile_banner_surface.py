@@ -597,7 +597,7 @@ public class ProfileBannerSurfaceTest {
         require(canvas.balanced(),"Canvas state leaked");
         if(canvas.layers>0) {
             require(canvas.layers==1,"Nested banner layers");
-            float firstFullTailRow=(float)Math.ceil(view.y1*.62f);
+            float firstFullTailRow=(float)Math.ceil(view.y1*.68f);
             require(canvas.layerWidth==320 && canvas.layerHeight==Math.rint(canvas.layerHeight)
                     && canvas.layerHeight>=Math.min(view.y1,firstFullTailRow+1),
                     "Missing integer-aligned guard with a fully erased row beyond fadeEnd (geometry only)");
@@ -722,7 +722,7 @@ public class ProfileBannerSurfaceTest {
             TopView view=new TopView(new Context());view.media(kind);
             view.y1=h;view.v=h;view.extraHeight=h-view.height;
             view.playProfileAnimation=1;view.avatarAnimationProgress=progress;view.capturing=capture;
-            float end=h*.62f;
+            float end=h*.68f;
             require(end!=Math.floor(end),"Expected a fractional fade endpoint");
             Canvas probe=render(view,base,end);
             // Includes the exact endpoint, subpixel tail positions, and centres
@@ -749,7 +749,7 @@ public class ProfileBannerSurfaceTest {
             view.y1=h;view.v=h;view.extraHeight=h-view.height;
             for(boolean capture:new boolean[]{true,false}) for(float progress:new float[]{.4f,1f}) {
                 view.capturing=capture;view.playProfileAnimation=1;view.avatarAnimationProgress=progress;
-                for(float fraction:new float[]{0,.04f,.2f,.3f,.43f,.55f,.619f,.62f,.63f,.98f}) {
+                for(float fraction:new float[]{0,.04f,.2f,.3f,.43f,.55f,.679f,.68f,.69f,.98f}) {
                     float y=h*fraction;
                     Canvas soft=render(view,base,y),fast=new Canvas(160,y,base);
                     fast.accelerated=true;view.draw(fast);
@@ -802,7 +802,7 @@ public class ProfileBannerSurfaceTest {
                 int h=420-i*2;
                 view.y1=h;view.v=h;view.extraHeight=h-view.height;
                 require(render(view,base,h*.30f).color()!=base,"Scroll hid banner");
-                require(render(view,base,h*.62f).color()==base,"Scroll shifted fade");
+                require(render(view,base,h*.68f).color()==base,"Scroll shifted fade");
             }
             require(android.graphics.LinearGradient.created==count,"Scroll allocated gradients");
             if(kind==3) {
@@ -824,9 +824,9 @@ public class ProfileBannerSurfaceTest {
             view.y1=h;view.v=h;view.extraHeight=h-view.height;
             int full=render(view,base,h*.30f).color();
             require(full!=base,"Visible banner disappeared");
-            for(float p:new float[]{.62f,.75f,.99f})
+            for(float p:new float[]{.68f,.75f,.99f})
                 require(render(view,base,h*p).color()==base,"Banner replaced selected backdrop below fade");
-            require(near(render(view,base,h*.6199f).color(),base),"Seam at fade boundary");
+            require(near(render(view,base,h*.6799f).color(),base),"Seam at fade boundary");
             view.playProfileAnimation=1;view.avatarAnimationProgress=.5f;
             require(near(render(view,base,h*.30f).color(),mix(base,full,128/255f)),
                     "Transition opacity applied separately to media/scrims");

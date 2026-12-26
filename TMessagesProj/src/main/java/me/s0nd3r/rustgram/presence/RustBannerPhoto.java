@@ -75,9 +75,9 @@ public final class RustBannerPhoto {
             fade.setLocalMatrix(transform);
         }
         if (changed || scrimHeight != top) {
-            // Fade top scrim smoothly to fully transparent so no dark band meets the colored backdrop.
-            LinearGradient scrim = new LinearGradient(0, 0, 0, Math.max(top, height * 0.42f),
-                    0x66000000, 0x00000000, Shader.TileMode.CLAMP);
+            // Match drawRustTopScrim exactly so hardware and fallback paths are identical and seam-free.
+            LinearGradient scrim = new LinearGradient(0, 0, 0, top,
+                    0x50000000, Color.TRANSPARENT, Shader.TileMode.CLAMP);
             ComposeShader shaded = new ComposeShader(texture, scrim, PorterDuff.Mode.SRC_OVER);
             paint.setShader(new ComposeShader(shaded, fade, PorterDuff.Mode.DST_OUT));
             scrimHeight = top;
