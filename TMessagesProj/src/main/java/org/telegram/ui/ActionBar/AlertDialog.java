@@ -977,9 +977,10 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 topImageView.playAnimation();
             }
             if (topAnimationId != 0 && topAnimationLayerColors == null) {
-                int whiteContrast = androidx.core.graphics.ColorUtils.calculateContrast(0xFFFFFFFF, androidx.core.graphics.ColorUtils.compositeColors(topBackgroundColor, getThemedColor(Theme.key_dialogBackground)));
+                int composited = androidx.core.graphics.ColorUtils.compositeColors(topBackgroundColor, getThemedColor(Theme.key_dialogBackground));
+                double whiteContrast = androidx.core.graphics.ColorUtils.calculateContrast(0xFFFFFFFF, composited);
                 int darkInk = getThemedColor(Theme.key_dialogTextBlack);
-                int darkContrast = androidx.core.graphics.ColorUtils.calculateContrast(darkInk, androidx.core.graphics.ColorUtils.compositeColors(topBackgroundColor, getThemedColor(Theme.key_dialogBackground)));
+                double darkContrast = androidx.core.graphics.ColorUtils.calculateContrast(darkInk, composited);
                 if (whiteContrast < 4.5 && darkContrast > whiteContrast) {
                     topImageView.setColorFilter(new PorterDuffColorFilter(darkInk, PorterDuff.Mode.SRC_IN));
                 }
