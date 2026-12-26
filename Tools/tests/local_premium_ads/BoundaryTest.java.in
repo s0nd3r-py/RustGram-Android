@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 public class LocalPremiumAdsBoundaryTest {
     @interface NonNull {}
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
-    static class RustChatEffectsConfig { static boolean enabled; static boolean localPremium() { return enabled; } }
+    static class RustChatEffectsConfig { static boolean enabled; static boolean localPremium() { return enabled; } static boolean hideAds() { return enabled; } }
     static class AndroidUtilities {
         static final ArrayDeque<Runnable> ui = new ArrayDeque<>();
         static final Set<Runnable> delayed = new HashSet<>();
