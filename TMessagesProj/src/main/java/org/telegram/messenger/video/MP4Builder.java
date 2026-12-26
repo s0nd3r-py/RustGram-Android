@@ -10,7 +10,6 @@ package org.telegram.messenger.video;
 
 import android.media.MediaCodec;
 import android.media.MediaFormat;
-import android.util.Log;
 
 import com.coremedia.iso.BoxParser;
 import com.coremedia.iso.IsoFile;
@@ -41,6 +40,7 @@ import com.googlecode.mp4parser.util.Matrix;
 
 import org.telegram.messenger.AndroidUtilities;
 
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -48,16 +48,13 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.WritableByteChannel;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 
-public class MP4Builder {
+public class MP4Builder implements Closeable {
 
     private InterleaveChunkMdat mdat = null;
     private Mp4Movie currentMp4Movie = null;
@@ -69,26 +66,54 @@ public class MP4Builder {
     private HashMap<Track, long[]> track2SampleSizes = new HashMap<>();
     private ByteBuffer sizeBuffer = null;
     private boolean splitMdat;
-    private boolean wasFirstVideoFrame;
     private boolean allowSyncFiles = true;
 
     public MP4Builder createMovie(Mp4Movie mp4Movie, boolean split, boolean hevc) throws Exception {
         currentMp4Movie = mp4Movie;
-
         fos = new FileOutputStream(mp4Movie.getCacheFile());
-        fc = fos.getChannel();
+        try {
+            fc = fos.getChannel();
+            FileTypeBox fileTypeBox = createFileTypeBox(hevc);
+            writeBox(fileTypeBox, fc);
+            dataOffset = fc.position();
+            wroteSinceLastMdat = dataOffset;
+            splitMdat = split;
+            writeNewMdat = true;
+            mdat = new InterleaveChunkMdat();
+            sizeBuffer = ByteBuffer.allocateDirect(4);
+            return this;
+        } catch (Exception | Error failure) {
+            try {
+                close();
+            } catch (IOException closeError) {
+                failure.addSuppressed(closeError);
+            }
+            throw failure;
+        }
+    }
 
-        FileTypeBox fileTypeBox = createFileTypeBox(hevc);
-        fileTypeBox.getBox(fc);
-        dataOffset += fileTypeBox.getSize();
-        wroteSinceLastMdat += dataOffset;
-        splitMdat = split;
+    @Override
+    public void close() throws IOException {
+        if (fos != null) fos.close();
+    }
 
-        mdat = new InterleaveChunkMdat();
+    private static void writeFully(WritableByteChannel channel, ByteBuffer source) throws IOException {
+        while (source.hasRemaining()) {
+            if (channel.write(source) <= 0) throw new IOException("MP4 output made no progress");
+        }
+    }
 
-        sizeBuffer = ByteBuffer.allocateDirect(4);
-
-        return this;
+    // The ISO box writer assumes each call to write consumes the whole buffer.
+    private static void writeBox(Box box, FileChannel channel) throws IOException {
+        box.getBox(new WritableByteChannel() {
+            @Override public int write(ByteBuffer source) throws IOException {
+                int bytes = source.remaining();
+                writeFully(channel, source);
+                return bytes;
+            }
+            @Override public boolean isOpen() { return channel.isOpen(); }
+            @Override public void close() throws IOException { channel.close(); }
+        });
     }
 
     private void flushCurrentMdat() throws Exception {
@@ -98,13 +123,14 @@ public class MP4Builder {
         fc.position(oldPosition);
         mdat.setDataOffset(0);
         mdat.setContentSize(0);
-        fos.flush();
-        if (allowSyncFiles) {
-            fos.getFD().sync();
-        }
     }
 
     public long writeSampleData(int trackIndex, ByteBuffer byteBuf, MediaCodec.BufferInfo bufferInfo, boolean writeLength) throws Exception {
+        if (bufferInfo.size == 0) return 0;
+        if (bufferInfo.offset < 0 || bufferInfo.size < (writeLength ? 4 : 0)
+                || bufferInfo.offset > byteBuf.capacity() - bufferInfo.size) {
+            throw new IOException("Invalid MP4 sample range");
+        }
         if (writeNewMdat) {
             mdat.setContentSize(0);
             mdat.getBox(fc);
@@ -113,73 +139,30 @@ public class MP4Builder {
             wroteSinceLastMdat += 16;
             writeNewMdat = false;
         }
-
-        /*if (writeLength && !wasFirstVideoFrame) {
-            wasFirstVideoFrame = true;
-            byte[] buff = new byte[bufferInfo.size];
-            byteBuf.position(bufferInfo.offset);
-            byteBuf.limit(bufferInfo.offset + bufferInfo.size);
-            byteBuf.get(buff);
-
-            ByteBuffer nativeBuffer = ByteBuffer.allocateDirect(bufferInfo.size);
-            nativeBuffer.position(4);
-            int indexOfNal = -1;
-            int totalLen = 0;
-            for (int a = 0, N = buff.length - 3; a < N; a++) {
-                if (buff[a] == 0 && buff[a + 1] == 0 && buff[a + 2] == 0 && buff[a + 3] == 1 || a == N - 1) {
-                    if (indexOfNal != -1) {
-                        int len = a - indexOfNal - 4;
-                        nativeBuffer.put(buff, indexOfNal, len);
-                        totalLen += len;
-                    }
-                    indexOfNal = a;
-                }
-            }
-            nativeBuffer.position(0);
-            nativeBuffer.putInt(totalLen);
-            bufferInfo.offset = 0;
-            bufferInfo.size = totalLen + 4;
-            byteBuf = nativeBuffer;
-        }*/
-
-        mdat.setContentSize(mdat.getContentSize() + bufferInfo.size);
-        wroteSinceLastMdat += bufferInfo.size;
-
-        boolean flush = false;
-        if (wroteSinceLastMdat >= 32 * 1024) {
-            if (splitMdat) {
-                flushCurrentMdat();
-                writeNewMdat = true;
-            }
-            flush = true;
-            wroteSinceLastMdat = 0;
-        }
-
-        currentMp4Movie.addSample(trackIndex, dataOffset, bufferInfo);
-
         if (writeLength) {
-            sizeBuffer.position(0);
+            sizeBuffer.clear();
             sizeBuffer.putInt(bufferInfo.size - 4);
-            sizeBuffer.position(0);
-            fc.write(sizeBuffer);
-
-            byteBuf.position(bufferInfo.offset + 4);
-        } else {
-            byteBuf.position(bufferInfo.offset);
+            sizeBuffer.flip();
+            writeFully(fc, sizeBuffer);
         }
         byteBuf.limit(bufferInfo.offset + bufferInfo.size);
-        fc.write(byteBuf);
+        byteBuf.position(bufferInfo.offset + (writeLength ? 4 : 0));
+        writeFully(fc, byteBuf);
 
+        // Do not index or publish a sample until its entire payload reached the file.
+        currentMp4Movie.addSample(trackIndex, dataOffset, bufferInfo);
         dataOffset += bufferInfo.size;
-
-        if (flush) {
-            fos.flush();
-            if (allowSyncFiles) {
-                fos.getFD().sync();
-            }
-            return fc.position();
+        mdat.setContentSize(mdat.getContentSize() + bufferInfo.size);
+        wroteSinceLastMdat += bufferInfo.size;
+        if (wroteSinceLastMdat < 32 * 1024) return 0;
+        if (splitMdat) {
+            flushCurrentMdat();
+            writeNewMdat = true;
         }
-        return 0;
+        fos.flush();
+        if (allowSyncFiles) fos.getFD().sync();
+        wroteSinceLastMdat = 0;
+        return fc.position();
     }
 
     public long getLastFrameTimestamp(int trackIndex) {
@@ -190,11 +173,8 @@ public class MP4Builder {
         return currentMp4Movie.addTrack(mediaFormat, isAudio);
     }
 
-    public void finishMovie() throws Exception {
-        if (mdat.getContentSize() != 0) {
-            flushCurrentMdat();
-        }
-
+    private void writeMovieBox(FileChannel output) throws Exception {
+        track2SampleSizes.clear();
         for (Track track : currentMp4Movie.getTracks()) {
             List<Sample> samples = track.getSamples();
             long[] sizes = new long[samples.size()];
@@ -203,16 +183,16 @@ public class MP4Builder {
             }
             track2SampleSizes.put(track, sizes);
         }
+        writeBox(createMovieBox(currentMp4Movie), output);
+    }
 
-        Box moov = createMovieBox(currentMp4Movie);
-        moov.getBox(fc);
-        fos.flush();
-        if (allowSyncFiles) {
-            fos.getFD().sync();
+    public void finishMovie() throws Exception {
+        try (FileOutputStream output = fos) {
+            if (mdat.getContentSize() != 0) flushCurrentMdat();
+            writeMovieBox(fc);
+            output.flush();
+            if (allowSyncFiles) output.getFD().sync();
         }
-
-        fc.close();
-        fos.close();
     }
 
     public void finishMovie(File into) throws Exception {
@@ -227,7 +207,11 @@ public class MP4Builder {
             fos.getFD().sync();
         }
 
-        AndroidUtilities.copyFile(currentMp4Movie.getCacheFile(), into);
+        if (currentMp4Movie.getCacheFile().equals(into)
+                || !AndroidUtilities.copyFile(currentMp4Movie.getCacheFile(), into)
+                || into.length() != wasPosition) {
+            throw new IOException("Incomplete MP4 preview copy");
+        }
 
         try (RandomAccessFile raf = new RandomAccessFile(into, "rw");
              FileChannel copiedFc = raf.getChannel()) {
@@ -240,18 +224,7 @@ public class MP4Builder {
                 copiedFc.position(wasPosition);
             }
 
-            // put moov box
-            track2SampleSizes.clear();
-            for (Track track : currentMp4Movie.getTracks()) {
-                List<Sample> samples = track.getSamples();
-                long[] sizes = new long[samples.size()];
-                for (int i = 0; i < sizes.length; i++) {
-                    sizes[i] = samples.get(i).getSize();
-                }
-                track2SampleSizes.put(track, sizes);
-            }
-            Box moov = createMovieBox(currentMp4Movie);
-            moov.getBox(copiedFc);
+            writeMovieBox(copiedFc);
         }
     }
 
@@ -330,7 +303,7 @@ public class MP4Builder {
                 IsoTypeWriter.writeUInt64(bb, size);
             }
             bb.rewind();
-            writableByteChannel.write(bb);
+            writeFully(writableByteChannel, bb);
         }
     }
 

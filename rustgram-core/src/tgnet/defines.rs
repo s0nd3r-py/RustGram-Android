@@ -149,6 +149,10 @@ impl DownloadRequestBudget {
         *self.used.entry((dc, small)).or_insert(0) += u64::from(bytes);
     }
 
+    pub fn can_fit(&self, bytes: u32) -> bool {
+        bytes <= self.limit
+    }
+
     pub fn acquire(&mut self, dc: u32, small: bool, bytes: u32) -> bool {
         if bytes == 0 {
             return true;

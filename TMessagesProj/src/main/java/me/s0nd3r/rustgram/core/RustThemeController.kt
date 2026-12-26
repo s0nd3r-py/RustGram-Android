@@ -3,9 +3,11 @@ package me.s0nd3r.rustgram.core
 import android.os.Build
 import android.util.SparseIntArray
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.design.InterfaceStyle
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens
 import me.s0nd3r.rustgram.design.StylePalettes
+import me.s0nd3r.rustgram.design.ThemeHairline
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -32,7 +34,11 @@ data class PickerPresetItem(
     val actionBarArgb: Int,
     val bubbleInArgb: Int,
     val bubbleOutArgb: Int,
-    val accentArgb: Int
+    val accentArgb: Int,
+    val wallpaperGradient1: Int = 0,
+    val wallpaperGradient2: Int = 0,
+    val wallpaperGradient3: Int = 0,
+    val useBaseWallpaper: Boolean = false
 )
 
 object RustThemeController {
@@ -56,6 +62,8 @@ object RustThemeController {
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
+            UI_STYLE_DEFAULT -> getString(R.string.Default)
+            UI_STYLE_MIUIX -> getString(R.string.RG_UiStyle_MIUIX)
             UI_STYLE_MATERIAL3 -> getString(R.string.RG_UiStyle_Material3)
             else -> getString(R.string.RG_UiStyle_AIOS)
         }
@@ -70,14 +78,62 @@ object RustThemeController {
         return emptyList()
     }
 
+    private fun pairedItem(id: String, title: String, dark: Boolean, roles: StylePalettes.Roles) =
+        PickerPresetItem(id, title, dark, roles.background, roles.surface, roles.background,
+            roles.incoming, roles.outgoing, roles.primary, useBaseWallpaper = true)
+
+    // Fixed Rust presets have no day/night counterpart. Use the same compiled sheet as the chat,
+    // and keep one immutable copy instead of crossing JNI on every RecyclerView bind.
+    @Volatile private var fixedPickerItems: List<PickerPresetItem>? = null
+
+    private fun fixedItems(): List<PickerPresetItem> {
+        fixedPickerItems?.let { return it }
+        val source = getAvailablePresets()
+        val items = source.mapNotNull { preset ->
+            val sheet = RustEventDispatcher.compileStyleSheet(UI_STYLE_AIOS, preset.dark, preset.id, 0)
+                ?: return@mapNotNull null
+            PickerPresetItem(preset.id, preset.name, preset.dark, sheet.canvasArgb.toInt(),
+                sheet.surfaceArgb.toInt(), sheet.actionBarArgb.toInt(), sheet.bubbleInArgb.toInt(),
+                sheet.bubbleOutArgb.toInt(), sheet.accentArgb.toInt(), sheet.wallpaperTopArgb.toInt(),
+                sheet.wallpaperBottomArgb.toInt(), sheet.canvasArgb.toInt())
+        }
+        // JNI may not be ready during cold startup. Don't cache a partial or empty result.
+        if (items.isNotEmpty() && items.size == source.size) fixedPickerItems = items
+        return items
+    }
+
     @JvmStatic
     fun getPickerPresetItems(): List<PickerPresetItem> {
         val dark = Theme.isCurrentThemeDark()
-        return StylePalettes.forStyle(InterfaceStyle.current()).map {
-            val r = it.colors(dark)
-            PickerPresetItem(it.id, displayName(it), dark, r.background, r.surface, r.background,
-                r.incoming, r.outgoing, r.primary)
+        val paired = StylePalettes.forStyle(InterfaceStyle.current()).orEmpty().map {
+            pairedItem(it.id, displayName(it), dark, it.colors(dark))
         }
+        return paired + fixedItems().filter { it.dark == dark }
+    }
+
+    @JvmStatic
+    fun getAutoPickerItem(): PickerPresetItem {
+        val dark = Theme.isCurrentThemeDark()
+        val title = getString(R.string.QualityAuto)
+        if (InterfaceStyle.isMaterial()) {
+            return pairedItem(SCHEME_AUTO_RUST, title, dark, InterfaceStyle.autoMaterialRoles(dark))
+        }
+        return fixedItems().firstOrNull { it.id == autoPresetId(dark) }
+            ?.copy(id = SCHEME_AUTO_RUST, name = title) ?: PickerPresetItem(SCHEME_AUTO_RUST, title, dark,
+                Theme.getColor(Theme.key_windowBackgroundGray), Theme.getColor(Theme.key_windowBackgroundWhite),
+                Theme.getColor(Theme.key_actionBarDefault), Theme.getColor(Theme.key_chat_inBubble),
+                Theme.getColor(Theme.key_chat_outBubble), Theme.getColor(Theme.key_windowBackgroundWhiteBlueText))
+    }
+
+    private fun autoPresetId(dark: Boolean) = if (dark) "oled_black" else "catppuccin_latte"
+
+    // Telegram deliberately skips palette overlays on imported .attheme files. Move to a stock
+    // base of the same brightness when the user explicitly switches away from an imported file.
+    private fun baseForPalette(): Theme.ThemeInfo? {
+        val current = Theme.getActiveTheme()
+        if (current != null && current.pathToFile.isNullOrEmpty()) return current
+        val dark = Theme.isCurrentThemeDark()
+        return Theme.getTheme(if (dark) "Dark Blue" else "Blue") ?: Theme.resolveTargetThemeForDark(dark)
     }
 
     @JvmStatic
@@ -86,8 +142,7 @@ object RustThemeController {
         family(id)?.let { return displayName(it) }
         if (id == SCHEME_AUTO_RUST) {
             if (InterfaceStyle.isModern()) {
-                val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31 &&
-                    CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
+                val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31) R.string.RG_MaterialDynamic else R.string.QualityAuto
                 return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
             }
             return getString(R.string.QualityAuto)
@@ -183,7 +238,7 @@ object RustThemeController {
             // Palette and day/night policy are independent. Preserve the current theme's
             // wallpaper, schedule and manual day/night choice when switching families.
             targetDark = Theme.isCurrentThemeNight()
-            targetTheme = Theme.getActiveTheme()
+            targetTheme = baseForPalette()
         } else if (presetId.isEmpty()) {
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
             Theme.saveAutoNightThemeConfig()
@@ -230,7 +285,7 @@ object RustThemeController {
     @JvmStatic
     fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
         CherrygramAppearanceConfig.savePalette(selectedPickerId().ifEmpty { SCHEME_AUTO_RUST }, accentArgb)
-        val activeTheme = Theme.getActiveTheme() ?: Theme.resolveTargetThemeForDark(Theme.isCurrentThemeDark()) ?: return
+        val activeTheme = baseForPalette() ?: return
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
 
@@ -309,7 +364,7 @@ object RustThemeController {
     @JvmStatic
     fun showUiStyleDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
         val context = fragment.context ?: return
-        val selected = if (InterfaceStyle.isModern()) InterfaceStyle.current() else UI_STYLE_AIOS
+        val selected = InterfaceStyle.current()
         fun select(selectedStyle: Int) {
             if (selectedStyle == selected) return
             applyUiStyle(selectedStyle, fragment)
@@ -333,7 +388,7 @@ object RustThemeController {
 
     @JvmStatic
     fun applyBubbleRadius(radiusDp: Int, rebuild: Boolean = true) {
-        val clamped = radiusDp.coerceIn(4, 24)
+        val clamped = radiusDp.coerceIn(0, 24)
         val changed = SharedConfig.bubbleRadius != clamped
         SharedConfig.bubbleRadius = clamped
         if (changed) {
@@ -351,9 +406,8 @@ object RustThemeController {
         val paired = family(id)
         if (paired != null) {
             InterfaceStyle.applyColors(colors, dark, paired.colors(dark), CherrygramAppearanceConfig.effectiveCustomAccentArgb)
-        } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST &&
-            CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) {
-            InterfaceStyle.applyColors(colors, dark)
+        } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST) {
+            InterfaceStyle.applyColors(colors, dark, accent = CherrygramAppearanceConfig.effectiveCustomAccentArgb)
         } else {
             applyRustPalette(colors, dark)
             if (InterfaceStyle.isModern()) InterfaceStyle.useCustomColors(colors, dark)
@@ -361,10 +415,13 @@ object RustThemeController {
     }
 
     private fun applyRustPalette(colors: SparseIntArray, currentDark: Boolean) {
-        val rawPresetId = selectedPickerId()
-        val customAccent = CherrygramAppearanceConfig.effectiveCustomAccentArgb
+        mapRustPalette(colors, currentDark, selectedPickerId(), CherrygramAppearanceConfig.effectiveCustomAccentArgb)
+    }
+
+    private fun mapRustPalette(colors: SparseIntArray, currentDark: Boolean, rawPresetId: String, customAccent: Int) {
+        if (InterfaceStyle.current() == UI_STYLE_DEFAULT && rawPresetId == SCHEME_AUTO_RUST && customAccent == 0) return
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
-            if (currentDark) "oled_black" else "catppuccin_latte"
+            autoPresetId(currentDark)
         } else {
             rawPresetId
         }
@@ -391,9 +448,10 @@ object RustThemeController {
         val canvas = sheet.canvasArgb.toInt()
         val surface = sheet.surfaceArgb.toInt()
         val card = sheet.cardArgb.toInt()
-        val textPrimary = sheet.textPrimaryArgb.toInt()
-        val textSecondary = sheet.textSecondaryArgb.toInt()
+        val textPrimary = ThemeHairline.readableText(sheet.textPrimaryArgb.toInt(), surface)
+        val textSecondary = ThemeHairline.readableText(sheet.textSecondaryArgb.toInt(), surface)
         val accent = sheet.accentArgb.toInt()
+        val accentText = ThemeHairline.readableText(accent, surface)
         val bubbleOut = sheet.bubbleOutArgb.toInt()
         val bubbleIn = sheet.bubbleInArgb.toInt()
         val actionBar = sheet.actionBarArgb.toInt()
@@ -441,7 +499,53 @@ object RustThemeController {
             colors.put(Theme.key_radioBackgroundChecked, accent)
             colors.put(Theme.key_dialogRadioBackground, textSecondary)
             colors.put(Theme.key_dialogRadioBackgroundChecked, accent)
-            colors.put(Theme.key_dialogButton, accent)
+            colors.put(Theme.key_dialogButton, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText2, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText3, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText4, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText5, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText6, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueText7, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueHeader, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteLinkText, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteValueText, accentText)
+            colors.put(Theme.key_windowBackgroundWhiteBlueIcon, accent)
+            colors.put(Theme.key_dialogTextBlue, accentText)
+            colors.put(Theme.key_dialogTextBlue2, accentText)
+            colors.put(Theme.key_dialogTextLink, accentText)
+            colors.put(Theme.key_dialogFloatingButton, accent)
+            colors.put(Theme.key_switchTrackChecked, accent)
+            colors.put(Theme.key_switch2TrackChecked, accent)
+            colors.put(Theme.key_actionBarTabActiveText, tabActive)
+            colors.put(Theme.key_actionBarTabUnactiveText, tabInactive)
+            colors.put(Theme.key_actionBarTabLine, accent)
+            colors.put(Theme.key_profile_tabSelectedText, tabActive)
+            colors.put(Theme.key_profile_tabSelectedLine, accent)
+            colors.put(Theme.key_profile_tabText, tabInactive)
+            colors.put(Theme.key_profile_status, accentText)
+            colors.put(Theme.key_chats_unreadCounter, accent)
+            colors.put(Theme.key_chats_unreadCounterText, badgeText)
+            colors.put(Theme.key_chats_tabUnreadActiveBackground, accent)
+            colors.put(Theme.key_chats_actionBackground, accent)
+            colors.put(Theme.key_chats_actionIcon, badgeText)
+            colors.put(Theme.key_chats_sentCheck, accent)
+            colors.put(Theme.key_chats_sentReadCheck, accent)
+            colors.put(Theme.key_chats_verifiedBackground, accent)
+            colors.put(Theme.key_profile_verifiedBackground, accent)
+            colors.put(Theme.key_chat_messagePanelSend, accent)
+            colors.put(Theme.key_chat_messagePanelCursor, accent)
+            colors.put(Theme.key_chat_inBubble, bubbleIn)
+            colors.put(Theme.key_chat_inReplyLine, accent)
+            colors.put(Theme.key_chat_inReplyNameText, accentText)
+            colors.put(Theme.key_chat_messageLinkIn, accentText)
+            colors.put(Theme.key_featuredStickers_addButton, accent)
+            colors.put(Theme.key_featuredStickers_buttonText, badgeText)
+            colors.put(Theme.key_progressCircle, accent)
+            colors.put(Theme.key_player_progress, accent)
+            colors.put(Theme.key_fastScrollActive, accent)
+            colors.put(Theme.key_glass_tabSelected, accentText)
+            colors.put(Theme.key_glass_tabSelectedText, accentText)
             return
         }
 
@@ -472,24 +576,24 @@ object RustThemeController {
         colors.put(Theme.key_windowBackgroundWhiteGrayText6, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteGrayText7, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteGrayText8, textSecondary)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText2, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText3, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText4, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText5, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText6, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueText7, accent)
-        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, accent)
-        colors.put(Theme.key_windowBackgroundWhiteLinkText, accent)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText2, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText3, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText4, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText5, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText6, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText7, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, accentText)
+        colors.put(Theme.key_windowBackgroundWhiteLinkText, accentText)
         colors.put(Theme.key_windowBackgroundWhiteLinkSelection, selector)
-        colors.put(Theme.key_windowBackgroundWhiteValueText, accent)
+        colors.put(Theme.key_windowBackgroundWhiteValueText, accentText)
         colors.put(Theme.key_windowBackgroundWhiteHintText, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteInputField, divider)
         colors.put(Theme.key_windowBackgroundWhiteInputFieldActivated, accent)
         colors.put(Theme.key_emptyListPlaceholder, textSecondary)
 
-        val actionBarText = if (sheet.dark || !isLightColor(actionBar)) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()
-        val actionBarSubText = if (sheet.dark || !isLightColor(actionBar)) 0xB8FFFFFF.toInt() else textSecondary
+        val actionBarText = ThemeHairline.readableText(if (sheet.dark) -1 else 0xFF1C1C1E.toInt(), actionBar)
+        val actionBarSubText = ThemeHairline.readableText(if (sheet.dark) 0xB8FFFFFF.toInt() else textSecondary, actionBar)
 
         colors.put(Theme.key_actionBarDefault, actionBar)
         colors.put(Theme.key_actionBarDefaultArchived, actionBar)
@@ -504,10 +608,12 @@ object RustThemeController {
         colors.put(Theme.key_actionBarDefaultArchivedIcon, actionBarText)
         colors.put(Theme.key_actionBarDefaultSubmenuBackground, card)
         colors.put(Theme.key_actionBarDefaultSubmenuItem, textPrimary)
-        colors.put(Theme.key_actionBarDefaultSubmenuItemIcon, accent)
-        colors.put(Theme.key_actionBarTabActiveText, tabActive)
-        colors.put(Theme.key_actionBarTabUnactiveText, tabInactive)
-        colors.put(Theme.key_actionBarTabLine, tabActive)
+        colors.put(Theme.key_actionBarDefaultSubmenuItemIcon, accentText)
+        val tabActiveReadable = ThemeHairline.readableText(tabActive, actionBar)
+        val tabInactiveReadable = ThemeHairline.readableText(tabInactive, actionBar)
+        colors.put(Theme.key_actionBarTabActiveText, tabActiveReadable)
+        colors.put(Theme.key_actionBarTabUnactiveText, tabInactiveReadable)
+        colors.put(Theme.key_actionBarTabLine, tabActiveReadable)
         colors.put(Theme.key_actionBarActionModeDefault, surface)
         colors.put(Theme.key_actionBarActionModeDefaultTop, actionBar)
         colors.put(Theme.key_actionBarActionModeDefaultIcon, textPrimary)
@@ -543,13 +649,13 @@ object RustThemeController {
         colors.put(Theme.key_radioBackgroundChecked, accent)
         colors.put(Theme.key_dialogRadioBackground, textSecondary)
         colors.put(Theme.key_dialogRadioBackgroundChecked, accent)
-        colors.put(Theme.key_dialogButton, accent)
-        colors.put(Theme.key_dialogTextBlue2, accent)
         colors.put(Theme.key_windowBackgroundChecked, accent)
         colors.put(Theme.key_windowBackgroundCheckText, badgeText)
 
+        val mutedBadgeBg = textSecondary
+        val draftColor = if (sheet.dark) 0xFFFF6961.toInt() else 0xFFC62828.toInt()
         colors.put(Theme.key_chats_name, textPrimary)
-        colors.put(Theme.key_chats_secretName, accent)
+        colors.put(Theme.key_chats_secretName, accentText)
         colors.put(Theme.key_chats_nameArchived, textSecondary)
         colors.put(Theme.key_chats_message, textSecondary)
         colors.put(Theme.key_chats_message_threeLines, textSecondary)
@@ -558,8 +664,10 @@ object RustThemeController {
         colors.put(Theme.key_chats_pinnedOverlay, Theme.multAlpha(textPrimary, 0.04f))
         colors.put(Theme.key_chats_pinnedIcon, textSecondary)
         colors.put(Theme.key_chats_unreadCounter, accent)
-        colors.put(Theme.key_chats_unreadCounterMuted, textSecondary)
+        colors.put(Theme.key_chats_unreadCounterMuted, mutedBadgeBg)
         colors.put(Theme.key_chats_unreadCounterText, badgeText)
+        colors.put(Theme.key_chat_goDownButtonCounterBackground, accent)
+        colors.put(Theme.key_chat_goDownButtonCounter, badgeText)
         colors.put(Theme.key_chats_actionBackground, accent)
         colors.put(Theme.key_chats_actionPressedBackground, Theme.multAlpha(accent, 0.8f))
         colors.put(Theme.key_chats_actionIcon, badgeText)
@@ -567,8 +675,8 @@ object RustThemeController {
         colors.put(Theme.key_featuredStickers_addButton2, accent)
         colors.put(Theme.key_featuredStickers_addButtonPressed, Theme.multAlpha(accent, 0.82f))
         colors.put(Theme.key_featuredStickers_buttonText, badgeText)
-        colors.put(Theme.key_chats_sentCheck, accent)
-        colors.put(Theme.key_chats_sentReadCheck, accent)
+        colors.put(Theme.key_chats_sentCheck, accentText)
+        colors.put(Theme.key_chats_sentReadCheck, accentText)
         colors.put(Theme.key_chats_sentClock, textSecondary)
         colors.put(Theme.key_chats_verifiedBackground, accent)
         colors.put(Theme.key_chats_verifiedCheck, badgeText)
@@ -584,21 +692,21 @@ object RustThemeController {
         colors.put(Theme.key_chats_menuItemText, textPrimary)
         colors.put(Theme.key_chats_menuItemIcon, textSecondary)
         colors.put(Theme.key_chats_tabUnreadActiveBackground, accent)
-        colors.put(Theme.key_chats_tabUnreadUnactiveBackground, textSecondary)
+        colors.put(Theme.key_chats_tabUnreadUnactiveBackground, mutedBadgeBg)
         colors.put(Theme.key_chats_onlineCircle, accent)
         colors.put(Theme.key_chats_muteIcon, textSecondary)
         colors.put(Theme.key_chats_mentionIcon, accent)
         colors.put(Theme.key_chats_secretIcon, accent)
-        colors.put(Theme.key_chats_draft, accent)
+        colors.put(Theme.key_chats_draft, draftColor)
         colors.put(Theme.key_windowBackgroundWhiteGrayIcon, textSecondary)
         colors.put(Theme.key_profile_title, textPrimary)
-        colors.put(Theme.key_profile_status, accent)
+        colors.put(Theme.key_profile_status, accentText)
         colors.put(Theme.key_profile_actionIcon, textPrimary)
         colors.put(Theme.key_profile_actionBackground, card)
         colors.put(Theme.key_profile_actionPressedBackground, selector)
         colors.put(Theme.key_profile_tabText, textSecondary)
-        colors.put(Theme.key_profile_tabSelectedText, accent)
-        colors.put(Theme.key_profile_tabSelectedLine, accent)
+        colors.put(Theme.key_profile_tabSelectedText, accentText)
+        colors.put(Theme.key_profile_tabSelectedLine, accentText)
         colors.put(Theme.key_featuredStickers_buttonProgress, badgeText)
         colors.put(Theme.key_featuredStickers_unread, accent)
         colors.put(Theme.key_dialogFloatingButton, accent)
@@ -626,25 +734,19 @@ object RustThemeController {
         colors.put(Theme.key_avatar_backgroundInProfileBlue, actionBar)
         colors.put(Theme.key_avatar_subtitleInProfileBlue, textSecondary)
 
-        val inNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(bubbleIn, canvas) < 1.35
-        val outNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(bubbleOut, canvas) < 1.35
-        val panelNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(surface, canvas) < 1.35
-        val outIsDark = !isLightColor(bubbleOut)
-        val outTextColor = if (outIsDark) 0xFFFFFFFF.toInt() else textPrimary
-        val outSubTextColor = if (outIsDark) 0xCCFFFFFF.toInt() else textSecondary
-        // Harmonious readable link color derived from the palette accent blended for contrast on bubbleOut.
-        val outLinkColor = if (outIsDark) {
-            androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFFFFFFFF.toInt(), 0.55f)
-        } else {
-            androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFF000000.toInt(), 0.25f)
-        }
+        val inTextColor = ThemeHairline.readableText(textPrimary, bubbleIn)
+        val outTextColor = ThemeHairline.readableText(if (sheet.dark) -1 else textPrimary, bubbleOut)
+        val inLinkColor = ThemeHairline.readableText(accent, bubbleIn)
+        val outLinkColor = ThemeHairline.readableText(accent, bubbleOut)
+        val inSubTextColor = ThemeHairline.readableText(textSecondary, bubbleIn)
+        val outSubTextColor = ThemeHairline.readableText(if (sheet.dark) 0xCCFFFFFF.toInt() else textSecondary, bubbleOut)
 
         colors.put(Theme.key_chat_wallpaper, canvas)
         colors.put(Theme.key_chat_wallpaper_gradient_to1, wpTop)
         colors.put(Theme.key_chat_wallpaper_gradient_to2, wpBottom)
         colors.put(Theme.key_chat_wallpaper_gradient_to3, canvas)
         colors.put(Theme.key_chat_messagePanelBackground, surface)
-        colors.put(Theme.key_chat_messagePanelShadow, if (panelNeedsHairline) glassHairline else divider)
+        colors.put(Theme.key_chat_messagePanelShadow, ThemeHairline.between(surface, canvas))
         colors.put(Theme.key_chat_messagePanelText, textPrimary)
         colors.put(Theme.key_chat_messagePanelHint, textSecondary)
         colors.put(Theme.key_chat_messagePanelIcons, textSecondary)
@@ -653,47 +755,58 @@ object RustThemeController {
         colors.put(Theme.key_chat_emojiPanelIcon, textSecondary)
         colors.put(Theme.key_chat_emojiPanelIconSelected, accent)
         colors.put(Theme.key_chat_inBubble, bubbleIn)
-        colors.put(Theme.key_chat_inBubbleSelected, Theme.multAlpha(accent, 0.24f))
-        colors.put(Theme.key_chat_inBubbleShadow, if (inNeedsHairline) glassHairline else divider)
+        colors.put(Theme.key_chat_inBubbleSelected, ThemeHairline.selectedBubble(bubbleIn, accent, inTextColor))
+        colors.put(Theme.key_chat_inBubbleShadow, ThemeHairline.onWallpaper(bubbleIn, canvas, wpTop, wpBottom, canvas))
         colors.put(Theme.key_chat_outBubble, bubbleOut)
-        colors.put(Theme.key_chat_outBubbleGradient1, bubbleOut)
-        colors.put(Theme.key_chat_outBubbleGradient2, bubbleOut)
+        colors.put(Theme.key_chat_outBubbleGradient1, 0)
+        colors.put(Theme.key_chat_outBubbleGradient2, 0)
         colors.put(Theme.key_chat_outBubbleGradient3, 0)
         colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
-        colors.put(Theme.key_chat_outBubbleSelected, Theme.multAlpha(accent, 0.36f))
+        colors.put(Theme.key_chat_outBubbleSelected, ThemeHairline.selectedBubble(bubbleOut, accent, outTextColor))
         colors.put(Theme.key_chat_outBubbleGradientSelectedOverlay, Theme.multAlpha(accent, 0.24f))
-        colors.put(Theme.key_chat_outBubbleShadow, if (outNeedsHairline) glassHairline else divider)
-        colors.put(Theme.key_chat_messageTextIn, textPrimary)
+        colors.put(Theme.key_chat_outBubbleShadow, ThemeHairline.onWallpaper(bubbleOut, canvas, wpTop, wpBottom, canvas))
+        colors.put(Theme.key_chat_messageTextIn, inTextColor)
         colors.put(Theme.key_chat_messageTextOut, outTextColor)
-        colors.put(Theme.key_chat_messageLinkIn, accent)
+        colors.put(Theme.key_chat_messageLinkIn, inLinkColor)
         colors.put(Theme.key_chat_messageLinkOut, outLinkColor)
-        colors.put(Theme.key_chat_inTimeText, textSecondary)
+        colors.put(Theme.key_chat_inTimeText, inSubTextColor)
         colors.put(Theme.key_chat_outTimeText, outSubTextColor)
-        colors.put(Theme.key_chat_inTimeSelectedText, textPrimary)
+        colors.put(Theme.key_chat_inTimeSelectedText, inTextColor)
         colors.put(Theme.key_chat_outTimeSelectedText, outTextColor)
         colors.put(Theme.key_chat_inReplyLine, accent)
         colors.put(Theme.key_chat_outReplyLine, outLinkColor)
-        colors.put(Theme.key_chat_inReplyNameText, accent)
+        colors.put(Theme.key_chat_inReplyNameText, inLinkColor)
         colors.put(Theme.key_chat_outReplyNameText, outTextColor)
-        colors.put(Theme.key_chat_inReplyMessageText, textPrimary)
-        colors.put(Theme.key_chat_outReplyMessageText, if (outIsDark) 0xFFE8E8E8.toInt() else textPrimary)
+        colors.put(Theme.key_chat_inReplyMessageText, inTextColor)
+        colors.put(Theme.key_chat_outReplyMessageText, outTextColor)
         colors.put(Theme.key_chat_inPreviewLine, accent)
         colors.put(Theme.key_chat_outPreviewLine, outLinkColor)
         colors.put(Theme.key_chat_outSentCheck, outTextColor)
         colors.put(Theme.key_chat_outSentCheckSelected, outTextColor)
-        colors.put(Theme.key_chat_inSiteNameText, accent)
+        colors.put(Theme.key_chat_outSentCheckRead, outTextColor)
+        colors.put(Theme.key_chat_outSentCheckReadSelected, outTextColor)
+        colors.put(Theme.key_chat_inSiteNameText, inLinkColor)
         colors.put(Theme.key_chat_outSiteNameText, outLinkColor)
 
-        colors.put(Theme.key_dialogBackground, surface)
+        val elevatedDialog = if (card != surface) card else ColorUtils.blendARGB(surface, textPrimary, if (sheet.dark) 0.06f else 0.03f)
+        val elevatedPopup = ColorUtils.blendARGB(elevatedDialog, textPrimary, if (sheet.dark) 0.06f else 0.04f)
+        colors.put(Theme.key_dialogBackground, elevatedDialog)
+        colors.put(Theme.key_actionBarDefaultSubmenuBackground, elevatedPopup)
+        colors.put(Theme.key_actionBarDefaultSubmenuSeparator, divider)
+        colors.put(Theme.key_dialogGrayLine, divider)
         colors.put(Theme.key_dialogBackgroundGray, canvas)
+        colors.put(Theme.key_chats_listBackground, canvas)
+        colors.put(Theme.key_glass_tabSelected, accentText)
+        colors.put(Theme.key_glass_tabSelectedText, accentText)
+        colors.put(Theme.key_glass_tabUnselected, textSecondary)
         colors.put(Theme.key_dialogTextBlack, textPrimary)
-        colors.put(Theme.key_dialogTextLink, accent)
+        colors.put(Theme.key_dialogTextLink, accentText)
         colors.put(Theme.key_dialogTextGray, textSecondary)
         colors.put(Theme.key_dialogTextGray2, textSecondary)
         colors.put(Theme.key_dialogTextGray3, textSecondary)
-        colors.put(Theme.key_dialogTextBlue, accent)
-        colors.put(Theme.key_dialogTextBlue2, accent)
-        colors.put(Theme.key_dialogButton, accent)
+        colors.put(Theme.key_dialogTextBlue, accentText)
+        colors.put(Theme.key_dialogTextBlue2, accentText)
+        colors.put(Theme.key_dialogButton, accentText)
         colors.put(Theme.key_dialogButtonSelector, selector)
         colors.put(Theme.key_dialogIcon, textSecondary)
         colors.put(Theme.key_sheet_scrollUp, divider)
@@ -708,10 +821,4 @@ object RustThemeController {
         colors.put(Theme.key_profile_actionBackground, card)
     }
 
-    private fun isLightColor(color: Int): Boolean {
-        val r = ((color shr 16) and 0xFF) / 255.0
-        val g = ((color shr 8) and 0xFF) / 255.0
-        val b = (color and 0xFF) / 255.0
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.55
-    }
 }

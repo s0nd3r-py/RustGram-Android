@@ -197,6 +197,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         public int cacheType;
         public Object parentObject;
         public boolean isAvatar;
+        public long avatarUserId;
         public String ext;
 
         private boolean isSet() {
@@ -215,6 +216,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             mediaLocation = null;
             thumb = null;
             isAvatar = false;
+            avatarUserId = 0L;
         }
     }
 
@@ -233,6 +235,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private Object currentParentObject;
     private boolean currentIsAvatar;
     private boolean crossfadeIsAvatar;
+    private long currentAvatarUserId;
+    private long crossfadeAvatarUserId;
     // Consumed by the next load. Also covers failed main-file transfers without a peer.
     private boolean avatarLoadFailed;
     private boolean canceledLoading;
@@ -488,9 +492,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 hasStripped = chat.photo.stripped_thumb != null;
             }
         }
+        final long avatarUserId = object instanceof TLRPC.User ? ((TLRPC.User) object).id : 0L;
         if (vectorImageMarkup != null && vectorType != 0) {
             VectorAvatarThumbDrawable drawable = new VectorAvatarThumbDrawable(vectorImageMarkup, isPremium, vectorType);
             setImageBitmap(drawable);
+            currentAvatarUserId = avatarUserId;
         } else {
             ImageLocation location;
             String filter;
@@ -505,15 +511,15 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 filter = "100_100";
             }
             if (videoLocation != null) {
-                setImage(videoLocation, "avatar", location, filter, null, null, strippedBitmap != null ? strippedBitmap : avatarDrawable, 0, null, parentObject, 0, true);
+                setImage(videoLocation, "avatar", location, filter, null, null, strippedBitmap != null ? strippedBitmap : avatarDrawable, 0, null, parentObject, 0, true, avatarUserId);
                 animatedFileDrawableRepeatMaxCount = 3;
             } else {
                 if (strippedBitmap != null) {
-                    setImage(null, null, location, filter, null, null, strippedBitmap, 0, null, parentObject, 0, true);
+                    setImage(null, null, location, filter, null, null, strippedBitmap, 0, null, parentObject, 0, true, avatarUserId);
                 } else if (hasStripped) {
-                    setImage(null, null, location, filter, ImageLocation.getForUserOrChat(currentAccount, object, ImageLocation.TYPE_STRIPPED), "50_50_b", avatarDrawable, 0, null, parentObject, 0, true);
+                    setImage(null, null, location, filter, ImageLocation.getForUserOrChat(currentAccount, object, ImageLocation.TYPE_STRIPPED), "50_50_b", avatarDrawable, 0, null, parentObject, 0, true, avatarUserId);
                 } else {
-                    setImage(null, null, location, filter, null, null, avatarDrawable, 0, null, parentObject, 0, true);
+                    setImage(null, null, location, filter, null, null, avatarDrawable, 0, null, parentObject, 0, true, avatarUserId);
                 }
             }
         }
@@ -582,6 +588,21 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 (location.photoPeerType == ImageLocation.TYPE_SMALL || location.photoPeerType == ImageLocation.TYPE_BIG);
     }
 
+    private static long avatarUserId(boolean isAvatar, boolean explicit, long explicitUserId,
+                                     ImageLocation image, ImageLocation media, ImageLocation thumbLocation,
+                                     Object parent, Drawable placeholder) {
+        if (!isAvatar) return 0L;
+        if (explicit) return explicitUserId;
+        // Only an actual user portrait can own a per-user shape. Group and content
+        // requests often carry a sender as their parent, so prefer the photo peer.
+        if (isAvatarLocation(image)) return image.photoPeer.user_id;
+        if (isAvatarLocation(media)) return media.photoPeer.user_id;
+        if (isAvatarLocation(thumbLocation)) return thumbLocation.photoPeer.user_id;
+        if (parent instanceof TLRPC.Chat) return 0L;
+        if (parent instanceof TLRPC.User) return ((TLRPC.User) parent).id;
+        return placeholder instanceof AvatarDrawable ? ((AvatarDrawable) placeholder).getAvatarUserId() : 0L;
+    }
+
     private static boolean isAvatarRequest(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, ImageLocation thumbLocation, Drawable thumb, Object parentObject, boolean avatarIntent) {
         if (parentObject instanceof MessageObject && ((MessageObject) parentObject).isRoundVideo()) {
             return false;
@@ -611,10 +632,10 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType) {
-        setImage(mediaLocation, mediaFilter, imageLocation, imageFilter, thumbLocation, thumbFilter, thumb, size, ext, parentObject, cacheType, false);
+        setImage(mediaLocation, mediaFilter, imageLocation, imageFilter, thumbLocation, thumbFilter, thumb, size, ext, parentObject, cacheType, false, 0L);
     }
 
-    private void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType, boolean avatarIntent) {
+    private void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType, boolean avatarIntent, long explicitAvatarUserId) {
         if (allowLoadingOnAttachedOnly && !attachedToWindow) {
             if (setImageBackup == null) {
                 setImageBackup = new SetImageBackup();
@@ -631,6 +652,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             setImageBackup.cacheType = cacheType;
             setImageBackup.parentObject = parentObject;
             setImageBackup.isAvatar = isAvatarRequest(mediaLocation, mediaFilter, imageLocation, thumbLocation, thumb, parentObject, avatarIntent);
+            setImageBackup.avatarUserId = avatarUserId(setImageBackup.isAvatar, avatarIntent, explicitAvatarUserId,
+                    imageLocation, mediaLocation, thumbLocation, parentObject, thumb);
             return;
         }
         if (ignoreImageSet) {
@@ -674,6 +697,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             currentExt = ext;
             currentParentObject = null;
             currentIsAvatar = isAvatarRequest(null, mediaFilter, null, null, thumb, parentObject, avatarIntent);
+            currentAvatarUserId = avatarUserId(currentIsAvatar, avatarIntent, explicitAvatarUserId,
+                    imageLocation, mediaLocation, thumbLocation, parentObject, thumb);
             currentCacheType = 0;
             roundPaint.setShader(null);
             setStaticDrawable(thumb);
@@ -729,6 +754,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
             if (!canceledLoading) {
                 currentIsAvatar = isAvatarRequest(mediaLocation, mediaFilter, imageLocation, thumbLocation, thumb, parentObject, avatarIntent);
+                currentAvatarUserId = avatarUserId(currentIsAvatar, avatarIntent, explicitAvatarUserId,
+                        imageLocation, mediaLocation, thumbLocation, parentObject, thumb);
                 if (avatarLoadFailed && currentImageDrawable == null && currentMediaDrawable == null &&
                         imageLocation != null && imageKey != null && imageKey.equals(currentImageKey)) {
                     // Keep the preview while retrying with updated peer or file references.
@@ -769,6 +796,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 recycleBitmap(mediaKey, TYPE_IMAGE);
                 crossfadeImage = currentMediaDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadeShader = mediaShader;
                 crossfadeKey = currentImageKey;
                 crossfadingWithThumb = false;
@@ -781,6 +809,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = imageShader;
                 crossfadeImage = currentImageDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadeKey = currentImageKey;
                 crossfadingWithThumb = false;
                 currentImageDrawable = null;
@@ -792,6 +821,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = thumbShader;
                 crossfadeImage = currentThumbDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadeKey = currentThumbKey;
                 crossfadingWithThumb = false;
                 currentThumbDrawable = null;
@@ -804,6 +834,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = staticThumbShader;
                 crossfadeImage = staticThumbDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadingWithThumb = false;
                 crossfadeKey = null;
                 currentThumbDrawable = null;
@@ -835,6 +866,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
         currentParentObject = parentObject;
         currentIsAvatar = isAvatarRequest(mediaLocation, mediaFilter, imageLocation, thumbLocation, thumb, parentObject, avatarIntent);
+        currentAvatarUserId = avatarUserId(currentIsAvatar, avatarIntent, explicitAvatarUserId,
+                imageLocation, mediaLocation, thumbLocation, parentObject, thumb);
         currentExt = ext;
         currentSize = size;
         currentCacheType = cacheType;
@@ -948,6 +981,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = imageShader;
                 crossfadeImage = currentImageDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadeKey = currentImageKey;
                 crossfadingWithThumb = true;
             } else if (currentThumbDrawable != null) {
@@ -957,6 +991,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = thumbShader;
                 crossfadeImage = currentThumbDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadeKey = currentThumbKey;
                 crossfadingWithThumb = true;
             } else if (staticThumbDrawable != null) {
@@ -967,6 +1002,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = staticThumbShader;
                 crossfadeImage = staticThumbDrawable;
                 crossfadeIsAvatar = currentIsAvatar;
+                crossfadeAvatarUserId = currentAvatarUserId;
                 crossfadingWithThumb = true;
                 crossfadeKey = null;
             } else {
@@ -1022,6 +1058,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         // setImageBitmap keeps currentParentObject for other callers. Never inherit
         // avatar intent from that previous request when a receiver is reused.
         currentIsAvatar = bitmap instanceof AvatarDrawable || bitmap instanceof VectorAvatarThumbDrawable;
+        currentAvatarUserId = bitmap instanceof AvatarDrawable ? ((AvatarDrawable) bitmap).getAvatarUserId() : 0L;
 
         updateDrawableRadius(bitmap);
         currentMediaLocation = null;
@@ -1188,6 +1225,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             setImageBackup.cacheType = currentCacheType;
             setImageBackup.parentObject = currentParentObject;
             setImageBackup.isAvatar = currentIsAvatar;
+            setImageBackup.avatarUserId = currentAvatarUserId;
         }
         if (!ignoreNotifications) {
             if (observersGroup != null) {
@@ -1238,7 +1276,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                     temp.thumb = null;
                 }
             }
-            setImage(temp.mediaLocation, temp.mediaFilter, temp.imageLocation, temp.imageFilter, temp.thumbLocation, temp.thumbFilter, temp.thumb, temp.size, temp.ext, temp.parentObject, temp.cacheType, temp.isAvatar);
+            setImage(temp.mediaLocation, temp.mediaFilter, temp.imageLocation, temp.imageFilter, temp.thumbLocation, temp.thumbFilter, temp.thumb, temp.size, temp.ext, temp.parentObject, temp.cacheType, temp.isAvatar, temp.avatarUserId);
             temp.clear();
             setImageBackup = temp;
             RLottieDrawable lottieDrawable = getLottieAnimation();
@@ -1340,9 +1378,13 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         ColorFilter colorFilter;
         int[] roundRadius;
         final boolean isAvatar;
+        final long avatarUid;
+        final int avatarAccount;
         boolean reactionLastFrame = false;
         if (backgroundThreadDrawHolder != null) {
             isAvatar = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar;
+            avatarAccount = backgroundThreadDrawHolder.avatarAccount;
+            avatarUid = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeAvatarUserId : backgroundThreadDrawHolder.avatarUserId;
             imageX = backgroundThreadDrawHolder.imageX;
             imageY = backgroundThreadDrawHolder.imageY;
             imageH = backgroundThreadDrawHolder.imageH;
@@ -1352,6 +1394,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             roundRadius = backgroundThreadDrawHolder.roundRadius;
         } else {
             isAvatar = drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar;
+            avatarAccount = currentAccount;
+            avatarUid = drawable == crossfadeImage ? crossfadeAvatarUserId : currentAvatarUserId;
             imageX = this.imageX;
             imageY = this.imageY;
             imageH = this.imageH;
@@ -1481,7 +1525,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                     if (roundRadius[0] == 0) {
                                         canvas.drawRect(roundRect, roundPaint);
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount);
                                     }
                                 }
                             } catch (Exception e) {
@@ -1597,7 +1641,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                             canvas.drawRect(roundRect, roundPaint);
                                         }
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount);
                                     }
                                 }
                             } catch (Exception e) {
@@ -1900,7 +1944,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             ImageLoader.getInstance().removeImage(currentThumbKey);
             currentThumbKey = null;
         }
-        setImage(currentMediaLocation, currentMediaFilter, currentImageLocation, currentImageFilter, currentThumbLocation, currentThumbFilter, currentThumbDrawable, currentSize, currentExt, currentParentObject, currentCacheType, currentIsAvatar);
+        setImage(currentMediaLocation, currentMediaFilter, currentImageLocation, currentImageFilter, currentThumbLocation, currentThumbFilter, currentThumbDrawable, currentSize, currentExt, currentParentObject, currentCacheType, currentIsAvatar, currentAvatarUserId);
     }
 
     private void checkAlphaAnimation(boolean skip, BackgroundThreadDrawHolder backgroundThreadDrawHolder) {
@@ -3193,6 +3237,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             crossfadeKey = null;
             crossfadeImage = null;
             crossfadeIsAvatar = false;
+            crossfadeAvatarUserId = 0L;
             crossfadeShader = null;
         } else if (type == TYPE_THUMB) {
             currentThumbDrawable = null;
@@ -3395,6 +3440,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         holder.crossfadeImage = crossfadeImage;
         holder.isAvatar = currentIsAvatar;
         holder.crossfadeIsAvatar = crossfadeIsAvatar;
+        holder.avatarUserId = currentAvatarUserId;
+        holder.avatarAccount = currentAccount;
+        holder.crossfadeAvatarUserId = crossfadeAvatarUserId;
         holder.colorFilter = colorFilter;
         holder.crossfadingWithThumb = crossfadingWithThumb;
         holder.crossfadeWithOldImage = crossfadeWithOldImage;
@@ -3455,6 +3503,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         private Drawable crossfadeImage;
         private boolean isAvatar;
         private boolean crossfadeIsAvatar;
+        private int avatarAccount;
+        private long avatarUserId;
+        private long crossfadeAvatarUserId;
         public RectF drawRegion = new RectF();
         public ColorFilter colorFilter;
         Paint paint;
@@ -3477,6 +3528,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             crossfadeImage = null;
             isAvatar = false;
             crossfadeIsAvatar = false;
+            avatarUserId = crossfadeAvatarUserId = 0L;
             colorFilter = null;
         }
 

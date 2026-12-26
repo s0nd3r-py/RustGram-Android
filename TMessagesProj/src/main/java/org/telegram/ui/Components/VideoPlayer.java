@@ -38,6 +38,7 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.VideoListener;
 import androidx.media3.common.audio.AudioProcessor;
+import uz.unnarsx.cherrygram.profile.CGProfileMusicBeat;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
@@ -1720,7 +1721,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 if (cause.toString().contains("av1") || cause.toString().contains("av01")) {
                     FileLog.e(error);
                     FileLog.e("av1 codec failed, we think this codec is not supported");
-                    MessagesController.getGlobalMainSettings().edit().putBoolean("unsupport_video/av01", true).commit();
+                    MessagesController.getGlobalMainSettings().edit().putBoolean("unsupport_video/av01", true).apply();
                     if (cachedSupportedCodec != null) {
                         cachedSupportedCodec.clear();
                     }
@@ -1846,6 +1847,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     }
 
     private class VisualizerBufferSink implements TeeAudioProcessor.AudioBufferSink {
+        private final CGProfileMusicBeat cgMusicBeat = new CGProfileMusicBeat();
 
         private final int BUFFER_SIZE = 1024;
         private final int MAX_BUFFER_SIZE = BUFFER_SIZE * 8;
@@ -1861,6 +1863,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
         @Override
         public void flush(int sampleRateHz, int channelCount, int encoding) {
+            cgMusicBeat.configure(sampleRateHz, channelCount, encoding);
         }
 
 
@@ -1877,6 +1880,15 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                     audioVisualizerDelegate.onVisualizerUpdate(false, true, null);
                 }, 80);
                 return;
+            }
+
+            if (CGProfileMusicBeat.hasListeners()) {
+                final float beat = cgMusicBeat.consume(buffer);
+                if (beat >= 0f) {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (mixedPlayWhenReady) CGProfileMusicBeat.dispatch(beat);
+                    }, CGProfileMusicBeat.DISPATCH_DELAY_MS);
+                }
             }
 
             if (!audioVisualizerDelegate.needUpdate()) {

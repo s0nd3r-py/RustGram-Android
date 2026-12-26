@@ -16,6 +16,8 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.view.animation.AnimationUtils;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -27,18 +29,14 @@ import android.widget.FrameLayout;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
-import org.telegram.messenger.ChatThemeController;
 import org.telegram.messenger.DocumentObject;
 import org.telegram.messenger.Emoji;
-import org.telegram.messenger.FileLoader;
-import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.SvgHelper;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.EmojiThemes;
@@ -48,6 +46,11 @@ import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.theme.ITheme;
 import org.telegram.ui.ChatBackgroundDrawable;
 
+import org.telegram.utils.wallpaper.WallpaperMaskLoader;
+import me.s0nd3r.rustgram.core.RustThemePreview;
+import me.s0nd3r.rustgram.design.ThemeHairline;
+
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 public class ThemeSmallPreviewView extends FrameLayout implements NotificationCenter.NotificationCenterDelegate, Theme.Colorable {
@@ -70,6 +73,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
     ThemeDrawable themeDrawable = new ThemeDrawable();
     ThemeDrawable animateOutThemeDrawable;
     private float changeThemeProgress = 1f;
+    private long transitionStart;
 
     Paint outlineBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint backgroundFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -108,14 +112,13 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         backupImageView.getImageReceiver().setAllowStartLottieAnimation(false);
         backupImageView.getImageReceiver().setAutoRepeat(0);
         if (currentType == TYPE_DEFAULT || currentType == TYPE_CHANNEL || currentType == TYPE_QR) {
-            addView(backupImageView, LayoutHelper.createFrame(28, 28, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 0, 0, 0, 12));
+            addView(backupImageView, LayoutHelper.createFrame(34, 34, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 0, 0, 0, 10));
         } else {
             addView(backupImageView, LayoutHelper.createFrame(36, 36, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 0, 0, 0, 12));
         }
 
-        outlineBackgroundPaint.setStrokeWidth(AndroidUtilities.dp(2));
+        outlineBackgroundPaint.setStrokeWidth(1f);
         outlineBackgroundPaint.setStyle(Paint.Style.STROKE);
-        outlineBackgroundPaint.setColor(0x20E3E3E3);
     }
 
     @Override
@@ -164,6 +167,11 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
             chatBackgroundDrawable.draw(canvas);
             canvas.restore();
         }
+        if (changeThemeProgress < 1f) {
+            changeThemeProgress = Math.min(1f, (AnimationUtils.currentAnimationTimeMillis() - transitionStart) / 150f);
+            if (changeThemeProgress < 1f) postInvalidateOnAnimation();
+            else animateOutThemeDrawable = null;
+        }
         if (changeThemeProgress != 1 && animateOutThemeDrawable != null) {
             animateOutThemeDrawable.drawBackground(canvas, 1f);
         }
@@ -175,13 +183,6 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         }
         if (changeThemeProgress != 0) {
             themeDrawable.draw(canvas, changeThemeProgress);
-        }
-        if (changeThemeProgress != 1f) {
-            changeThemeProgress += 16 / 150f;
-            if (changeThemeProgress >= 1f) {
-                changeThemeProgress = 1f;
-            }
-            invalidate();
         }
         super.dispatchDraw(canvas);
     }
@@ -272,23 +273,26 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         if (itemChanged || darkModeChanged) {
             if (animated) {
                 changeThemeProgress = 0f;
+                transitionStart = AnimationUtils.currentAnimationTimeMillis();
                 animateOutThemeDrawable = themeDrawable;
                 themeDrawable = new ThemeDrawable();
                 invalidate();
             } else {
                 changeThemeProgress = 1f;
+                animateOutThemeDrawable = null;
             }
             updatePreviewBackground(themeDrawable);
-            final long themeId = item.chatTheme.getThemeId(lastThemeIndex);
+            final int boundIndex = lastThemeIndex;
+            final long themeId = item.chatTheme.getThemeId(boundIndex);
             if (themeId != 0) {
                 TLRPC.WallPaper wallPaper = item.chatTheme.getWallpaper(lastThemeIndex);
                 if (wallPaper != null) {
-                    final int intensity = wallPaper.settings.intensity;
+                    final int intensity = wallPaper.settings == null ? 100 : wallPaper.settings.intensity;
                     item.chatTheme.loadWallpaperThumb(lastThemeIndex, result -> {
-                        if (result != null && result.first == themeId) {
+                        if (chatThemeItem == item && lastThemeIndex == boundIndex && result != null && result.first == themeId) {
                             if (item.previewDrawable instanceof MotionBackgroundDrawable) {
                                 MotionBackgroundDrawable motionBackgroundDrawable = (MotionBackgroundDrawable) item.previewDrawable;
-                                motionBackgroundDrawable.setPatternBitmap(intensity >= 0 ? 100 : -100, prescaleBitmap(result.second), true);
+                                motionBackgroundDrawable.setPatternBitmap(intensity, prescaleBitmap(result.second), true);
                                 motionBackgroundDrawable.setPatternColorFilter(patternColor);
                             }
                             invalidate();
@@ -299,59 +303,24 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                 Theme.ThemeInfo themeInfo = item.chatTheme.getThemeInfo(lastThemeIndex);
                 Theme.ThemeAccent accent = null;
 
-                if (themeInfo.themeAccentsMap != null) {
+                if (themeInfo != null && themeInfo.themeAccentsMap != null) {
                     accent = themeInfo.themeAccentsMap.get(item.chatTheme.getAccentId(lastThemeIndex));
                 }
 
-                if (accent != null && accent.info != null && accent.info.settings.size() > 0) {
-                    TLRPC.WallPaper wallPaper = accent.info.settings.get(0).wallpaper;
-
-                    if (wallPaper != null && wallPaper.document != null) {
-                        TLRPC.Document wallpaperDocument = wallPaper.document;
-                        final TLRPC.PhotoSize thumbSize = FileLoader.getClosestPhotoSizeWithSize(wallpaperDocument.thumbs, PATTERN_BITMAP_MAXWIDTH);
-                        ImageLocation imageLocation = ImageLocation.getForDocument(thumbSize, wallpaperDocument);
-                        ImageReceiver imageReceiver = new ImageReceiver();
-                        imageReceiver.setAllowLoadingOnAttachedOnly(false);
-                        imageReceiver.setImage(imageLocation, PATTERN_BITMAP_MAXWIDTH + "_" + PATTERN_BITMAP_MAXHEIGHT, null, null, null, 1);
-                        imageReceiver.setDelegate((receiver, set, thumb, memCache) -> {
-                            ImageReceiver.BitmapHolder holder = receiver.getBitmapSafe();
-                            if (!set || holder == null) {
-                                return;
-                            }
-                            Bitmap resultBitmap = holder.bitmap;
-                            if (resultBitmap != null) {
-                                if (item.previewDrawable instanceof MotionBackgroundDrawable) {
-                                    MotionBackgroundDrawable motionBackgroundDrawable = (MotionBackgroundDrawable) item.previewDrawable;
-                                    motionBackgroundDrawable.setPatternBitmap(wallPaper.settings == null || wallPaper.settings.intensity >= 0 ? 100 : -100, prescaleBitmap(resultBitmap), true);
-                                    motionBackgroundDrawable.setPatternColorFilter(patternColor);
-                                    invalidate();
-                                }
-                            }
-                        });
-                        ImageLoader.getInstance().loadImageForImageReceiver(imageReceiver);
+                if (accent != null && item.previewDrawable instanceof MotionBackgroundDrawable) {
+                    TLRPC.WallPaper wallpaper = accent.info != null && !accent.info.settings.isEmpty()
+                            ? accent.info.settings.get(0).wallpaper : accent.pattern;
+                    int intensity = wallpaper != null && wallpaper.settings != null
+                            ? wallpaper.settings.intensity : Math.round(accent.patternIntensity * 100f);
+                    if (intensity != 0) {
+                        loadPattern((MotionBackgroundDrawable) item.previewDrawable, accent.patternSlug, wallpaper, intensity);
                     }
-                } else if (accent != null && accent.info == null) {
-                    int intensity = (int) (accent.patternIntensity * 100);
-                    if (item.previewDrawable instanceof MotionBackgroundDrawable) {
-                        ((MotionBackgroundDrawable) item.previewDrawable).setPatternBitmap(intensity);
-                    }
-                    ChatThemeController.chatThemeQueue.postRunnable(() -> {
-                        Bitmap bitmap = SvgHelper.getBitmap(R.raw.default_pattern, AndroidUtilities.dp(PATTERN_BITMAP_MAXWIDTH), AndroidUtilities.dp(PATTERN_BITMAP_MAXHEIGHT), Color.BLACK, AndroidUtilities.density);
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (item.previewDrawable instanceof MotionBackgroundDrawable) {
-                                MotionBackgroundDrawable motionBackgroundDrawable = (MotionBackgroundDrawable) item.previewDrawable;
-                                motionBackgroundDrawable.setPatternBitmap(intensity, prescaleBitmap(bitmap), true);
-                                motionBackgroundDrawable.setPatternColorFilter(patternColor);
-                                invalidate();
-                            }
-                        });
-                    });
                 }
             }
         }
 
         if (!animated) {
-            backupImageView.animate().cancel();;
+            backupImageView.animate().cancel();
             backupImageView.setScaleX(1f);
             backupImageView.setScaleY(1f);
             AndroidUtilities.cancelRunOnUIThread(animationCancelRunnable);
@@ -393,7 +362,8 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
             strokeAlphaAnimator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                    super.onAnimationEnd(animation);
+                    if (strokeAlphaAnimator != animation) return;
+                    strokeAlphaAnimator = null;
                     selectionProgress = selected ? 1f : 0;
                     invalidate();
                 }
@@ -408,10 +378,10 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         if (bitmap == null) {
             return null;
         }
-        float scale = Math.max(AndroidUtilities.dp(PATTERN_BITMAP_MAXWIDTH) / bitmap.getWidth(), AndroidUtilities.dp(PATTERN_BITMAP_MAXHEIGHT) / bitmap.getHeight());
-        if (bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 || Math.abs(scale - 1f) < .0125f) {
-            return bitmap;
-        }
+        if (bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) return bitmap;
+        float scale = Math.max(AndroidUtilities.dp(PATTERN_BITMAP_MAXWIDTH) / (float) bitmap.getWidth(),
+                AndroidUtilities.dp(PATTERN_BITMAP_MAXHEIGHT) / (float) bitmap.getHeight());
+        if (scale >= .9875f) return bitmap;
         int w = (int) (bitmap.getWidth() * scale);
         int h = (int) (bitmap.getHeight() * scale);
         if (h <= 0 || w <= 0) {
@@ -443,7 +413,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
     }
 
     private void fillOutBubblePaint(Paint paint, List<Integer> messageColors) {
-        if (messageColors.size() > 1) {
+        if (messageColors != null && messageColors.size() > 1) {
             int[] colors = new int[messageColors.size()];
             for (int i = 0; i != messageColors.size(); ++i) {
                 colors[i] = messageColors.get(i) | 0xFF000000;
@@ -459,14 +429,28 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         if (chatThemeItem == null || chatThemeItem.chatTheme == null) {
             return;
         }
-        EmojiThemes.ThemeItem themeItem = chatThemeItem.chatTheme.getThemeItem(chatThemeItem.themeIndex);
-        int color = themeItem.inBubbleColor;
+        final ChatThemeBottomSheet.ChatThemeItem bound = chatThemeItem;
+        final int index = bound.themeIndex;
+        final EmojiThemes.ThemeItem themeItem = bound.chatTheme.getThemeItem(index);
+        final Theme.ThemeInfo info = themeItem.themeInfo;
+        final boolean fromFile = info != null && info.pathToFile != null && themeItem.getThemeId() == 0;
+        if (fromFile && !info.previewParsed) {
+            final WeakReference<ThemeSmallPreviewView> owner = new WeakReference<>(this);
+            RustThemePreview.load(info, () -> {
+                ThemeSmallPreviewView view = owner.get();
+                if (view != null && view.chatThemeItem == bound && view.lastThemeIndex == index && info.previewParsed) {
+                    view.updatePreviewBackground(view.themeDrawable);
+                }
+            });
+        }
+        final boolean parsed = fromFile && info.previewParsed;
+        int color = parsed ? info.getPreviewInColor() : themeItem.inBubbleColor;
         if (themeUserByUserId != 0) {
             color = themeItem.patternBgColor;
         }
         themeDrawable.inBubblePaint.setColor(color);
-        color = themeItem.outBubbleColor;
-        themeDrawable.outBubblePaintSecond.setColor(color);
+        themeDrawable.outBubblePaintSecond.setShader(null);
+        themeDrawable.outBubblePaintSecond.setColor(parsed ? info.getPreviewOutColor() : themeItem.outBubbleColor);
 
         int strokeColor = chatThemeItem.chatTheme.isAnyStub()
                 ? getThemedColor(Theme.key_featuredStickers_addButton)
@@ -479,93 +463,88 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         final ITheme iTheme = chatThemeItem.chatTheme.getITheme(chatThemeItem.themeIndex);
 
         if (iTheme != null && iTheme.getThemeId() != 0) {
-            int index = chatThemeItem.chatTheme.getSettingsIndex(chatThemeItem.themeIndex);
-            TLRPC.ThemeSettings themeSettings = iTheme.getThemeSettings(index);
-            fillOutBubblePaint(themeDrawable.outBubblePaintSecond, themeSettings.message_colors);
-
-            themeDrawable.outBubblePaintSecond.setAlpha(255);
-            getPreviewDrawable(iTheme, index);
+            int settingsIndex = chatThemeItem.chatTheme.getSettingsIndex(chatThemeItem.themeIndex);
+            TLRPC.ThemeSettings themeSettings = settingsIndex >= 0 ? iTheme.getThemeSettings(settingsIndex) : null;
+            if (themeSettings != null) {
+                fillOutBubblePaint(themeDrawable.outBubblePaintSecond, themeSettings.message_colors);
+            }
+            getPreviewDrawable(themeSettings, themeItem);
         } else {
-            EmojiThemes.ThemeItem item = chatThemeItem.chatTheme.getThemeItem(chatThemeItem.themeIndex);
-            getPreviewDrawable(item);
+            getPreviewDrawable(themeItem, parsed);
+            if (parsed && (info.pathToWallpaper != null || info.previewWallpaperOffset > 0)) {
+                final WeakReference<ThemeSmallPreviewView> owner = new WeakReference<>(this);
+                RustThemePreview.thumbnail(info, bitmap -> {
+                    ThemeSmallPreviewView view = owner.get();
+                    if (bitmap == null || view == null || view.chatThemeItem != bound || view.lastThemeIndex != index) return;
+                    BitmapDrawable wallpaper = new BitmapDrawable(view.getResources(), bitmap);
+                    wallpaper.setFilterBitmap(true);
+                    view.themeDrawable.previewDrawable = bound.previewDrawable = wallpaper;
+                    view.themeDrawable.setBackdrop(bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() * 3 / 4), 0, 0, 0);
+                    view.invalidate();
+                });
+            }
         }
+        themeDrawable.inAlpha = themeDrawable.inBubblePaint.getAlpha();
+        themeDrawable.outAlpha = themeDrawable.outBubblePaintSecond.getAlpha();
         themeDrawable.previewDrawable = chatThemeItem.previewDrawable;
         invalidate();
     }
 
-    private Drawable getPreviewDrawable(ITheme theme, int settingsIndex) {
-        if (chatThemeItem == null) {
-            return null;
-        }
-
-        int color1 = 0;
-        int color2 = 0;
-        int color3 = 0;
-        int color4 = 0;
-
-        Drawable drawable;
-        if (settingsIndex >= 0) {
-            TLRPC.ThemeSettings themeSettings = theme.getThemeSettings(settingsIndex);
-            TLRPC.WallPaperSettings wallPaperSettings = themeSettings.wallpaper.settings;
-            color1 = wallPaperSettings.background_color;
-            color2 = wallPaperSettings.second_background_color;
-            color3 = wallPaperSettings.third_background_color;
-            color4 = wallPaperSettings.fourth_background_color;
-        }
-        if (color2 != 0) {
-            MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(color1, color2, color3, color4, true);
-            patternColor = motionBackgroundDrawable.getPatternColor();
-            drawable = motionBackgroundDrawable;
-        } else {
-            drawable = new MotionBackgroundDrawable(color1, color1, color1, color1, true);
-            patternColor = Color.BLACK;
-        }
-        chatThemeItem.previewDrawable = drawable;
-
-        return drawable;
+    private void loadPattern(MotionBackgroundDrawable motion, String slug, TLRPC.WallPaper wallpaper, int intensity) {
+        final WeakReference<ThemeSmallPreviewView> owner = new WeakReference<>(this);
+        WallpaperMaskLoader.loadPreview(currentAccount, slug, wallpaper, holder -> {
+            ThemeSmallPreviewView view = owner.get();
+            if (holder == null || view == null || view.themeDrawable.previewDrawable != motion) return;
+            motion.setPatternBitmap(intensity, holder.bitmap);
+            motion.setPatternColorFilter(motion.getPatternColor());
+            view.invalidate();
+        });
     }
 
-    private Drawable getPreviewDrawable(EmojiThemes.ThemeItem item) {
-        if (chatThemeItem == null) {
-            return null;
+    private void getPreviewDrawable(TLRPC.ThemeSettings settings, EmojiThemes.ThemeItem item) {
+        TLRPC.WallPaperSettings wallpaper = settings == null || settings.wallpaper == null ? null : settings.wallpaper.settings;
+        if (wallpaper == null) {
+            getPreviewDrawable(item, false);
+            return;
         }
+        int base = wallpaper.background_color | 0xff000000;
+        int first = wallpaper.second_background_color != 0 ? wallpaper.second_background_color | 0xff000000 : 0;
+        int second = wallpaper.third_background_color != 0 ? wallpaper.third_background_color | 0xff000000 : 0;
+        int third = wallpaper.fourth_background_color != 0 ? wallpaper.fourth_background_color | 0xff000000 : 0;
+        themeDrawable.setBackdrop(base, first, second, third);
+        MotionBackgroundDrawable motion = new MotionBackgroundDrawable(base, first, second, third, wallpaper.rotation, true);
+        patternColor = motion.getPatternColor();
+        chatThemeItem.previewDrawable = motion;
+    }
+
+    private void getPreviewDrawable(EmojiThemes.ThemeItem item, boolean parsed) {
+        final Theme.ThemeInfo info = item.themeInfo;
+        final int color1 = parsed ? info.getPreviewBackgroundColor() : item.patternBgColor;
+        final int color2 = parsed ? info.previewBackgroundGradientColor1 : item.patternBgGradientColor1;
+        final int color3 = parsed ? info.previewBackgroundGradientColor2 : item.patternBgGradientColor2;
+        final int color4 = parsed ? info.previewBackgroundGradientColor3 : item.patternBgGradientColor3;
+        final int rotation = parsed ? info.previewBackgroundGradientRotation : item.patternBgRotation;
+        final boolean pattern = parsed && info.patternBgColor != 0 && !TextUtils.isEmpty(info.slug);
+        themeDrawable.setBackdrop(color1, color2, color3, color4);
         Drawable drawable = null;
-
-        int color1 = item.patternBgColor;
-        int color2 = item.patternBgGradientColor1;
-        int color3 = item.patternBgGradientColor2;
-        int color4 = item.patternBgGradientColor3;
-        int rotation = item.patternBgRotation;
-
-        if (item.themeInfo.getAccent(false) != null) {
-            if (color2 != 0) {
-                MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(color1, color2, color3, color4, rotation, true);
-                patternColor = motionBackgroundDrawable.getPatternColor();
-                drawable = motionBackgroundDrawable;
-            } else {
-                drawable = new MotionBackgroundDrawable(color1, color1, color1, color1, rotation, true);
-                patternColor = Color.BLACK;
+        if (pattern || color3 != 0 || (color1 != 0 && info != null && info.getAccent(false) != null)) {
+            MotionBackgroundDrawable motion = new MotionBackgroundDrawable(color1, color2, color3, color4, rotation, true);
+            patternColor = motion.getPatternColor();
+            drawable = motion;
+            if (pattern && info.patternIntensity != 0) {
+                loadPattern(motion, info.slug, null, info.patternIntensity);
             }
-        } else {
-            if (color1 != 0 && color2 != 0) {
-                drawable = new MotionBackgroundDrawable(color1, color2, color3, color4, rotation, true);
-            } else if (color1 != 0) {
-                drawable = new ColorDrawable(color1);
-            } else if (item.themeInfo != null && (item.themeInfo.previewWallpaperOffset > 0 || item.themeInfo.pathToWallpaper != null)) {
-                Bitmap wallpaper = AndroidUtilities.getScaledBitmap(AndroidUtilities.dp(112), AndroidUtilities.dp(134), item.themeInfo.pathToWallpaper, item.themeInfo.pathToFile, item.themeInfo.previewWallpaperOffset);
-                if (wallpaper != null) {
-                    BitmapDrawable bitmapDrawable = new BitmapDrawable(wallpaper);
-                    bitmapDrawable.setFilterBitmap(true);
-                    drawable = bitmapDrawable;
-                }
-            } else if (!(chatThemeItem.chatTheme != null && chatThemeItem.chatTheme.isAnyStub())) {
-                drawable = new MotionBackgroundDrawable(0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884, true);
-            }
+        } else if (color1 != 0 && color2 != 0) {
+            drawable = new GradientDrawable(BackgroundGradientDrawable.getGradientOrientation(rotation), new int[] {color1, color2});
+        } else if (color1 != 0) {
+            drawable = new ColorDrawable(color1);
+        } else if (!chatThemeItem.chatTheme.isAnyStub()) {
+            MotionBackgroundDrawable motion = new MotionBackgroundDrawable(0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884, true);
+            themeDrawable.setBackdrop(0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884);
+            drawable = motion;
+            loadPattern(motion, null, null, 34);
         }
-
         chatThemeItem.previewDrawable = drawable;
-
-        return drawable;
     }
 
     private StaticLayout getNoThemeStaticLayout() {
@@ -638,6 +617,25 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         Drawable previewDrawable;
         Drawable rotateDrawable;
 
+        int inAlpha = 255, outAlpha = 255;
+        private int inLine, outLine, frame;
+
+        void setBackdrop(int base, int first, int second, int third) {
+            frame = ThemeHairline.onWallpaper(getThemedColor(Theme.key_windowBackgroundWhite), base, first, second, third);
+            inLine = ThemeHairline.onWallpaper(inBubblePaint.getColor(), base, first, second, third);
+            outLine = ThemeHairline.onWallpaper(outBubblePaintSecond.getColor(), base, first, second, third);
+        }
+
+        private void drawBubble(Canvas canvas, MessageDrawable shape, Paint fill, int border, float alpha) {
+            if (shape != null) shape.draw(canvas, fill);
+            else canvas.drawRoundRect(rectF, rectF.height() * .5f, rectF.height() * .5f, fill);
+            if (border == 0) return;
+            outlineBackgroundPaint.setColor(border);
+            outlineBackgroundPaint.setAlpha(Math.round(Color.alpha(border) * alpha));
+            if (shape != null) shape.draw(canvas, outlineBackgroundPaint);
+            else canvas.drawRoundRect(rectF, rectF.height() * .5f, rectF.height() * .5f, outlineBackgroundPaint);
+        }
+
         ThemeDrawable() {
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(AndroidUtilities.dp(2));
@@ -651,11 +649,11 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                     int drawableW = previewDrawable.getIntrinsicWidth();
                     int drawableH = previewDrawable.getIntrinsicHeight();
                     if (drawableW / (float) drawableH >  getWidth() / (float) getHeight()) {
-                        int w = (int) (getWidth() * (float) drawableH / drawableW);
-                        int padding = (w - getWidth()) / 2;
+                        int w = Math.round(getHeight() * (float) drawableW / drawableH);
+                        int padding = (getWidth() - w) / 2;
                         previewDrawable.setBounds(padding, 0, padding + w , getHeight());
                     } else {
-                        int h = (int) (getHeight() * (float) drawableH / drawableW);
+                        int h = Math.round(getWidth() * (float) drawableH / drawableW);
                         int padding = (getHeight() - h) / 2;
                         previewDrawable.setBounds(0, padding, getWidth(), padding + h);
                     }
@@ -664,13 +662,12 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                 }
                 previewDrawable.setAlpha((int) (255 * alpha));
                 previewDrawable.draw(canvas);
-                if (previewDrawable instanceof ColorDrawable || (previewDrawable instanceof MotionBackgroundDrawable && ((MotionBackgroundDrawable) previewDrawable).isOneColor())) {
-                    int wasAlpha = outlineBackgroundPaint.getAlpha();
-                    outlineBackgroundPaint.setAlpha((int) (wasAlpha * alpha));
-                    float padding = INNER_RECT_SPACE;
+                if (frame != 0) {
+                    outlineBackgroundPaint.setColor(frame);
+                    outlineBackgroundPaint.setAlpha(Math.round(Color.alpha(frame) * alpha));
+                    float padding = INNER_RECT_SPACE + .5f;
                     AndroidUtilities.rectTmp.set(padding, padding, getWidth() - padding, getHeight() - padding);
                     canvas.drawRoundRect(AndroidUtilities.rectTmp, INNER_RADIUS, INNER_RADIUS, outlineBackgroundPaint);
-                    outlineBackgroundPaint.setAlpha(wasAlpha);
                 }
                 canvas.restore();
             } else if (!(chatThemeItem != null && chatThemeItem.chatTheme != null && chatThemeItem.chatTheme.isAnyStub() && chatBackgroundDrawable != null)) {
@@ -690,8 +687,8 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                 rectF.set(rectSpace, rectSpace, getWidth() - rectSpace, getHeight() - rectSpace);
                 canvas.drawRoundRect(rectF, STROKE_RADIUS, STROKE_RADIUS, strokePaint);
             }
-            outBubblePaintSecond.setAlpha((int) (255 * alpha));
-            inBubblePaint.setAlpha((int) (255 * alpha));
+            outBubblePaintSecond.setAlpha(Math.round(outAlpha * alpha));
+            inBubblePaint.setAlpha(Math.round(inAlpha * alpha));
             rectF.set(INNER_RECT_SPACE, INNER_RECT_SPACE, getWidth() - INNER_RECT_SPACE, getHeight() - INNER_RECT_SPACE);
 
             if (chatThemeItem.chatTheme == null || (chatThemeItem.chatTheme.isAnyStub() && chatThemeItem.chatTheme.wallpaper == null)) {
@@ -724,11 +721,11 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
 
                     Paint paint = currentType == TYPE_CHANNEL ? inBubblePaint : outBubblePaintSecond;
                     if (currentType == TYPE_DEFAULT || currentType == TYPE_CHANNEL) {
-                        canvas.drawRoundRect(rectF, rectF.height() * 0.5f, rectF.height() * 0.5f, paint);
+                        drawBubble(canvas, null, paint, currentType == TYPE_CHANNEL ? inLine : outLine, alpha);
                     } else {
                         messageDrawableOut.setBounds((int) rectF.left, (int) rectF.top - AndroidUtilities.dp(2), (int) rectF.right + AndroidUtilities.dp(4), (int) rectF.bottom + AndroidUtilities.dp(2));
                         messageDrawableOut.setRoundRadius((int) (rectF.height() * 0.5f));
-                        messageDrawableOut.draw(canvas, paint);
+                        drawBubble(canvas, messageDrawableOut, paint, outLine, alpha);
                     }
 
                     if (currentType == TYPE_DEFAULT || currentType == TYPE_CHANNEL) {
@@ -744,7 +741,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                     }
 
                     if (currentType == TYPE_DEFAULT || currentType == TYPE_CHANNEL) {
-                        canvas.drawRoundRect(rectF, rectF.height() * 0.5f, rectF.height() * 0.5f, inBubblePaint);
+                        drawBubble(canvas, null, inBubblePaint, inLine, alpha);
 
                         if (themeUserByUserId != 0) {
                             float cy = rectF.centerY();
@@ -773,7 +770,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                     } else {
                         messageDrawableIn.setBounds((int) rectF.left - AndroidUtilities.dp(4), (int) rectF.top - AndroidUtilities.dp(2), (int) rectF.right, (int) rectF.bottom + AndroidUtilities.dp(2));
                         messageDrawableIn.setRoundRadius((int) (rectF.height() * 0.5f));
-                        messageDrawableIn.draw(canvas, inBubblePaint);
+                        drawBubble(canvas, messageDrawableIn, inBubblePaint, inLine, alpha);
                     }
                 }
             }
@@ -796,6 +793,22 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         super.onDetachedFromWindow();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         attached = false;
+        if (strokeAlphaAnimator != null) {
+            strokeAlphaAnimator.cancel();
+            strokeAlphaAnimator = null;
+        }
+        changeThemeProgress = 1f;
+        animateOutThemeDrawable = null;
+        if (animationCancelRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(animationCancelRunnable);
+            animationCancelRunnable = null;
+        }
+        backupImageView.animate().cancel();
+        backupImageView.setScaleX(1f);
+        backupImageView.setScaleY(1f);
+        if (backupImageView.getImageReceiver().getLottieAnimation() != null) {
+            backupImageView.getImageReceiver().getLottieAnimation().stop();
+        }
         if (chatBackgroundDrawable != null) {
             chatBackgroundDrawable.onDetachedFromWindow(ThemeSmallPreviewView.this);
         }

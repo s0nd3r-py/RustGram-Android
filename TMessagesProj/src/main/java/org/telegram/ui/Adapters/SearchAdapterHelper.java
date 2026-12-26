@@ -501,13 +501,14 @@ public class SearchAdapterHelper {
         delegate = searchAdapterHelperDelegate;
     }
 
+    private static final Pattern HASHTAG_PATTERN = Pattern.compile("(^|\\s)#[^0-9][\\w@.]+");
+
     public void addHashtagsFromMessage(CharSequence message) {
         if (message == null) {
             return;
         }
         boolean changed = false;
-        Pattern pattern = Pattern.compile("(^|\\s)#[^0-9][\\w@.]+");
-        Matcher matcher = pattern.matcher(message);
+        Matcher matcher = HASHTAG_PATTERN.matcher(message);
         while (matcher.find()) {
             int start = matcher.start();
             int end = matcher.end();

@@ -2,3 +2,6 @@ TMessagesProj/src/main/assets/WidgetSandbox/** -text
 
 # Unified patches contain a single-space context marker on empty lines.
 TMessagesProj/jni/prebuild/patches/*.patch text eol=lf whitespace=-blank-at-eol
+
+# Preserve the upstream theme files and their SHA-256 across checkouts.
+rustgram-core/testdata/ios_theme/*.tgios-theme -text whitespace=-blank-at-eol,cr-at-eol

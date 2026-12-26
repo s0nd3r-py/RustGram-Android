@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_CompactEnterKey">Введіть ключ API</string>
+    <string name="RG_CompactEnterModel">Ідентифікатор моделі</string>
+    <string name="RG_CompactPromptHint">Введіть інструкції</string>
+    <string name="RG_CompactGetKey"><![CDATA[<a href="https://aistudio.google.com/apikey">Отримати ключ API</a>]]></string>
+    <string name="RG_CompactModelHelp"><![CDATA[<a href="https://ai.google.dev/gemini-api/docs/models">Доступні моделі</a>]]></string>
+    <string name="RG_CompactServerInfo">Цей сервер отримає ключ API та запити. Залиште поле порожнім, щоб використовувати сервер Google.</string>
+    <string name="RG_CompactHideArchivedStories">Приховати архів історій</string>
+    <string name="RG_CompactHideArchivedStoriesInfo">Приховує вкладку архіву у вашому профілі.</string>
+    <string name="RG_CompactCustomIcon">Власна піктограма</string>
+    <string name="RG_CompactShortcutInfo">Власне зображення можна використати для ярлика на головному екрані.</string>
+    <string name="RG_CompactChooseIcon">Вибрати зображення</string>
+    <string name="RG_CompactReplaceIcon">Змінити зображення</string>
+    <string name="RG_CompactRemoveIcon">Видалити зображення</string>
+    <string name="RG_CompactPinUnavailable">Не вдалося додати ярлик на головний екран.</string>
+    <string name="RG_CompactIconInvalid">Виберіть зображення до 16 МБ.</string>
+    <string name="RG_CompactLockChats">Блокування вибраних чатів</string>
+    <string name="RG_CompactLockArchive">Блокування архіву</string>
+    <string name="RG_CompactLockSecret">Блокування секретних чатів</string>
+    <string name="RG_CompactShareActivity">Надсилати вибрані активності та ваш Telegram ID на %1$s? Інші користувачі бачитимуть вашу активність.</string>
+    <string name="RG_CompactSyncPets">Надсилати ваш Telegram ID, ID співрозмовника та дії улюбленця на %1$s?</string>
+    <string name="RG_CompactServerChanged">Після зміни сервера автооновлення банера, публікація активності й синхронізація улюбленця зупиняться для всіх облікових записів. Їх можна ввімкнути в кожному профілі.</string>
+    <string name="RG_CompactServerMissing">Спершу вкажіть адресу сервера.</string>
+    <string name="RG_CompactSyncBanner">Надсилати кольори фото профілю та ваш Telegram ID на %1$s? Саме фото залишається на пристрої.</string>
+    <string name="RG_CompactServerTarget">Сервер · %1$s</string>
+</resources>

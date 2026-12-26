@@ -87,10 +87,6 @@
     <!--Search filter-->
     <!--Chats screen-->
     <!--Misc-->
-    <string name="CG_SafeStars_buy">通过 SafeStars 购买</string>
-    <string name="CG_SafeStars_Desc">Multi-chain &amp; No KYC</string>
-    <string name="CG_SafeStars_BuyPremiumButton">在网站上检查</string>
-    <string name="CG_SafeStars_buy_Telegram">通过 Telegram 购买星星</string>
     <string name="CG_Stars_TOS">By proceeding, you automatically agree to the **Telegram Terms and Conditions** and the **RustGram Terms of Service**.</string>
     <string name="CG_SafeSurf_TOS">By proceeding, you automatically agree to the **RustGram Terms of Service**.</string>
     <string name="CG_SortByDate">按日期排序</string>

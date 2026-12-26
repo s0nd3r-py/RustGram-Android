@@ -1,323 +1,243 @@
 package uz.unnarsx.cherrygram.preferences
 
-import android.content.Context
-import android.content.DialogInterface
-import android.text.InputType
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
 import me.s0nd3r.rustgram.core.RustPluginController
 import me.s0nd3r.rustgram.core.RustPluginInfo
-import me.s0nd3r.rustgram.features.TgWsProxyEngine
-import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.AndroidUtilities.dp
+import me.s0nd3r.rustgram.plugins.PluginDialogs
+import me.s0nd3r.rustgram.plugins.PluginHost
+import org.json.JSONArray
+import org.json.JSONObject
+import org.telegram.messenger.LocaleController.formatString
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
-import org.telegram.messenger.Utilities
-import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.AlertDialog
-import org.telegram.ui.ActionBar.Theme
-import org.telegram.ui.Components.BulletinFactory
-import org.telegram.ui.Components.EditTextBoldCursor
-import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
 
-class RustPluginSettingsActivity(
-    private var plugin: RustPluginInfo
+/** Plugin code never constructs a View or receives a reference to the host Activity. */
+class RustPluginSettingsActivity @JvmOverloads constructor(
+    private var plugin: RustPluginInfo,
+    private val path: List<Int> = emptyList(),
+    private val pageTitle: String = plugin.name
 ) : BaseCGPreferencesEntry() {
+    private val builtIn = RustPluginController.isBuiltIn(plugin.id)
+    private var page = JSONObject()
+    private var serial = 0L
+    private var busy = false
+    private var active = false
+    private var pending = false
+    private val listener = Runnable { if (busy) pending = true else refresh() }
 
-    private var dynamicItems: List<RustPluginController.DynamicPluginSetting> = emptyList()
-    private var loading = false
+    override fun getTitle(): CharSequence = pageTitle.take(80)
+    override fun getKey() = "rg_plugin_${plugin.id}_${path.joinToString("_")}"
 
-    private val enableRow = 1
-    private val restartWsRow = 2
-    private val deleteRow = 3
-    private val dynamicBaseId = 1000
-
-    private val MENU_RESET = 1
-
-    override fun getTitle(): CharSequence = plugin.name
-
-    override fun getKey(): String = "rg_plugin_${plugin.id}"
-
-    override fun onFragmentCreate(): Boolean {
-        reloadSettingsAsync()
-        return super.onFragmentCreate()
+    override fun onResume() {
+        super.onResume()
+        active = true
+        PluginHost.listen(listener, true)
+        refresh()
     }
 
-    override fun createView(context: Context): View {
-        val view = super.createView(context)
-        val menu = simpleActionBar.createMenu()
-        menu.addItem(MENU_RESET, R.drawable.msg_reset_solar).apply {
-            contentDescription = getString(R.string.Reset)
-        }
-        simpleActionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
-            override fun onItemClick(id: Int) {
-                if (id == -1) {
+    private fun detachPage() {
+        PluginHost.listen(listener, false)
+        active = false
+        busy = false
+        pending = false
+        serial++
+    }
+
+    override fun onPause() {
+        detachPage()
+        super.onPause()
+    }
+
+    override fun onFragmentDestroy() {
+        detachPage()
+        super.onFragmentDestroy()
+    }
+
+    private fun refresh(op: String = "settings", index: Int = -1, value: Any? = null, long: Boolean = false) {
+        if (busy || !active) return
+        val id = plugin.id
+        val revision = page.optInt("revision")
+        val ticket = ++serial
+        busy = true
+        PluginHost.async({
+            val info = PluginHost.list().firstOrNull { it.id == id }
+            val rows = if (info != null && (builtIn || info.enabled)) {
+                PluginHost.settings(id, path, op, revision, index, value, long)
+            } else null
+            Pair(info, rows)
+        }) { result ->
+            if (ticket != serial || !active || isFinished) return@async
+            busy = false
+            if (result == null) {
+                PluginDialogs.error(this)
+            } else {
+                val info = result.first
+                if (info == null || path.isNotEmpty() && result.second == null) {
                     finishFragment()
-                } else if (id == MENU_RESET) {
-                    confirmResetSettings()
+                    return@async
                 }
+                plugin = info
+                page = result.second ?: JSONObject()
+                updateRows(false)
             }
-        })
-        return view
-    }
-
-    private fun reloadSettingsAsync() {
-        loading = true
-        Utilities.globalQueue.postRunnable {
-            val loaded = RustPluginController.getDynamicSettings(plugin.id)
-            val refreshed = RustPluginController.listAll().firstOrNull { it.id == plugin.id }
-            AndroidUtilities.runOnUIThread {
-                loading = false
-                if (refreshed != null) {
-                    plugin = refreshed
-                }
-                dynamicItems = loaded
-                updateRows(true)
+            if (pending) {
+                pending = false
+                refresh()
             }
         }
     }
 
-    private fun isWsPlugin(): Boolean = plugin.id == TgWsProxyEngine.PLUGIN_ID
-
-    private fun statusLabel(): String {
-        if (isWsPlugin()) {
-            return when {
-                TgWsProxyEngine.isRunning() -> "Активен · 127.0.0.1:${TgWsProxyEngine.getActivePort()}"
-                plugin.enabled -> "Включён (ожидание)"
-                else -> "Выключен"
-            }
+    private fun manage(remove: Boolean = false, operation: () -> Boolean) {
+        if (busy || !active) return
+        val ticket = ++serial
+        busy = true
+        PluginHost.async(operation) { ok ->
+            if (ticket != serial || !active || isFinished) return@async
+            busy = false
+            pending = false
+            if (ok != true && !PluginHost.failed(plugin.id)) PluginDialogs.error(this)
+            if (remove && ok == true) finishFragment() else refresh()
         }
-        return if (plugin.enabled) "Включён" else "Выключен"
+    }
+
+    private fun JSONObject.label(key: String = "text") = if (isNull(key)) "" else optString(key).take(256)
+    private fun JSONObject.checked() = optBoolean("value") || optString("value") == "1"
+    private fun JSONObject.options(): Array<CharSequence> {
+        val entries = optJSONArray("items") ?: return emptyArray()
+        return Array(entries.length().coerceAtMost(256)) { entries.optString(it).take(180) }
     }
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        val infoSummary = buildString {
-            if (plugin.description.isNotBlank()) {
-                append(plugin.description.trim())
-                append('\n')
-            }
-            append("v${plugin.version} · Автор: ${plugin.author} · ${statusLabel()}")
+        if (path.isEmpty()) {
+            items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RGPluginEnable)).setChecked(plugin.enabled))
+            val note = if (PluginHost.failed(plugin.id)) getString(R.string.RGPluginFailed) else plugin.description.take(320)
+            items.add(UItem.asShadow(note.ifBlank { null }))
         }
-        items.add(
-            UItem.asRippleCheck(enableRow, "Включить плагин")
-                .setChecked(plugin.enabled)
-        )
-        items.add(UItem.asShadow(infoSummary))
+        val rows = page.optJSONArray("rows") ?: JSONArray()
+        for (i in 0 until rows.length().coerceAtMost(128)) {
+            val row = rows.optJSONObject(i) ?: continue
+            val id = FIRST + i
+            val title = row.label().ifBlank { row.label("hint").ifBlank { row.label("key") } }
+            val detail = row.label("subtext")
+            val item = when (row.label("type")) {
+                "header" -> UItem.asHeader(id, title)
+                "divider" -> UItem.asShadow(id, title.ifBlank { null })
+                "switch" -> SettingsHelper.asSwitchCG(id, title, detail.ifBlank { null }).setChecked(row.checked())
+                "selector" -> UItem.asButton(id, title, row.options().getOrNull(row.optInt("value")) ?: "")
+                "input", "edit_text" -> UItem.asButton(id, title, row.label("value").lineSequence().first().take(60))
+                "text" -> if (detail.isBlank()) UItem.asButton(id, title) else SettingsHelper.asTextDetail(id, 0, title, detail)
+                else -> continue
+            }
+            if (row.optBoolean("red")) item.red() else if (row.optBoolean("accent")) item.accent()
+            items.add(item)
+        }
+        if (path.isEmpty()) {
+            if (rows.length() > 0) items.add(UItem.asShadow(null))
+            if (!builtIn) {
+                items.add(UItem.asHeader(getString(R.string.RGPluginDiagnostics)))
+                items.add(UItem.asButton(4, getString(R.string.RGPluginAnalysis)))
+                val diag = PluginHost.lastDiagnostic(plugin.id).ifBlank { getString(R.string.RGPluginNoDiagnostics) }
+                items.add(UItem.asShadow(diag))
+            }
+            items.add(UItem.asButton(2, getString(R.string.Reset)))
+            if (!builtIn) items.add(UItem.asButton(3, getString(R.string.Delete)).red())
+            items.add(UItem.asShadow(null))
+        }
+    }
 
-        if (loading && dynamicItems.isEmpty()) {
-            items.add(UItem.asShadow("Загрузка настроек плагина…"))
-        } else {
-            for ((idx, s) in dynamicItems.withIndex()) {
-                val id = dynamicBaseId + idx
-                when (s.kind) {
-                    "header" -> if (s.title.isNotBlank()) {
-                        items.add(UItem.asHeader(s.title))
-                    }
-                    "divider" -> {
-                        items.add(UItem.asShadow(s.title.ifBlank { null }))
-                    }
-                    "switch" -> if (s.key.isNotEmpty()) {
-                        val checked = s.currentValue.equals("true", ignoreCase = true) || s.currentValue == "1"
-                        val u = if (s.subtext.isNotBlank()) {
-                            SettingsHelper.asSwitchCG(id, s.title, s.subtext)
-                        } else {
-                            SettingsHelper.asSwitchCG(id, s.title)
-                        }.setChecked(checked)
-                        items.add(u)
-                    }
-                    "input", "edit_text" -> if (s.key.isNotEmpty()) {
-                        val label = s.title.ifBlank { s.hint.ifBlank { s.key } }
-                        items.add(UItem.asButton(id, label, s.currentValue))
-                    }
-                    "selector" -> if (s.key.isNotEmpty() && s.items.isNotEmpty()) {
-                        val selectedIdx = (s.currentValue.toIntOrNull() ?: s.defaultValue.toIntOrNull() ?: 0)
-                            .coerceIn(s.items.indices)
-                        items.add(UItem.asButton(id, s.title, s.items[selectedIdx]))
-                    }
-                    "text" -> {
-                        val u = UItem.asButton(id, s.title)
-                        u.accent = s.accent
-                        u.red = s.red
-                        if (s.subtext.isNotBlank()) {
-                            u.subtext = s.subtext
-                        }
-                        items.add(u)
-                    }
-                }
-            }
-            if (dynamicItems.isNotEmpty()) {
-                items.add(UItem.asShadow(null))
-            }
-        }
-
-        if (isWsPlugin()) {
-            items.add(UItem.asButton(restartWsRow, R.drawable.msg_retry_solar, "Перезапустить прокси").accent())
-        } else {
-            items.add(UItem.asButton(deleteRow, R.drawable.msg_delete, getString(R.string.Delete)).red())
-        }
-        items.add(UItem.asShadow(null))
+    private fun confirm(remove: Boolean) {
+        val context = parentActivity ?: return
+        val question = if (remove) R.string.RGPluginDelete else R.string.RGPluginReset
+        val id = plugin.id
+        showDialog(AlertDialog.Builder(context, resourceProvider)
+            .setTitle(pageTitle.take(80))
+            .setMessage(formatString(question, plugin.name.take(80)))
+            .setNegativeButton(getString(R.string.Cancel), null)
+            .setPositiveButton(getString(if (remove) R.string.Delete else R.string.Reset)) { _, _ ->
+                manage(remove) { if (remove) PluginHost.remove(id) else PluginHost.reset(id) }
+            }.create())
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
-        when (item.id) {
-            enableRow -> {
-                val next = !plugin.enabled
-                RustPluginController.togglePlugin(plugin.id, next)
-                plugin = plugin.copy(enabled = next)
-                SettingsHelper.updateCheckState(view, next)
-                updateRows(true)
-            }
-            restartWsRow -> {
-                TgWsProxyEngine.stop(disableProxy = false)
-                TgWsProxyEngine.start()
-                BulletinFactory.of(this).createSuccessBulletin("tg-ws перезапущен").show()
-                updateRows(true)
-            }
-            deleteRow -> confirmDeletePlugin()
-            in dynamicBaseId until (dynamicBaseId + dynamicItems.size) -> {
-                val idx = item.id - dynamicBaseId
-                val s = dynamicItems[idx]
-                when (s.kind) {
-                    "switch" -> if (s.key.isNotEmpty()) {
-                        val next = !(s.currentValue.equals("true", ignoreCase = true) || s.currentValue == "1")
-                        val valStr = if (next) "True" else "False"
-                        SettingsHelper.updateCheckState(view, next)
-                        updateLocalSettingValue(idx, valStr)
-                        Utilities.globalQueue.postRunnable {
-                            RustPluginController.saveDynamicSetting(plugin.id, s.key, valStr)
-                        }
+        if (busy || !active) return
+        if (path.isEmpty()) when (item.id) {
+            1 -> {
+                val info = plugin
+                if (!info.enabled && !builtIn) {
+                    val context = parentActivity ?: return
+                    val meta = PluginHost.metadata(info.id) ?: JSONObject().put("id", info.id)
+                    val risk = meta.optString("risk", "low")
+                    val risky = risk == "high" || risk == "incompatible"
+                    val summary = me.s0nd3r.rustgram.core.RustPluginInstallSheet.formatMetadataSummary(meta)
+                    val dialog = AlertDialog.Builder(context, resourceProvider)
+                        .setTitle(getString(R.string.RGPluginEnable))
+                        .setMessage(formatString(R.string.RGPluginEnableConfirm, info.name.take(80), summary))
+                        .setNegativeButton(getString(R.string.Cancel), null)
+                        .setPositiveButton(getString(if (risky) R.string.RGPluginEnableAnyway else R.string.RGPluginEnable)) { _, _ ->
+                            manage { PluginHost.toggle(info.id, true) }
+                        }.create()
+                    showDialog(dialog)
+                    if (risky) {
+                        (dialog.getButton(AlertDialog.BUTTON_POSITIVE) as? android.widget.TextView)
+                            ?.setTextColor(org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_text_RedBold, resourceProvider))
                     }
-                    "input", "edit_text" -> if (s.key.isNotEmpty()) {
-                        showEditDialog(idx, s)
-                    }
-                    "selector" -> if (s.key.isNotEmpty() && s.items.isNotEmpty()) {
-                        showSelectorDialog(idx, s)
-                    }
-                    "text" -> if (s.hasClick) {
-                        Utilities.globalQueue.postRunnable {
-                            val err = RustPluginController.invokeDynamicTextClick(plugin.id, s.index)
-                            if (!err.isNullOrBlank()) {
-                                AndroidUtilities.runOnUIThread {
-                                    BulletinFactory.of(this).createErrorBulletin(err).show()
-                                }
-                            }
-                        }
-                    }
+                } else {
+                    manage { PluginHost.toggle(info.id, !info.enabled) }
                 }
+                return
+            }
+            4 -> {
+                val context = parentActivity ?: return
+                val meta = PluginHost.metadata(plugin.id) ?: JSONObject().put("id", plugin.id)
+                val summary = me.s0nd3r.rustgram.core.RustPluginInstallSheet.formatMetadataSummary(meta)
+                showDialog(AlertDialog.Builder(context, resourceProvider)
+                    .setTitle(getString(R.string.RGPluginAnalysis))
+                    .setMessage(summary)
+                    .setPositiveButton(getString(R.string.OK), null).create())
+                return
+            }
+            2, 3 -> { confirm(item.id == 3); return }
+        }
+        val index = item.id - FIRST
+        val row = page.optJSONArray("rows")?.optJSONObject(index) ?: return
+        val label = row.label().ifBlank { row.label("hint").ifBlank { row.label("key") } }
+        val ticket = serial
+        fun change(value: Any) { if (serial == ticket) refresh("change", index, value) }
+        when (row.label("type")) {
+            "switch" -> change(!row.checked())
+            "selector" -> {
+                val options = row.options()
+                if (options.isEmpty()) return
+                val context = parentActivity ?: return
+                showDialog(AlertDialog.Builder(context, resourceProvider).setTitle(label)
+                    .setItems(options) { _, which -> if (which in options.indices) change(which) }
+                    .setNegativeButton(getString(R.string.Cancel), null).create())
+            }
+            "input", "edit_text" -> {
+                val limit = row.optInt("max_length").takeIf { it > 0 }?.coerceAtMost(4096) ?: 4096
+                PluginDialogs.input(this, label, row.optString("value"), row.label("hint"), limit,
+                    row.optBoolean("multiline")) { change(it) }
+            }
+            "text" -> when {
+                row.optBoolean("create_sub_fragment") && path.size < 8 ->
+                    presentFragment(RustPluginSettingsActivity(plugin, path + index, label))
+                row.optBoolean("on_click") -> refresh("click", index)
             }
         }
     }
 
-    private fun updateLocalSettingValue(listIdx: Int, newValue: String) {
-        dynamicItems = dynamicItems.mapIndexed { i, it ->
-            if (i == listIdx) it.copy(currentValue = newValue) else it
-        }
+    override fun onLongClick(item: UItem, view: View, position: Int, x: Float, y: Float): Boolean {
+        if (busy || !active) return false
+        val index = item.id - FIRST
+        val row = page.optJSONArray("rows")?.optJSONObject(index) ?: return false
+        if (!row.optBoolean("on_long_click")) return false
+        refresh("click", index, long = true)
+        return true
     }
 
-    private fun showEditDialog(listIdx: Int, setting: RustPluginController.DynamicPluginSetting) {
-        val act = parentActivity ?: return
-        val rp = resourceProvider
-        val input = EditTextBoldCursor(act).apply {
-            setText(setting.currentValue)
-            hint = setting.hint.ifBlank { setting.defaultValue }
-            setSingleLine(!setting.multiline)
-            if (setting.multiline) {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                minLines = 3
-                maxLines = 8
-            }
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextGray2, rp))
-            setCursorColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
-            background = Theme.createEditTextDrawable(act, true)
-        }
-        val box = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dp(20f)
-            setPadding(pad, dp(8f), pad, 0)
-            if (setting.subtext.isNotBlank()) {
-                val hintTv = TextView(act).apply {
-                    text = setting.subtext
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
-                    setTextColor(Theme.getColor(Theme.key_dialogTextGray2, rp))
-                    setPadding(0, 0, 0, dp(8f))
-                }
-                addView(hintTv)
-            }
-            addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        }
-        AlertDialog.Builder(act, rp)
-            .setTitle(setting.title.ifBlank { setting.hint.ifBlank { setting.key } })
-            .setView(box)
-            .setPositiveButton(getString(R.string.Save)) { _, _ ->
-                val newVal = input.text?.toString()?.trim().orEmpty()
-                updateLocalSettingValue(listIdx, newVal)
-                updateRows(true)
-                Utilities.globalQueue.postRunnable {
-                    RustPluginController.saveDynamicSetting(plugin.id, setting.key, newVal)
-                }
-            }
-            .setNegativeButton(getString(R.string.Cancel), null)
-            .show()
-    }
-
-    private fun showSelectorDialog(listIdx: Int, setting: RustPluginController.DynamicPluginSetting) {
-        val act = parentActivity ?: return
-        val itemsArr = setting.items.toTypedArray()
-        AlertDialog.Builder(act, resourceProvider)
-            .setTitle(setting.title)
-            .setItems(itemsArr) { _, which ->
-                val newVal = which.toString()
-                updateLocalSettingValue(listIdx, newVal)
-                updateRows(true)
-                Utilities.globalQueue.postRunnable {
-                    RustPluginController.saveDynamicSetting(plugin.id, setting.key, newVal)
-                }
-            }
-            .setNegativeButton(getString(R.string.Cancel), null)
-            .show()
-    }
-
-    private fun confirmResetSettings() {
-        val act = parentActivity ?: return
-        val dialog = AlertDialog.Builder(act, resourceProvider)
-            .setTitle("Сброс настроек")
-            .setMessage("Сбросить все настройки плагина «${plugin.name}» к значениям по умолчанию?")
-            .setPositiveButton(getString(R.string.Reset)) { _, _ ->
-                Utilities.globalQueue.postRunnable {
-                    RustPluginController.clearSettings(plugin.id)
-                    AndroidUtilities.runOnUIThread {
-                        BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Настройки сброшены").show()
-                        reloadSettingsAsync()
-                    }
-                }
-            }
-            .setNegativeButton(getString(R.string.Cancel), null)
-            .create()
-        dialog.show()
-        (dialog.getButton(DialogInterface.BUTTON_POSITIVE) as? TextView)
-            ?.setTextColor(Theme.getColor(Theme.key_text_RedBold))
-    }
-
-    private fun confirmDeletePlugin() {
-        val act = parentActivity ?: return
-        val dialog = AlertDialog.Builder(act, resourceProvider)
-            .setTitle("Удаление плагина")
-            .setMessage("Удалить плагин «${plugin.name}» и все его настройки?")
-            .setPositiveButton(getString(R.string.Delete)) { _, _ ->
-                RustPluginController.deletePlugin(plugin.id)
-                finishFragment()
-            }
-            .setNegativeButton(getString(R.string.Cancel), null)
-            .create()
-        dialog.show()
-        (dialog.getButton(DialogInterface.BUTTON_POSITIVE) as? TextView)
-            ?.setTextColor(Theme.getColor(Theme.key_text_RedBold))
-    }
+    private companion object { const val FIRST = 100 }
 }

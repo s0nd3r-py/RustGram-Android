@@ -94,9 +94,6 @@ import androidx.core.view.ViewCompat;
 
 import com.google.android.gms.common.api.Status;
 import com.google.common.primitives.Longs;
-import com.google.firebase.appindexing.Action;
-import com.google.firebase.appindexing.FirebaseUserActions;
-import com.google.firebase.appindexing.builders.AssistActionBuilder;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AccountInstance;
@@ -145,6 +142,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.utils.pip.PipCoordinator;
 import org.telegram.messenger.utils.FrameMetricsOverlayView;
+import org.telegram.messenger.utils.RefreshRateController;
 import org.telegram.messenger.utils.LeakDetector;
 import org.telegram.messenger.utils.WindowVisibilityManager;
 import org.telegram.messenger.video.VideoAds;
@@ -171,6 +169,8 @@ import org.telegram.ui.ActionBar.BottomSheetTabs;
 import org.telegram.ui.ActionBar.BottomSheetTabsOverlay;
 import org.telegram.ui.ActionBar.DrawerLayoutContainer;
 import org.telegram.ui.ActionBar.INavigationLayout;
+import me.s0nd3r.rustgram.core.RustIosLangBridge;
+import me.s0nd3r.rustgram.core.RustThemeRequest;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeColors;
@@ -271,12 +271,9 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.core.helpers.CommandsListener;
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.core.updater.UpdateHelper;
-import uz.unnarsx.cherrygram.misc.CherrygramExtras;
 import uz.unnarsx.cherrygram.misc.LogoOverlayView;
 import uz.unnarsx.cherrygram.helpers.ui.MonetHelper;
 import uz.unnarsx.cherrygram.core.icons.CGUIResources;
@@ -456,13 +453,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private boolean tabletFullSize;
     private boolean checkLayoutPending;
 
-    private String loadingThemeFileName;
-    private String loadingThemeWallpaperName;
-    private TLRPC.TL_wallPaper loadingThemeWallpaper;
-    private Theme.ThemeInfo loadingThemeInfo;
-    private TLRPC.TL_theme loadingTheme;
-    private boolean loadingThemeAccent;
-    private AlertDialog loadingThemeProgressDialog;
+    private RustThemeRequest loadingTheme;
+    private RustIosLangBridge.Request loadingLanguage;
+    private Runnable dismissLanguageLoading;
+    private Dialog languagePackDialog;
 
     private boolean isNavigationBarColorFrozen = false;
 
@@ -502,7 +496,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private FrameMetricsOverlayView frameMetricsOverlayView;
-    // private RefreshRateController refreshRateController;
+    private RefreshRateController refreshRateController;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -558,6 +552,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         flagSecureReason.attach();
 
         super.onCreate(savedInstanceState);
+        me.s0nd3r.rustgram.plugins.IconPacks.restore();
         if (Build.VERSION.SDK_INT >= 24) {
             AndroidUtilities.isInMultiwindow = isInMultiWindowMode();
         }
@@ -985,9 +980,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             );
         }
 
-        //if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController = new RefreshRateController(this);
-        //}
+
         checkFrameMetrics();
 
         LauncherIconController.applySplashTheme(this, LauncherIconController.getCurrentIcon());
@@ -1368,6 +1361,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (AndroidUtilities.isTablet() && (layersActionBarLayout == null || rightActionBarLayout == null)) {
             return;
         }
+        if (loadingTheme != null) {
+            loadingTheme.cancel();
+        }
+        cancelLoadingLanguage();
         switchingAccount = true;
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
@@ -1506,8 +1503,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             .add(NotificationCenter.openArticle)
             .add(NotificationCenter.hasNewContactsToImport)
             .add(NotificationCenter.needShowPlayServicesAlert)
-            .add(NotificationCenter.fileLoaded)
-            .add(NotificationCenter.fileLoadFailed)
             .add(NotificationCenter.historyImportProgressChanged)
             .add(NotificationCenter.groupCallUpdated)
             .add(NotificationCenter.stickersImportComplete)
@@ -1729,6 +1724,93 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public boolean allowShowFingerprintDialog(PasscodeView passcodeView) {
         return overlayPasscodeViews.isEmpty() && this.passcodeDialog != null ? passcodeView == this.passcodeDialog.passcodeView : overlayPasscodeViews.get(overlayPasscodeViews.size() - 1) == passcodeView;
+    }
+
+    private static boolean isThemeRoute(String url, String route) {
+        // Accept both tg:command? and tg://command/? without rewriting the query.
+        int start = url.startsWith("tg://") ? 5 : 3;
+        if (!url.startsWith("tg:") || !url.regionMatches(true, start, route, 0, route.length())) {
+            return false;
+        }
+        int end = start + route.length();
+        return url.startsWith("?", end) || url.startsWith("/?", end);
+    }
+
+    private static TLRPC.TL_wallPaper parseWallpaperLink(Uri data, String path) {
+        String slug = path;
+        String colors = null;
+        if (path == null) {
+            slug = data.getQueryParameter("slug");
+            colors = data.getQueryParameter("color");
+            String gradient = data.getQueryParameter("gradient");
+            if (gradient != null) {
+                if (colors != null || gradient.length() < 13) {
+                    return null;
+                }
+                colors = gradient;
+            }
+            if ((slug == null) == (colors == null)) {
+                return null;
+            }
+        }
+        // The web path and older tg: links can contain the colors in place of a slug.
+        String colorPattern = "[0-9a-fA-F]{6}([-~][0-9a-fA-F]{6}){0,3}";
+        if (slug != null) {
+            if (slug.endsWith("/")) {
+                slug = slug.substring(0, slug.length() - 1);
+            }
+            if (slug.matches(colorPattern)) {
+                colors = slug;
+                slug = null;
+            } else if (!slug.matches("[a-zA-Z0-9_-]{1,256}")) {
+                return null;
+            }
+        }
+        String background = data.getQueryParameter("bg_color");
+        if (background != null) {
+            if (slug == null) {
+                return null;
+            }
+            colors = background;
+        }
+        TLRPC.TL_wallPaper result = new TLRPC.TL_wallPaper();
+        TLRPC.TL_wallPaperSettings settings = new TLRPC.TL_wallPaperSettings();
+        result.settings = settings;
+        result.slug = slug;
+        if (colors == null) {
+            settings.background_color = 0xffffffff;
+        } else {
+            if (!colors.matches(colorPattern)) {
+                return null;
+            }
+            settings.background_color = 0xff000000 | Integer.parseInt(colors.substring(0, 6), 16);
+            if (colors.length() >= 13) {
+                settings.second_background_color = 0xff000000 | Integer.parseInt(colors.substring(7, 13), 16);
+            }
+            if (colors.length() >= 20) {
+                settings.third_background_color = 0xff000000 | Integer.parseInt(colors.substring(14, 20), 16);
+            }
+            if (colors.length() == 27) {
+                settings.fourth_background_color = 0xff000000 | Integer.parseInt(colors.substring(21), 16);
+            }
+        }
+        String rotation = data.getQueryParameter("rotation");
+        if (rotation != null && rotation.matches("-?[0-9]{1,4}")) {
+            settings.rotation = (Integer.parseInt(rotation) % 360 + 360) % 360;
+        }
+        if (slug != null) {
+            String intensity = data.getQueryParameter("intensity");
+            settings.intensity = intensity != null && intensity.matches("-?[0-9]{1,3}")
+                    ? Math.max(-100, Math.min(100, Integer.parseInt(intensity))) : 50;
+            String mode = data.getQueryParameter("mode");
+            if (mode != null && mode.length() <= 32) {
+                for (String part : mode.split("[ +]")) {
+                    settings.motion |= "motion".equalsIgnoreCase(part);
+                    settings.blur |= "blur".equalsIgnoreCase(part);
+                }
+            }
+        }
+        return result;
     }
 
     private boolean handleIntent(Intent intent, boolean isNew, boolean restore, boolean fromPassword) {
@@ -2137,12 +2219,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     final LinkManager linkManager = new LinkManager(this, intentAccount[0], progress, openedTelegram);
                     if (linkManager.handle(data)) {
                         if (intent.hasExtra(EXTRA_ACTION_TOKEN)) {
-                            final boolean success = true;
-                            final Action assistAction = new AssistActionBuilder()
-                                .setActionToken(intent.getStringExtra(EXTRA_ACTION_TOKEN))
-                                .setActionStatus(success ? Action.Builder.STATUS_TYPE_COMPLETED : Action.Builder.STATUS_TYPE_FAILED)
-                                .build();
-                            FirebaseUserActions.getInstance(this).end(assistAction);
                             intent.removeExtra(EXTRA_ACTION_TOKEN);
                         }
                         return true;
@@ -2232,91 +2308,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             } else if (path.startsWith("nft/")) {
                                                 uniqueGiftSlug = path.substring(path.indexOf('/') + 1);
                                             } else if (path.startsWith("bg/")) {
-                                                wallPaper = new TLRPC.TL_wallPaper();
-                                                wallPaper.settings = new TLRPC.TL_wallPaperSettings();
-                                                wallPaper.slug = path.replace("bg/", "");
-                                                boolean ok = false;
-                                                if (wallPaper.slug != null && wallPaper.slug.length() == 6) {
-                                                    try {
-                                                        wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug, 16) | 0xff000000;
-                                                        wallPaper.slug = null;
-                                                        ok = true;
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                } else if (wallPaper.slug != null && wallPaper.slug.length() >= 13 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(6))) {
-                                                    try {
-                                                        wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug.substring(0, 6), 16) | 0xff000000;
-                                                        wallPaper.settings.second_background_color = Integer.parseInt(wallPaper.slug.substring(7, 13), 16) | 0xff000000;
-                                                        if (wallPaper.slug.length() >= 20 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(13))) {
-                                                            wallPaper.settings.third_background_color = Integer.parseInt(wallPaper.slug.substring(14, 20), 16) | 0xff000000;
-                                                        }
-                                                        if (wallPaper.slug.length() == 27 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(20))) {
-                                                            wallPaper.settings.fourth_background_color = Integer.parseInt(wallPaper.slug.substring(21), 16) | 0xff000000;
-                                                        }
-                                                        try {
-                                                            String rotation = data.getQueryParameter("rotation");
-                                                            if (!TextUtils.isEmpty(rotation)) {
-                                                                wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                            }
-                                                        } catch (Exception ignore) {
-
-                                                        }
-                                                        wallPaper.slug = null;
-                                                        ok = true;
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                }
-                                                if (!ok) {
-                                                    String mode = data.getQueryParameter("mode");
-                                                    if (mode != null) {
-                                                        mode = mode.toLowerCase();
-                                                        String[] modes = mode.split(" ");
-                                                        if (modes != null && modes.length > 0) {
-                                                            for (int a = 0; a < modes.length; a++) {
-                                                                if ("blur".equals(modes[a])) {
-                                                                    wallPaper.settings.blur = true;
-                                                                } else if ("motion".equals(modes[a])) {
-                                                                    wallPaper.settings.motion = true;
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    String intensity = data.getQueryParameter("intensity");
-                                                    if (!TextUtils.isEmpty(intensity)) {
-                                                        wallPaper.settings.intensity = Utilities.parseInt(intensity);
-                                                    } else {
-                                                        wallPaper.settings.intensity = 50;
-                                                    }
-                                                    try {
-                                                        String bgColor = data.getQueryParameter("bg_color");
-                                                        if (!TextUtils.isEmpty(bgColor)) {
-                                                            wallPaper.settings.background_color = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                                            if (bgColor.length() >= 13) {
-                                                                wallPaper.settings.second_background_color = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                                                if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                                                    wallPaper.settings.third_background_color = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                                                }
-                                                                if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                                                    wallPaper.settings.fourth_background_color = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                                                }
-                                                            }
-                                                        } else {
-                                                            wallPaper.settings.background_color = 0xffffffff;
-                                                        }
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                    try {
-                                                        String rotation = data.getQueryParameter("rotation");
-                                                        if (!TextUtils.isEmpty(rotation)) {
-                                                            wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                        }
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                }
+                                                wallPaper = parseWallpaperLink(data, path.substring(3));
                                             } else if (path.startsWith("login/")) {
                                                 int intCode = Utilities.parseInt(path.replace("login/", ""));
                                                 if (intCode != 0) {
@@ -2673,90 +2665,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         if (commentId == 0) {
                                             commentId = null;
                                         }
-                                    } else if (url.startsWith("tg:bg") || url.startsWith("tg://bg")) {
-                                        url = url.replace("tg:bg", "tg://telegram.org").replace("tg://bg", "tg://telegram.org");
-                                        data = Uri.parse(url);
-                                        wallPaper = new TLRPC.TL_wallPaper();
-                                        wallPaper.settings = new TLRPC.TL_wallPaperSettings();
-                                        wallPaper.slug = data.getQueryParameter("slug");
-                                        if (wallPaper.slug == null) {
-                                            wallPaper.slug = data.getQueryParameter("color");
-                                        }
-                                        boolean ok = false;
-                                        if (wallPaper.slug != null && wallPaper.slug.length() == 6) {
-                                            try {
-                                                wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug, 16) | 0xff000000;
-                                                wallPaper.slug = null;
-                                                ok = true;
-                                            } catch (Exception ignore) {
-
-                                            }
-                                        } else if (wallPaper.slug != null && wallPaper.slug.length() >= 13 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(6))) {
-                                            try {
-                                                wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug.substring(0, 6), 16) | 0xff000000;
-                                                wallPaper.settings.second_background_color = Integer.parseInt(wallPaper.slug.substring(7, 13), 16) | 0xff000000;
-                                                if (wallPaper.slug.length() >= 20 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(13))) {
-                                                    wallPaper.settings.third_background_color = Integer.parseInt(wallPaper.slug.substring(14, 20), 16) | 0xff000000;
-                                                }
-                                                if (wallPaper.slug.length() == 27 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(20))) {
-                                                    wallPaper.settings.fourth_background_color = Integer.parseInt(wallPaper.slug.substring(21), 16) | 0xff000000;
-                                                }
-                                                try {
-                                                    String rotation = data.getQueryParameter("rotation");
-                                                    if (!TextUtils.isEmpty(rotation)) {
-                                                        wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                    }
-                                                } catch (Exception ignore) {
-
-                                                }
-                                                wallPaper.slug = null;
-                                                ok = true;
-                                            } catch (Exception ignore) {
-
-                                            }
-                                        }
-                                        if (!ok) {
-                                            String mode = data.getQueryParameter("mode");
-                                            if (mode != null) {
-                                                mode = mode.toLowerCase();
-                                                String[] modes = mode.split(" ");
-                                                if (modes != null && modes.length > 0) {
-                                                    for (int a = 0; a < modes.length; a++) {
-                                                        if ("blur".equals(modes[a])) {
-                                                            wallPaper.settings.blur = true;
-                                                        } else if ("motion".equals(modes[a])) {
-                                                            wallPaper.settings.motion = true;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            wallPaper.settings.intensity = Utilities.parseInt(data.getQueryParameter("intensity"));
-                                            try {
-                                                String bgColor = data.getQueryParameter("bg_color");
-                                                if (!TextUtils.isEmpty(bgColor)) {
-                                                    wallPaper.settings.background_color = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                                    if (bgColor.length() >= 13) {
-                                                        wallPaper.settings.second_background_color = Integer.parseInt(bgColor.substring(8, 13), 16) | 0xff000000;
-                                                        if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                                            wallPaper.settings.third_background_color = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                                        }
-                                                        if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                                            wallPaper.settings.fourth_background_color = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                                        }
-                                                    }
-                                                }
-                                            } catch (Exception ignore) {
-
-                                            }
-                                            try {
-                                                String rotation = data.getQueryParameter("rotation");
-                                                if (!TextUtils.isEmpty(rotation)) {
-                                                    wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                }
-                                            } catch (Exception ignore) {
-
-                                            }
-                                        }
+                                    } else if (isThemeRoute(url, "bg")) {
+                                        data = Uri.parse("tg://telegram.org" + url.substring(url.indexOf('?')));
+                                        wallPaper = parseWallpaperLink(data, null);
                                     } else if (url.startsWith("tg:join") || url.startsWith("tg://join")) {
                                         url = url.replace("tg:join", "tg://telegram.org").replace("tg://join", "tg://telegram.org");
                                         data = Uri.parse(url);
@@ -2866,9 +2777,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         url = url.replace("tg:setlanguage", "tg://telegram.org").replace("tg://setlanguage", "tg://telegram.org");
                                         data = Uri.parse(url);
                                         lang = data.getQueryParameter("lang");
-                                    } else if (url.startsWith("tg:addtheme") || url.startsWith("tg://addtheme")) {
-                                        url = url.replace("tg:addtheme", "tg://telegram.org").replace("tg://addtheme", "tg://telegram.org");
-                                        data = Uri.parse(url);
+                                    } else if (isThemeRoute(url, "addtheme")) {
+                                        data = Uri.parse("tg://telegram.org" + url.substring(url.indexOf('?')));
                                         theme = data.getQueryParameter("slug");
                                     } else if (url.startsWith("tg:settings") || url.startsWith("tg://settings")) {
                                         if (url.contains("themes") || url.contains("theme")) {
@@ -3108,12 +3018,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             }
                         }
                         if (intent.hasExtra(EXTRA_ACTION_TOKEN)) {
-                            final boolean success = UserConfig.getInstance(currentAccount).isClientActivated() && "tg".equals(scheme) && unsupportedUrl == null;
-                            final Action assistAction = new AssistActionBuilder()
-                                    .setActionToken(intent.getStringExtra(EXTRA_ACTION_TOKEN))
-                                    .setActionStatus(success ? Action.Builder.STATUS_TYPE_COMPLETED : Action.Builder.STATUS_TYPE_FAILED)
-                                    .build();
-                            FirebaseUserActions.getInstance(this).end(assistAction);
                             intent.removeExtra(EXTRA_ACTION_TOKEN);
                         }
                         if (code != null || UserConfig.getInstance(currentAccount).isClientActivated()) {
@@ -5646,53 +5550,93 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             }));
         } else if (lang != null) {
-            TLRPC.TL_langpack_getLanguage req = new TLRPC.TL_langpack_getLanguage();
-            req.lang_code = lang;
-            req.lang_pack = "android";
-            requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                try {
-                    dismissLoading.run();
-                } catch (Exception e) {
-                    FileLog.e(e);
+            cancelLoadingLanguage();
+            dismissLanguageLoading = dismissLoading;
+            RustIosLangBridge.Request request = RustIosLangBridge.load(intentAccount, lang, new RustIosLangBridge.Callback() {
+                private boolean isCurrent(RustIosLangBridge.Request request) {
+                    return loadingLanguage == request && currentAccount == intentAccount && !isFinishing() && !isDestroyed();
                 }
-                if (response instanceof TLRPC.TL_langPackLanguage) {
-                    TLRPC.TL_langPackLanguage res = (TLRPC.TL_langPackLanguage) response;
-                    showAlertDialog(AlertsCreator.createLanguageAlert(LaunchActivity.this, res));
-                } else if (error != null) {
-                    if ("LANG_CODE_NOT_SUPPORTED".equals(error.text)) {
+
+                @Override
+                public void onReady(RustIosLangBridge.Request request, TLRPC.TL_langPackLanguage metadata, RustIosLangBridge.Prepared prepared) {
+                    if (!isCurrent(request)) {
+                        request.cancel();
+                        return;
+                    }
+                    dismissLoading.run();
+                    dismissLanguageLoading = null;
+                    AlertDialog.Builder builder = AlertsCreator.createLanguageAlert(LaunchActivity.this, metadata, prepared != null, () -> {
+                        if (!isCurrent(request)) {
+                            return;
+                        }
+                        if (prepared != null) {
+                            prepared.apply(intentAccount);
+                            rebuildAllFragments(true);
+                        } else {
+                            AlertsCreator.applyLanguage(LaunchActivity.this, metadata, intentAccount);
+                        }
+                    });
+                    languagePackDialog = showAlertDialog(builder, () -> {
+                        if (loadingLanguage == request) {
+                            loadingLanguage = null;
+                            languagePackDialog = null;
+                        }
+                        request.cancel();
+                    });
+                    if (languagePackDialog == null && loadingLanguage == request) {
+                        loadingLanguage = null;
+                        request.cancel();
+                    }
+                }
+
+                @Override
+                public void onError(RustIosLangBridge.Request request, TLRPC.TL_error error) {
+                    if (!isCurrent(request)) {
+                        request.cancel();
+                        return;
+                    }
+                    dismissLoading.run();
+                    dismissLanguageLoading = null;
+                    loadingLanguage = null;
+                    request.cancel();
+                    if (error != null && "LANG_CODE_NOT_SUPPORTED".equals(error.text)) {
                         showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.LanguageUnsupportedError)));
                     } else {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text));
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred)));
                     }
                 }
-            }));
+            });
+            loadingLanguage = request;
+            cancelRunnable = () -> {
+                if (loadingLanguage == request) {
+                    cancelLoadingLanguage();
+                } else {
+                    request.cancel();
+                }
+            };
         } else if (wallPaper != null) {
-            boolean ok = false;
             if (TextUtils.isEmpty(wallPaper.slug)) {
-                try {
-                    WallpapersListActivity.ColorWallpaper colorWallpaper;
-                    if (wallPaper.settings.third_background_color != 0) {
-                        colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, wallPaper.settings.third_background_color, wallPaper.settings.fourth_background_color);
-                    } else {
-                        colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, AndroidUtilities.getWallpaperRotation(wallPaper.settings.rotation, false));
-                    }
-                    ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(colorWallpaper, null, true, false);
-                    AndroidUtilities.runOnUIThread(() -> presentFragment(wallpaperActivity));
-                    ok = true;
-                } catch (Exception e) {
-                    FileLog.e(e);
+                WallpapersListActivity.ColorWallpaper colorWallpaper;
+                if (wallPaper.settings.third_background_color != 0) {
+                    colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, wallPaper.settings.third_background_color, wallPaper.settings.fourth_background_color);
+                } else {
+                    colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, AndroidUtilities.getWallpaperRotation(wallPaper.settings.rotation, false));
                 }
-            }
-            if (!ok) {
+                ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(colorWallpaper, null, true, false);
+                AndroidUtilities.runOnUIThread(() -> presentFragment(wallpaperActivity));
+            } else {
                 TL_account.getWallPaper req = new TL_account.getWallPaper();
                 TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
                 inputWallPaperSlug.slug = wallPaper.slug;
                 req.wallpaper = inputWallPaperSlug;
-                requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                requestId[0] = ConnectionsManager.getInstance(intentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     try {
                         dismissLoading.run();
                     } catch (Exception e) {
                         FileLog.e(e);
+                    }
+                    if (currentAccount != intentAccount || isFinishing() || isDestroyed()) {
+                        return;
                     }
                     if (response instanceof TLRPC.TL_wallPaper) {
                         TLRPC.TL_wallPaper res = (TLRPC.TL_wallPaper) response;
@@ -5705,118 +5649,62 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             object = res;
                         }
                         ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(object, null, true, false);
-                        wallpaperActivity.setInitialModes(wallPaper.settings.blur, wallPaper.settings.motion, wallPaper.settings.intensity);
+                        wallpaperActivity.setInitialModes(wallPaper.settings.blur, wallPaper.settings.motion, 0f);
                         presentFragment(wallpaperActivity);
                     } else {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text));
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred)));
                     }
                 }));
             }
         } else if (theme != null) {
-            cancelRunnable = () -> {
-                loadingThemeFileName = null;
-                loadingThemeWallpaperName = null;
-                loadingThemeWallpaper = null;
-                loadingThemeInfo = null;
-                loadingThemeProgressDialog = null;
-                loadingTheme = null;
+            if (loadingTheme != null) {
+                loadingTheme.cancel();
+            }
+            RustThemeRequest request = new RustThemeRequest(intentAccount);
+            loadingTheme = request;
+            cancelRunnable = request::cancel;
+            requestId[0] = request.start(theme, new RustThemeRequest.Listener() {
+                private boolean isCurrent() {
+                    return currentAccount == intentAccount && !isFinishing() && !isDestroyed();
+                }
 
-                if (progress != null) {
-                    progress.end();
-                }
-            };
-            TL_account.getTheme req = new TL_account.getTheme();
-            req.format = "android";
-            TLRPC.TL_inputThemeSlug inputThemeSlug = new TLRPC.TL_inputThemeSlug();
-            inputThemeSlug.slug = theme;
-            req.theme = inputThemeSlug;
-            requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                int notFound = 2;
-                if (response instanceof TLRPC.TL_theme) {
-                    TLRPC.TL_theme t = (TLRPC.TL_theme) response;
-                    TLRPC.ThemeSettings settings = null;
-                    if (t.settings.size() > 0) {
-                        settings = t.settings.get(0);
+                @Override
+                public void onClose() {
+                    if (loadingTheme == request) {
+                        loadingTheme = null;
                     }
-                    if (settings != null) {
-                        String key = Theme.getBaseThemeKey(settings);
-                        Theme.ThemeInfo info = Theme.getTheme(key);
-                        if (info != null) {
-                            TLRPC.TL_wallPaper object;
-                            if (settings.wallpaper instanceof TLRPC.TL_wallPaper) {
-                                object = (TLRPC.TL_wallPaper) settings.wallpaper;
-                                File path = FileLoader.getInstance(currentAccount).getPathToAttach(object.document, true);
-                                if (!path.exists()) {
-                                    loadingThemeProgressDialog = progressDialog;
-                                    loadingThemeAccent = true;
-                                    loadingThemeInfo = info;
-                                    loadingTheme = t;
-                                    loadingThemeWallpaper = object;
-                                    loadingThemeWallpaperName = FileLoader.getAttachFileName(object.document);
-                                    FileLoader.getInstance(currentAccount).loadFile(object.document, object, FileLoader.PRIORITY_NORMAL, 1);
-                                    return;
-                                }
-                            } else {
-                                object = null;
-                            }
-                            try {
-                                dismissLoading.run();
-                            } catch (Exception e) {
-                                FileLog.e(e);
-                            }
-                            notFound = 0;
-                            openThemeAccentPreview(t, object, info);
-                        } else {
-                            notFound = 1;
-                        }
-                    } else if (t.document != null) {
-                        loadingThemeAccent = false;
-                        loadingTheme = t;
-                        loadingThemeFileName = FileLoader.getAttachFileName(loadingTheme.document);
-                        loadingThemeProgressDialog = progressDialog;
-                        FileLoader.getInstance(currentAccount).loadFile(loadingTheme.document, t, FileLoader.PRIORITY_NORMAL, 1);
-                        notFound = 0;
-                    } else {
-                        notFound = 1;
-                    }
-                } else if (error != null && "THEME_FORMAT_INVALID".equals(error.text)) {
-                    // Fallback: try fetching the theme in iOS format and converting via RustIosThemeBridge.
-                    TL_account.getTheme iosReq = new TL_account.getTheme();
-                    iosReq.format = "ios";
-                    TLRPC.TL_inputThemeSlug iosSlug = new TLRPC.TL_inputThemeSlug();
-                    iosSlug.slug = theme;
-                    iosReq.theme = iosSlug;
-                    requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(iosReq, (iosResp, iosErr) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (iosResp instanceof TLRPC.TL_theme && ((TLRPC.TL_theme) iosResp).document != null) {
-                            loadingThemeAccent = false;
-                            loadingTheme = (TLRPC.TL_theme) iosResp;
-                            loadingThemeFileName = FileLoader.getAttachFileName(loadingTheme.document);
-                            loadingThemeProgressDialog = progressDialog;
-                            FileLoader.getInstance(currentAccount).loadFile(loadingTheme.document, loadingTheme, FileLoader.PRIORITY_NORMAL, 1);
-                            return;
-                        }
-                        try {
-                            dismissLoading.run();
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotSupported)));
-                    }));
-                    return;
-                }
-                if (notFound != 0) {
                     try {
                         dismissLoading.run();
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
-                    if (notFound == 1) {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotSupported)));
-                    } else {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotFound)));
+                }
+
+                @Override
+                public void onError(boolean unsupported) {
+                    if (isCurrent()) {
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme),
+                                LocaleController.getString(unsupported ? R.string.ThemeNotSupported : R.string.ThemeNotFound)));
                     }
                 }
-            }));
+
+                @Override
+                public void onPreview(Theme.ThemeInfo info) {
+                    if (isCurrent()) {
+                        Theme.applyThemePreview(info);
+                        if (!presentFragment(new ThemePreviewActivity(info), false, false)) {
+                            Theme.applyPreviousTheme();
+                        }
+                    }
+                }
+
+                @Override
+                public void onAccent(TLRPC.TL_theme selected, TLRPC.ThemeSettings settings, Theme.ThemeInfo info) {
+                    if (isCurrent()) {
+                        openThemeAccentPreview(selected, settings, info, intentAccount);
+                    }
+                }
+            });
         } else if (channelId != null && (messageId != null || isBoost)) {
             if (threadId != null) {
                 TLRPC.Chat chat = MessagesController.getInstance(intentAccount).getChat(channelId);
@@ -5942,17 +5830,21 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }));
         }
 
-        if (requestId[0] != 0) {
+        if (requestId[0] != 0 || cancelRunnable != null) {
             final Runnable cancelRunnableFinal = cancelRunnable;
             progressDialog.setOnCancelListener(dialog -> {
-                ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                if (requestId[0] != 0) {
+                    ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                }
                 if (cancelRunnableFinal != null) {
                     cancelRunnableFinal.run();
                 }
             });
             if (progress != null) {
                 progress.onCancel(() -> {
-                    ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                    if (requestId[0] != 0) {
+                        ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                    }
                     if (cancelRunnableFinal != null) {
                         cancelRunnableFinal.run();
                     }
@@ -6574,7 +6466,33 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 
+    private void cancelLoadingLanguage() {
+        RustIosLangBridge.Request request = loadingLanguage;
+        loadingLanguage = null;
+        if (request != null) {
+            request.cancel();
+        }
+        Runnable dismissLoading = dismissLanguageLoading;
+        dismissLanguageLoading = null;
+        Dialog dialog = languagePackDialog;
+        languagePackDialog = null;
+        try {
+            if (dismissLoading != null) {
+                dismissLoading.run();
+            }
+            if (dialog != null) {
+                dialog.dismiss();
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     public Dialog showAlertDialog(AlertDialog.Builder builder) {
+        return showAlertDialog(builder, null);
+    }
+
+    private Dialog showAlertDialog(AlertDialog.Builder builder, Runnable onDismiss) {
         try {
             AlertDialog dialog = builder.show();
             dialog.setCanceledOnTouchOutside(true);
@@ -6610,6 +6528,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
                 }
                 visibleDialogs.remove(dialog);
+                if (onDismiss != null) {
+                    onDismiss.run();
+                }
             });
             visibleDialogs.add(dialog);
             return dialog;
@@ -7260,6 +7181,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onPause() {
         isResumed = false;
+        me.s0nd3r.rustgram.plugins.PluginHost.event("app_pause");
         if (globalPetOverlayView != null) {
             globalPetOverlayView.setHostActive(false);
         }
@@ -7317,9 +7239,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             VoIPPiPView.getInstance().onPause();
         }
         SpoilerEffect2.pause(true);
-        //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController.stop();
-        //}
+
     }
 
     private boolean isStarted;
@@ -7327,6 +7247,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onStart() {
         super.onStart();
+        if (refreshRateController == null) refreshRateController = new RefreshRateController(this);
+        refreshRateController.start();
         isStarted = true;
         PipCoordinator.getInstance().onActivityStart(this);
         Browser.bindCustomTabsService(this);
@@ -7342,6 +7264,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onStop() {
+        if (refreshRateController != null) refreshRateController.stop();
         super.onStop();
         GramWalletStorageAuth.onActivityStopped(this);
         isStarted = false;
@@ -7472,6 +7395,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onDestroy() {
+        if (!isChangingConfigurations()) me.s0nd3r.rustgram.plugins.PluginHost.event("app_stop");
+        if (loadingTheme != null) {
+            loadingTheme.cancel();
+        }
+        cancelLoadingLanguage();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MonetHelper.unregisterReceiver(this);
         }
@@ -7602,6 +7530,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         isResumed = true;
+        me.s0nd3r.rustgram.plugins.PluginHost.event("app_resume");
         if (globalPetOverlayView != null) {
             globalPetOverlayView.setHostActive(true);
         }
@@ -7703,9 +7632,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             // Re-check if the user updated their email from another client
             MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         }
-        //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController.start();
-        //}
+
     }
 
     public static Runnable whenResumed;
@@ -8149,95 +8076,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             } catch (Throwable ignore) {
 
             }
-        } else if (id == NotificationCenter.fileLoaded) {
-            String path = (String) args[0];
-            if (loadingThemeFileName != null) {
-                if (loadingThemeFileName.equals(path)) {
-                    loadingThemeFileName = null;
-                    File locFile = new File(ApplicationLoader.getFilesDirFixed(), "remote" + loadingTheme.id + ".attheme");
-                    if (loadingTheme.document != null) {
-                        File downloaded = FileLoader.getInstance(currentAccount).getPathToAttach(loadingTheme.document, true);
-                        String docName = FileLoader.getDocumentFileName(loadingTheme.document);
-                        if (downloaded != null && downloaded.exists() && (me.s0nd3r.rustgram.core.RustIosThemeBridge.isIosThemeFileName(docName) || !locFile.exists())) {
-                            File converted = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(downloaded, docName);
-                            if (converted != null && converted.exists()) {
-                                locFile = converted;
-                            }
-                        }
-                    }
-                    locFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, loadingTheme.title);
-                    Theme.ThemeInfo themeInfo = locFile != null ? Theme.fillThemeValues(locFile, loadingTheme.title, loadingTheme) : null;
-                    if (themeInfo != null) {
-                        if (themeInfo.pathToWallpaper != null) {
-                            File file = new File(themeInfo.pathToWallpaper);
-                            if (!file.exists()) {
-                                TL_account.getWallPaper req = new TL_account.getWallPaper();
-                                TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
-                                inputWallPaperSlug.slug = themeInfo.slug;
-                                req.wallpaper = inputWallPaperSlug;
-                                ConnectionsManager.getInstance(themeInfo.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                                    if (response instanceof TLRPC.TL_wallPaper) {
-                                        TLRPC.TL_wallPaper wallPaper = (TLRPC.TL_wallPaper) response;
-                                        loadingThemeInfo = themeInfo;
-                                        loadingThemeWallpaperName = FileLoader.getAttachFileName(wallPaper.document);
-                                        loadingThemeWallpaper = wallPaper;
-                                        FileLoader.getInstance(themeInfo.account).loadFile(wallPaper.document, wallPaper, FileLoader.PRIORITY_NORMAL, 1);
-                                    } else {
-                                        onThemeLoadFinish();
-                                    }
-                                }));
-                                return;
-                            }
-                        }
-                        Theme.ThemeInfo finalThemeInfo = Theme.applyThemeFile(locFile, loadingTheme.title, loadingTheme, true);
-                        if (finalThemeInfo != null) {
-                            presentFragment(new ThemePreviewActivity(finalThemeInfo, true, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
-                        }
-                    }
-                    onThemeLoadFinish();
-                }
-            } else if (loadingThemeWallpaperName != null) {
-                if (loadingThemeWallpaperName.equals(path)) {
-                    loadingThemeWallpaperName = null;
-                    File file = (File) args[1];
-                    if (loadingThemeAccent) {
-                        openThemeAccentPreview(loadingTheme, loadingThemeWallpaper, loadingThemeInfo);
-                        onThemeLoadFinish();
-                    } else {
-                        Theme.ThemeInfo info = loadingThemeInfo;
-                        Utilities.globalQueue.postRunnable(() -> {
-                            info.createBackground(file, info.pathToWallpaper);
-                            AndroidUtilities.runOnUIThread(() -> {
-                                if (loadingTheme == null) {
-                                    return;
-                                }
-                                File locFile = new File(ApplicationLoader.getFilesDirFixed(), "remote" + loadingTheme.id + ".attheme");
-                                if (loadingTheme.document != null) {
-                                    File downloaded = FileLoader.getInstance(currentAccount).getPathToAttach(loadingTheme.document, true);
-                                    String docName = FileLoader.getDocumentFileName(loadingTheme.document);
-                                    if (downloaded != null && downloaded.exists() && (me.s0nd3r.rustgram.core.RustIosThemeBridge.isIosThemeFileName(docName) || !locFile.exists())) {
-                                        File converted = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(downloaded, docName);
-                                        if (converted != null && converted.exists()) {
-                                            locFile = converted;
-                                        }
-                                    }
-                                }
-                                locFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, loadingTheme.title);
-                                Theme.ThemeInfo finalThemeInfo = locFile != null ? Theme.applyThemeFile(locFile, loadingTheme.title, loadingTheme, true) : null;
-                                if (finalThemeInfo != null) {
-                                    presentFragment(new ThemePreviewActivity(finalThemeInfo, true, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
-                                }
-                                onThemeLoadFinish();
-                            });
-                        });
-                    }
-                }
-            }
-        } else if (id == NotificationCenter.fileLoadFailed) {
-            String path = (String) args[0];
-            if (path.equals(loadingThemeFileName) || path.equals(loadingThemeWallpaperName)) {
-                onThemeLoadFinish();
-            }
         } else if (id == NotificationCenter.screenStateChanged) {
             if (ApplicationLoader.mainInterfacePaused) {
                 return;
@@ -8556,28 +8394,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return value;
     }
 
-    private void openThemeAccentPreview(TLRPC.TL_theme t, TLRPC.TL_wallPaper wallPaper, Theme.ThemeInfo info) {
+    private void openThemeAccentPreview(TLRPC.TL_theme theme, TLRPC.ThemeSettings settings, Theme.ThemeInfo info, int account) {
         int lastId = info.lastAccentId;
-        Theme.ThemeAccent accent = info.createNewAccent(t, currentAccount);
+        Theme.ThemeAccent accent = info.createNewAccent(theme.id, settings, theme, account, false);
+        boolean created = lastId != info.lastAccentId;
         info.prevAccentId = info.currentAccentId;
         info.setCurrentAccentId(accent.id);
-        accent.pattern = wallPaper;
-        presentFragment(new ThemePreviewActivity(info, lastId != info.lastAccentId, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
-    }
-
-    private void onThemeLoadFinish() {
-        if (loadingThemeProgressDialog != null) {
-            try {
-                loadingThemeProgressDialog.dismiss();
-            } finally {
-                loadingThemeProgressDialog = null;
-            }
+        TLRPC.TL_wallPaper previousPattern = accent.pattern;
+        accent.pattern = settings.wallpaper instanceof TLRPC.TL_wallPaper ? (TLRPC.TL_wallPaper) settings.wallpaper : null;
+        if (!presentFragment(new ThemePreviewActivity(info, created, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false), false, false)) {
+            accent.pattern = previousPattern;
+            Theme.applyPreviousTheme();
+            Theme.saveThemeAccents(info, false, created, false, false);
         }
-        loadingThemeWallpaperName = null;
-        loadingThemeWallpaper = null;
-        loadingThemeInfo = null;
-        loadingThemeFileName = null;
-        loadingTheme = null;
     }
 
     private boolean checkFreeDiscSpaceShown;
@@ -9989,24 +9818,17 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void processFeats() {
-        Thread.setDefaultUncaughtExceptionHandler(new Crashlytics());
-        Crashlytics.updateOOMReserve();
+        if (!(Thread.getDefaultUncaughtExceptionHandler() instanceof Crashlytics)) {
+            Thread.setDefaultUncaughtExceptionHandler(new Crashlytics());
+        }
 
         CherrygramFirebaseConfig.INSTANCE.init();
-        CherrygramChatsConfig.INSTANCE.init();
         CherrygramCoreConfig.INSTANCE.init();
-        CherrygramPrivacyConfig.INSTANCE.init();
         CameraXUtils.loadCameraXSizes();
 
         if (!ConnectionsManager.getInstance(currentAccount).isTestBackend()) {
             checkAppUpdate(false, null);
-
-            if (!CherrygramCoreConfig.isPlayStoreBuild()) {
-                CherrygramExtras.INSTANCE.checkChannelFollow(this, currentAccount);
-            }
         }
-
-        if (CherrygramFirebaseConfig.INSTANCE.getAllow_CommandsListener()) CommandsListener.INSTANCE.register();
     }
 
     private TLRPC.TL_help_appUpdate pendingPasscodeAppUpdate;

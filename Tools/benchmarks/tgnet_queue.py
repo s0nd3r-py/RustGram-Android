@@ -79,7 +79,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rustgram-tgnet-") as directory:
         root = Path(directory)
         core = root / "rustgram-core"
-        shutil.copytree(ROOT / "rustgram-core" / "src", core / "src")
+        for folder in ("src", "testdata"):
+            shutil.copytree(ROOT / "rustgram-core" / folder, core / folder)
         for name in ("Cargo.toml", "Cargo.lock", "build.rs", "uniffi.toml"):
             shutil.copyfile(ROOT / "rustgram-core" / name, core / name)
         # build.rs reads TL schema files and media.rs includes Bitmaps.java.

@@ -3,6 +3,7 @@ package me.s0nd3r.rustgram.design
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar as MaterialTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -42,6 +44,7 @@ import org.telegram.ui.ActionBar.Theme
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiIconButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 
@@ -150,17 +153,19 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
         // This fixed native header uses the library's actual small bar. Expanded
         // titles belong to a scroll-connected Scaffold, not a collapsed fake title.
         // 0.8.7 always applies systemBars.top; the native host already reserved it.
-        SmallTopAppBar(
-            title = title,
-            modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.systemBars),
-            defaultWindowInsetsPadding = false,
-            horizontalPadding = 8.dp,
-            navigationIcon = {
-                MiIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp).size(MiuixTokens.TOUCH.dp)) {
-                    MiIcon(arrow, backLabel, tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+        CompositionLocalProvider(MiContentColor provides MiuixTheme.colorScheme.onSurface) {
+            SmallTopAppBar(
+                title = title,
+                modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.systemBars),
+                defaultWindowInsetsPadding = false,
+                horizontalPadding = 8.dp,
+                navigationIcon = {
+                    MiIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp).size(MiuixTokens.TOUCH.dp)) {
+                        MiIcon(arrow, backLabel, tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+                    }
                 }
-            }
-        )
+            )
+        }
     } else if (InterfaceStyle.isMaterial()) {
         val scheme = MaterialTheme.colorScheme
         val colors = TopAppBarDefaults.topAppBarColors(
@@ -171,8 +176,8 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
             actionIconContentColor = scheme.onSurfaceVariant
         )
         val heading: @Composable () -> Unit = {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.semantics { heading() }.basicMarquee(), style = MaterialTheme.typography.titleLarge,
+                maxLines = 1, overflow = TextOverflow.Clip)
         }
         val back: @Composable () -> Unit = {
             IconButton(onClick = onBack, modifier = Modifier.size(MaterialExpressiveTokens.TOUCH.dp)) {

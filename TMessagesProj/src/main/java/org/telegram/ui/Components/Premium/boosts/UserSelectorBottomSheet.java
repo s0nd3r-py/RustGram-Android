@@ -376,7 +376,6 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
                         return;
                     }
                     List<TLRPC.TL_premiumGiftCodeOption> options = BoostRepository.filterGiftOptions(paymentOptions, 1);
-                    options = BoostRepository.filterGiftOptionsByBilling(options);
                     new GiftSheet(getContext(), currentAccount, id, options, this::dismiss)
                         .setBirthday(birthdays != null && birthdays.contains(id))
                         .show();
@@ -567,7 +566,6 @@ public class UserSelectorBottomSheet extends BottomSheetWithRecyclerListView imp
             return;
         }
         List<TLRPC.TL_premiumGiftCodeOption> options = BoostRepository.filterGiftOptions(paymentOptions, selectedUsers.size());
-        options = BoostRepository.filterGiftOptionsByBilling(options);
         if (selectedUsers.size() == 1) {
             final long userId = selectedUsers.get(0).id;
             if (UserObject.areGiftsDisabled(userId)) {

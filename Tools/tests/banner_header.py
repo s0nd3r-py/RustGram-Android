@@ -27,11 +27,13 @@ invalidate = receiver[start:receiver.index("\n    public void getParentPosition(
 profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
 start = profile.index("    private float rustBannerScale")
 banner_fields = profile[start:profile.index("    private long lastRustFetchMs", start)]
+start = profile.index("    private void applyRustAvatarGradient(")
+avatar_gradient = profile[start:profile.index("    private boolean shouldUseWhiteBannerForeground()", start)]
 start = profile.index("    private void applyRustRemoteProfile(")
 start = profile.index("        me.s0nd3r.rustgram.presence.RemoteBannerInfo b =", start)
 banner_selection = profile[start:profile.index("\n        if (topView != null) {", start)]
 start = profile.index("    private void loadRustRemoteBanner(")
-remote_loader = profile[start:profile.index("    private static android.graphics.Bitmap decodeRustProfileBanner(", start)]
+remote_loader = profile[start:profile.index("    private void setRustBannerMedia(", start)]
 
 SOURCES = {
     "kotlin/Unit.java": "package kotlin; public enum Unit { INSTANCE }",
@@ -65,8 +67,17 @@ class RustPresenceSync {
 public final class RemoteBannerTest {
     static class CherrygramAppearanceConfig {
         static final CherrygramAppearanceConfig INSTANCE = new CherrygramAppearanceConfig();
-        static final int BANNER_MODE_CUSTOM = 2, BANNER_MODE_OFF = 0;
-        boolean getShowOtherBannersEnabled() { return true; }
+        static final int BANNER_MODE_CUSTOM = 2, BANNER_MODE_OFF = 0, BANNER_MODE_AUTO = 1;
+        boolean showOthers = true;
+        boolean getShowOtherBannersEnabled() { return showOthers; }
+        static class OwnerPreferences extends CherrygramAppearanceConfig {
+            int getProfileBannerMode() { return BANNER_MODE_AUTO; }
+            String getAutoBannerGradient() { return "#765432|#111111"; }
+        }
+        OwnerPreferences forOwnerUid(long uid) {
+            if (uid != 7) throw new AssertionError("Read private preferences for another user");
+            return new OwnerPreferences();
+        }
         int getProfileBannerMode() { throw new AssertionError("Read local banner mode for another user"); }
         String getBannerLocalCachePath() { throw new AssertionError(); }
         float getBannerScale() { throw new AssertionError(); }
@@ -79,6 +90,7 @@ public final class RemoteBannerTest {
     static class Color { static int parseColor(String s) { return Integer.decode(s); } }
     static class Avatar {
         Avatar getImageReceiver() { return this; }
+        boolean hasImageLoaded() { return false; }
         String getBitmap() { throw new AssertionError(); }
     }
     Avatar avatarImage;
@@ -88,14 +100,15 @@ public final class RemoteBannerTest {
     record UserConfig(long getClientUserId) {}
     UserConfig getUserConfig() { return new UserConfig(7); }
     String rustBannerBitmap;
+    String rustBannerVideoPath = "";
     Object rustBannerMovie, rustBannerVideoDrawable;
     android.view.View topView = new android.view.View();
     Object getParentActivity() { return this; }
     void refreshRustBannerForegroundColors() {}
     void setRustBannerMedia(String bitmap, java.io.File gif, java.io.File video) { rustBannerBitmap = bitmap; }
-""" + banner_fields + remote_loader + """
+""" + banner_fields + avatar_gradient + remote_loader + """
     void applyOther(RemoteBannerInfo banner) {
-        boolean isSelf = false;
+        boolean isSelf = userId == getUserConfig().getClientUserId();
         RemoteProfileData data = new RemoteProfileData(banner);
 """ + banner_selection + """
     }
@@ -148,6 +161,16 @@ public final class RemoteBannerTest {
         p.applyOther(new RemoteBannerInfo(42, "", 1f, 0f, 0f, "auto"));
         requests.remove().complete("wide");
         require(p.rustBannerVisible && p.rustBannerBitmap == null, "Late A replaced the auto gradient");
+
+        p.userId = 7;
+        CherrygramAppearanceConfig.INSTANCE.showOthers = false;
+        p.rustBannerBitmap = "retired";
+        p.applyOther(new RemoteBannerInfo(7, "", 1f, 0f, 0f, "off"));
+        require(p.rustBannerVisible && p.rustBannerBitmap == null && p.rustBannerGradColor1 == 0x765432,
+                "Peer visibility or stale server response hid the owner's local auto gradient");
+        int frames = p.topView.redraws;
+        p.applyRustAvatarGradient("#765432|#111111");
+        require(p.topView.redraws == frames, "Unchanged gradient scheduled an unnecessary frame");
     }
 }
 """,
@@ -203,10 +226,11 @@ public final class AnimatedFileDrawable {
     public final CopyOnWriteArraySet<ImageReceiver> parents = new CopyOnWriteArraySet<>();
     public int repeatCount;
     public boolean running;
-    public void addParent(ImageReceiver parent) { parents.add(parent); }
-    public void removeParent(ImageReceiver parent) { parents.remove(parent); }
-    public void start() { if (!parents.isEmpty()) running = true; }
-    public void stop() { running = false; }
+    public int adds, removes, starts, stops;
+    public void addParent(ImageReceiver parent) { adds++; parents.add(parent); }
+    public void removeParent(ImageReceiver parent) { removes++; parents.remove(parent); }
+    public void start() { starts++; if (!parents.isEmpty()) running = true; }
+    public void stop() { stops++; running = false; }
 """ + repeat_policy + "\n}\n",
     "BannerHeaderTest.java": """
 import android.view.View;
@@ -241,11 +265,14 @@ public final class BannerHeaderTest {
         playback.setVisible(true);
         require(!drawable.running, "Started before host attachment");
         host.attach(true);
+        for (int i = 0; i < 120; i++) playback.setVisible(true);
+        require(drawable.adds == 1 && drawable.starts == 1, "Unchanged visibility reattached a running decoder");
         wraps(drawable);
         int before = host.redraws;
         drawable.parents.iterator().next().invalidate();
         require(host.redraws > before, "Decoder tick invalidated an empty region");
-        playback.setVisible(false);
+        for (int i = 0; i < 120; i++) playback.setVisible(false);
+        require(drawable.removes == 1 && drawable.stops == 1, "Repeatedly stopped a hidden decoder");
         drawable.checkRepeat(); // An in-flight decode must not restart a hidden banner.
         require(!drawable.running && drawable.parents.isEmpty(), "Hidden banner restarted");
         playback.setVisible(true);

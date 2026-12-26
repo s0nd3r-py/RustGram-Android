@@ -1,13 +1,11 @@
 package me.s0nd3r.rustgram.presence
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Movie
+import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
@@ -16,8 +14,6 @@ import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.UserConfig
-import org.telegram.messenger.Utilities
-import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AnimatedFileDrawable
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import java.io.File
@@ -37,21 +33,23 @@ class RustBannerHeaderRenderer {
     private var bottomFadeShader: LinearGradient? = null
     private var wideFadeShader: LinearGradient? = null
 
+    private val gradientMatrix = Matrix()
+    private val gradientTransform = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
     private var cachedW = 0
     private var cachedH = 0
     private var cachedBgColor = 0
     private var cachedC1 = 0
     private var cachedC2 = 0
     private var cachedHasBmp = false
-    private var cachedDark = false
-
-    private var wideCachedFadeTop = -1f
-    private var wideCachedImageBottom = -1f
     private var wideCachedBgColor = 0
 
     var bannerVisible: Boolean = false
         private set
     var hasCustomMedia: Boolean = false
+        private set
+    var contentHeight: Int = 0
+        private set
+    var useDarkStatusBarIcons: Boolean = false
         private set
 
     private var gradColor1: Int = Color.parseColor("#2C6FB8")
@@ -61,15 +59,16 @@ class RustBannerHeaderRenderer {
     private var bannerOffsetY: Float = 0.0f
 
     private var bannerBitmap: Bitmap? = null
-    @Suppress("DEPRECATION")
-    private var bannerMovie: Movie? = null
-    private var bannerMovieBmp: Bitmap? = null
-    private var bannerMovieCanvas: Canvas? = null
-    private var bannerMovieStartMs: Long = 0L
+    private var bannerMovie: RustBannerMovie? = null
     private var bannerVideoDrawable: AnimatedFileDrawable? = null
     private var bannerPlayback: RustBannerPlayback? = null
     private var bannerVideoPath: String = ""
-    private var loadedLocalPath: String = ""
+    private var boundLocalPath = ""
+    private var boundGradient: String? = null
+    private var boundOrigin = ""
+    private var localPending = false
+    private var localShown = false
+    private var remoteBanner: RemoteBannerInfo? = null
     private var boundUid: Long = 0L
     private var boundAccount = -1
     private var bindingGeneration = 0L
@@ -88,157 +87,140 @@ class RustBannerHeaderRenderer {
             (bannerVideoDrawable != null || bannerMovie != null)
 
     fun bindSelf(account: Int, host: View, force: Boolean = false, onUpdated: Runnable? = null) {
-        if (hostView !== host) {
-            bindingGeneration++
-            lastFetchMs = 0L
-            loadedLocalPath = ""
-            setMedia(null, null, null, account)
+        val uid = UserConfig.getInstance(account).getClientUserId()
+        if (uid <= 0L || RustControlCenterConfig.isVanillaMode()) {
+            val visible = bannerVisible
+            release()
+            if (visible) host.invalidate()
+            return
         }
+        val owner = CherrygramAppearanceConfig.forOwnerUid(uid)
+        val mode = owner.profileBannerMode
+        val path = if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) owner.bannerLocalCachePath else ""
+        val gradient = if (mode == CherrygramAppearanceConfig.BANNER_MODE_AUTO) owner.autoBannerGradient else null
+        val origin = RustPresenceSync.getWorkerUrl()
+        val changed = hostView !== host || boundUid != uid || boundAccount != account || boundMode != mode ||
+            boundLocalPath != path || boundGradient != gradient || boundOrigin != origin
         this.hostView = host
         this.onUpdated = onUpdated
-        if (RustControlCenterConfig.isVanillaMode()) {
-            bindingGeneration++
-            lastFetchMs = 0L
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
-            return
-        }
-        val uid = UserConfig.getInstance(account).getClientUserId()
-        if (uid <= 0L) {
-            bindingGeneration++
-            lastFetchMs = 0L
-            setMedia(null, null, null, account)
-            bannerVisible = false
-            host.invalidate()
-            return
-        }
-        if (boundUid != uid || boundAccount != account) {
+        if (changed) {
             bindingGeneration++
             boundUid = uid
             boundAccount = account
-            loadedLocalPath = ""
-            lastFetchMs = 0L
-            setMedia(null, null, null, account)
-        }
-
-        val now = SystemClock.elapsedRealtime()
-        val mode = CherrygramAppearanceConfig.profileBannerMode
-        if (boundMode != mode) {
-            bindingGeneration++
             boundMode = mode
+            boundLocalPath = path
+            boundGradient = gradient
+            boundOrigin = origin
             lastFetchMs = 0L
-            loadedLocalPath = ""
+            localPending = false
+            localShown = false
+            remoteBanner = null
             setMedia(null, null, null, account)
-        }
-        val generation = bindingGeneration
-        if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-            bindingGeneration++
-            bannerVisible = false
-            setMedia(null, null, null, account)
+            bannerVisible = gradient != null
+            if (gradient != null) {
+                gradColor1 = parseHexColor(gradient.substringBefore('|'), 0xFF2C6FB8.toInt())
+                gradColor2 = parseHexColor(gradient.substringAfter('|'), 0xFF163B66.toInt())
+            }
             host.invalidate()
+            onUpdated?.run()
+        }
+        if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF || gradient != null) return
+        if (localShown) {
+            if (updateLocalCrop(owner)) host.invalidate()
             return
         }
-
-        gradColor1 = parseHexColor(CherrygramAppearanceConfig.bannerGradientHex1, 0xFF2C6FB8.toInt())
-        gradColor2 = parseHexColor(CherrygramAppearanceConfig.bannerGradientHex2, 0xFF163B66.toInt())
-        bannerScale = CherrygramAppearanceConfig.bannerScale
-        bannerOffsetX = CherrygramAppearanceConfig.bannerOffsetX
-        bannerOffsetY = CherrygramAppearanceConfig.bannerOffsetY
-        // Never display a fallback blue gradient when the user has no banner configured.
-        bannerVisible = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && hasUsableLocalCustomBanner()
-        // The first bind can happen before the RecyclerView has laid out its
-        // header. Request another frame so the banner is not lost when the
-        // initial draw happened with a zero-height header.
-        host.invalidate()
-        host.post {
-            if (bindingGeneration == generation && hostView === host) {
-                host.invalidate()
-            }
-        }
-
-        if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-            val localPath = CherrygramAppearanceConfig.bannerLocalCachePath
-            if (localPath.isNotEmpty() && (localPath != loadedLocalPath || (bannerBitmap == null && bannerMovie == null && bannerVideoDrawable == null))) {
-                remoteMediaGeneration++
-                loadedLocalPath = localPath
-                Utilities.globalQueue.postRunnable {
-                    val f = File(localPath)
-                    if (!f.exists()) return@postRunnable
-                    val isVid = RustPresenceSync.isVideoFile(f)
-                    val isGif = !isVid && localPath.lowercase().endsWith(".gif")
-                    val bmp = if (isVid) null else decodeBannerPreview(localPath)
-                    AndroidUtilities.runOnUIThread {
-                        if (bindingGeneration == generation && hostView === host && boundUid == uid &&
-                            loadedLocalPath == localPath && CherrygramAppearanceConfig.profileBannerMode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-                            setMedia(bmp, if (isGif) f else null, if (isVid) f else null, account)
-                            host.invalidate()
-                            onUpdated?.run()
-                        } else if (bmp != null && !bmp.isRecycled) {
-                            bmp.recycle()
-                        }
-                    }
+        val now = SystemClock.elapsedRealtime()
+        if (localPending || (!force && lastFetchMs != 0L && now - lastFetchMs < 15_000L)) return
+        lastFetchMs = now
+        val generation = bindingGeneration
+        if (path.isNotEmpty()) {
+            localPending = true
+            RustPresenceSync.loadLocalBanner(path) { media ->
+                if (generation != bindingGeneration) return@loadLocalBanner
+                localPending = false
+                if (!matchesBinding(generation)) return@loadLocalBanner
+                if (media == null) {
+                    fetchRemote(account, host, force, generation)
+                } else {
+                    remoteMediaGeneration++
+                    remoteBanner = null
+                    localShown = true
+                    updateLocalCrop(owner)
+                    setMedia(media.bitmap, media.gifFile, media.videoFile, account)
+                    bannerVisible = true
+                    host.invalidate()
+                    this.onUpdated?.run()
                 }
             }
         } else {
-            loadedLocalPath = ""
-            setMedia(null, null, null, account)
+            fetchRemote(account, host, force, generation)
         }
+    }
 
-        if (force || lastFetchMs == 0L || now - lastFetchMs >= 15_000L) {
-            lastFetchMs = now
-            RustPresenceSync.getCachedProfileFast(uid)?.let { applyRemoteProfile(it, account, host) }
-            RustPresenceSync.fetchProfileAsync(uid, force) { data ->
-                if (data != null && bindingGeneration == generation && hostView === host && boundUid == uid) {
-                    applyRemoteProfile(data, account, host)
-                }
+    private fun updateLocalCrop(owner: CherrygramAppearanceConfig.OwnerPreferences): Boolean {
+        val scale = owner.bannerScale
+        val x = owner.bannerOffsetX
+        val y = owner.bannerOffsetY
+        if (scale == bannerScale && x == bannerOffsetX && y == bannerOffsetY) return false
+        bannerScale = scale
+        bannerOffsetX = x
+        bannerOffsetY = y
+        return true
+    }
+
+    private fun matchesBinding(generation: Long): Boolean {
+        if (bindingGeneration != generation || hostView == null || RustControlCenterConfig.isVanillaMode() ||
+            UserConfig.getInstance(boundAccount).getClientUserId() != boundUid ||
+            RustPresenceSync.getWorkerUrl() != boundOrigin) return false
+        val owner = CherrygramAppearanceConfig.forOwnerUid(boundUid)
+        return owner.profileBannerMode == boundMode &&
+            (boundMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM || owner.bannerLocalCachePath == boundLocalPath) &&
+            (boundMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO || owner.autoBannerGradient == boundGradient)
+    }
+
+    private fun fetchRemote(account: Int, host: View, force: Boolean, generation: Long) {
+        if (boundOrigin.isEmpty()) return
+        val cached = RustPresenceSync.getCachedProfileFast(boundUid)
+        if (cached != null) applyRemoteProfile(cached, account, host)
+        RustPresenceSync.fetchProfileAsync(boundUid, force) { data ->
+            if (data != null && data !== cached && matchesBinding(generation) && !localShown) {
+                applyRemoteProfile(data, account, host)
             }
-        } else {
-            host.invalidate()
         }
     }
 
     private fun applyRemoteProfile(data: RemoteProfileData, account: Int, host: View) {
-        // A self-authored banner is stored locally before the profile upload is
-        // visible to the profile endpoint. Keep that local source authoritative
-        // so a cached `off`/older response cannot make the settings header blink.
-        if (hasUsableLocalCustomBanner()) {
-            host.invalidate()
-            onUpdated?.run()
-            return
-        }
+        if (data.userId != boundUid) return
         val banner = data.banner
-        if (banner == null) {
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
+        if (banner == null || banner.userId != boundUid || (banner.bannerType != "custom" &&
+            banner.bannerType != "gradient" && banner.bannerType != "auto")) {
+            if (bannerVisible || remoteBanner != null) {
+                remoteMediaGeneration++
+                remoteBanner = null
+                bannerVisible = false
+                setMedia(null, null, null, account)
+                host.invalidate()
+                onUpdated?.run()
+            }
             return
         }
+        if (remoteBanner == banner && (banner.bannerType != "custom" || banner.imageVersion.isNotEmpty() || banner.tgDocId != 0L)) return
         val generation = bindingGeneration
-        // A newer profile response can replace a cached custom banner while
-        // its media is still loading, without changing the account or host.
-        val mediaGeneration = ++remoteMediaGeneration
-        if (banner.bannerType == "off" || (banner.bannerType != "custom" && banner.bannerType != "gradient")) {
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
-            return
-        }
-        gradColor1 = parseHexColor(banner.gradientHex1, gradColor1)
-        gradColor2 = parseHexColor(banner.gradientHex2, gradColor2)
+        val request = ++remoteMediaGeneration
+        remoteBanner = banner
+        gradColor1 = parseHexColor(banner.gradientHex1, 0xFF2C6FB8.toInt())
+        gradColor2 = parseHexColor(banner.gradientHex2, 0xFF163B66.toInt())
         bannerScale = banner.scale
         bannerOffsetX = banner.offsetX
         bannerOffsetY = banner.offsetY
-        bannerVisible = banner.bannerType == "custom" || banner.bannerType == "gradient"
+        bannerVisible = true
         if (banner.bannerType == "custom") {
             RustPresenceSync.loadBannerMedia(account, banner) { media ->
-                if (media != null && bindingGeneration == generation && remoteMediaGeneration == mediaGeneration &&
-                    hostView === host && boundAccount == account && boundUid == banner.userId &&
-                    !hasUsableLocalCustomBanner()) {
-                    setMedia(media.bitmap, media.gifFile, media.videoFile, account)
-                    host.invalidate()
-                    onUpdated?.run()
-                }
+                if (request != remoteMediaGeneration || !matchesBinding(generation) || localShown) return@loadBannerMedia
+                if (media == null) remoteBanner = null // Retry on the next refresh.
+                setMedia(media?.bitmap, media?.gifFile, media?.videoFile, account)
+                host.invalidate()
+                onUpdated?.run()
             }
         } else {
             setMedia(null, null, null, account)
@@ -249,126 +231,121 @@ class RustBannerHeaderRenderer {
 
     @Suppress("DEPRECATION")
     private fun setMedia(bmp: Bitmap?, gifFile: File?, videoFile: File?, account: Int) {
-        val generation = ++mediaGeneration
         bannerBitmap = bmp
         val animFile = videoFile ?: gifFile
         val nextPath = animFile?.absolutePath ?: ""
-        if (nextPath.isEmpty()) {
-            releaseVideo()
-            releaseMovie()
-            hasCustomMedia = bmp != null && !bmp.isRecycled
-            return
-        }
-        if (nextPath == bannerVideoPath && bannerVideoDrawable != null) {
+        if (nextPath.isNotEmpty() && nextPath == bannerVideoPath) {
             updateVideoPlayback()
-            hasCustomMedia = true
             return
         }
+        val generation = ++mediaGeneration
         releaseVideo()
         releaseMovie()
-        val host = hostView
-        if (host != null && animFile != null) {
-            try {
-                val d = AnimatedFileDrawable(animFile, true, 0, 0, null, null, null, 0, account, true, 0, 0, null, 0, true)
-                if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
-                    d.setParentView(host)
-                    d.setAllowDecodeSingleFrame(true)
-                    bannerVideoDrawable = d
-                    bannerPlayback = RustBannerPlayback(host, d)
-                    bannerVideoPath = nextPath
+        hasCustomMedia = bmp != null && !bmp.isRecycled
+        val host = hostView ?: return
+        if (animFile == null) return
+        bannerVideoPath = nextPath
+        RustBannerDecoder.open(animFile, account, false) { media ->
+            if (generation != mediaGeneration || hostView !== host) {
+                media.discard()
+            } else {
+                val drawable = media.drawable
+                if (drawable != null) {
+                    drawable.setParentView(host)
+                    drawable.setAllowDecodeSingleFrame(true)
+                    bannerVideoDrawable = drawable
+                    bannerPlayback = RustBannerPlayback(host, drawable)
                     updateVideoPlayback()
                     hasCustomMedia = true
-                    return
+                } else if (media.movie != null && media.bitmap != null) {
+                    bannerMovie = RustBannerMovie(host, media.movie, media.bitmap)
+                    hasCustomMedia = true
                 } else {
-                    d.recycle()
+                    bannerVideoPath = ""
                 }
-            } catch (_: Throwable) {
+                host.invalidate()
+                onUpdated?.run()
             }
         }
-        if (gifFile != null) {
-            // Movie's legacy decoder and frame allocation can block on large
-            // GIFs. Keep the static preview while preparing the fallback off UI.
-            Utilities.globalQueue.postRunnable {
-                var movie: Movie? = null
-                var movieBmp: Bitmap? = null
-                try {
-                    val decoded = Movie.decodeFile(nextPath)
-                    if (decoded != null && decoded.width() > 0 && decoded.height() > 0) {
-                        val scale = minOf(1f, 1080f / maxOf(decoded.width(), decoded.height()))
-                        val mw = maxOf(1, Math.round(decoded.width() * scale))
-                        val mh = maxOf(1, Math.round(decoded.height() * scale))
-                        movieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
-                        movie = decoded
-                    }
-                } catch (_: Throwable) {
-                }
-                val decodedMovie = movie
-                val decodedBitmap = movieBmp
-                AndroidUtilities.runOnUIThread {
-                    if (generation != mediaGeneration || hostView !== host) {
-                        decodedBitmap?.recycle()
-                        return@runOnUIThread
-                    }
-                    if (decodedMovie != null && decodedBitmap != null) {
-                        bannerMovie = decodedMovie
-                        bannerMovieBmp = decodedBitmap
-                        bannerMovieCanvas = Canvas(decodedBitmap)
-                        bannerMovieStartMs = 0L
-                        hasCustomMedia = true
-                        hostView?.invalidate()
-                        onUpdated?.run()
-                    }
-                }
-            }
+    }
+
+    // Draw the fixed colour stops in unit coordinates. Scaling a shader by width
+    // and height separately would skew the diagonal as the header collapses.
+    private fun drawBackdrop(canvas: Canvas, width: Int, height: Int, alpha: Float) {
+        if (gradShader == null || cachedC1 != gradColor1 || cachedC2 != gradColor2) {
+            gradShader = LinearGradient(
+                0f, 0f, 1f, 0f,
+                intArrayOf(gradColor1, ColorUtils.blendARGB(gradColor1, gradColor2, 0.52f), gradColor2),
+                floatArrayOf(0f, 0.50f, 1f), Shader.TileMode.CLAMP
+            )
+            cachedC1 = gradColor1
+            cachedC2 = gradColor2
         }
-        hasCustomMedia = bmp != null && !bmp.isRecycled
+        if (cachedW != width || cachedH != height) {
+            val x = width * 0.45f
+            val y = height.toFloat()
+            // Rotate and uniformly scale the unit X axis onto (x, y).
+            gradientTransform[0] = x
+            gradientTransform[1] = -y
+            gradientTransform[3] = y
+            gradientTransform[4] = x
+            gradientMatrix.setValues(gradientTransform)
+            cachedW = width
+            cachedH = height
+        }
+        bannerPaint.shader = gradShader
+        bannerPaint.alpha = (0xFF * alpha).toInt()
+        canvas.save()
+        canvas.concat(gradientMatrix)
+        canvas.drawPaint(bannerPaint) // The caller clips to the header before applying the transform.
+        canvas.restore()
+        bannerPaint.shader = null
+        bannerPaint.alpha = 0xFF
+    }
+
+    private fun drawFade(canvas: Canvas, width: Int, height: Float, start: Float, end: Float, shader: LinearGradient?) {
+        if (end <= start || height <= start || shader == null) return
+        scrimPaint.shader = shader
+        canvas.save()
+        canvas.translate(0f, start)
+        canvas.scale(1f, end - start)
+        canvas.drawRect(0f, 0f, width.toFloat(), (height - start) / (end - start), scrimPaint)
+        canvas.restore()
+        scrimPaint.shader = null
     }
 
     fun draw(canvas: Canvas, width: Int, bannerH: Int, bgTarget: Int, layerAlpha: Float = 1f) {
+        contentHeight = 0
         if (!bannerVisible || width <= 0 || bannerH <= 0 || layerAlpha <= 0.01f) {
             return
         }
         val hasCustomVideo = bannerVideoDrawable?.let { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 } == true
-        val hasCustomGif = !hasCustomVideo && bannerMovie != null && bannerMovieBmp?.isRecycled == false
+        val hasCustomGif = !hasCustomVideo && bannerMovie != null
         val hasCustomBmp = hasCustomVideo || hasCustomGif || bannerBitmap?.isRecycled == false
         hasCustomMedia = hasCustomBmp
 
-        val isDarkNow = Theme.isCurrentThemeDark()
         val topScrimEnd = minOf(bannerH.toFloat(), AndroidUtilities.statusBarHeight + AndroidUtilities.dp(58f).toFloat())
         // Keep the account labels on the themed surface even over a very bright or dark image.
         val fadeEnd = maxOf(1f, bannerH.toFloat() - AndroidUtilities.dp(62f))
         val bottomStart = fadeEnd * 0.55f
-
-        val contentChanged = cachedHasBmp != hasCustomBmp || cachedDark != isDarkNow
-        if (gradShader == null || cachedW != width || cachedH != bannerH ||
-            cachedC1 != gradColor1 || cachedC2 != gradColor2 || cachedHasBmp != hasCustomBmp || cachedDark != isDarkNow
-        ) {
-            gradShader = LinearGradient(
-                0f, 0f, width * 0.45f, bannerH.toFloat(),
-                intArrayOf(gradColor1, ColorUtils.blendARGB(gradColor1, gradColor2, 0.52f), gradColor2),
-                floatArrayOf(0f, 0.50f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            topScrimShader = if (hasCustomBmp) {
-                LinearGradient(
-                    0f, 0f, 0f, maxOf(1f, topScrimEnd),
-                    intArrayOf(0x52000000, 0x16000000, 0x00000000),
-                    floatArrayOf(0f, 0.55f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            } else null
-            cachedC1 = gradColor1
-            cachedC2 = gradColor2
-            cachedHasBmp = hasCustomBmp
-            cachedDark = isDarkNow
+        contentHeight = fadeEnd.toInt()
+        if (hasCustomBmp) {
+            useDarkStatusBarIcons = false
+        } else if (cachedHasBmp || gradShader == null || cachedC1 != gradColor1 || cachedC2 != gradColor2) {
+            useDarkStatusBarIcons = minOf(ColorUtils.calculateLuminance(gradColor1), ColorUtils.calculateLuminance(gradColor2)) > 0.30
         }
 
-        if (bottomFadeShader == null || cachedW != width || cachedH != bannerH ||
-            cachedBgColor != bgTarget || contentChanged
-        ) {
+        if (!useDarkStatusBarIcons && topScrimShader == null) {
+            topScrimShader = LinearGradient(
+                0f, 0f, 0f, 1f,
+                intArrayOf(0x90000000.toInt(), 0x76000000, 0x00000000),
+                floatArrayOf(0f, 0.34f, 1f), Shader.TileMode.CLAMP
+            )
+        }
+        if (bottomFadeShader == null || cachedBgColor != bgTarget || cachedHasBmp != hasCustomBmp) {
             bottomFadeShader = if (hasCustomBmp) {
                 LinearGradient(
-                    0f, bottomStart, 0f, fadeEnd,
+                    0f, 0f, 0f, 1f,
                     intArrayOf(
                         ColorUtils.setAlphaComponent(bgTarget, 0),
                         ColorUtils.setAlphaComponent(bgTarget, 12),
@@ -383,7 +360,7 @@ class RustBannerHeaderRenderer {
                 )
             } else {
                 LinearGradient(
-                    0f, bottomStart, 0f, fadeEnd,
+                    0f, 0f, 0f, 1f,
                     intArrayOf(
                         ColorUtils.setAlphaComponent(bgTarget, 0),
                         ColorUtils.setAlphaComponent(bgTarget, 82),
@@ -394,10 +371,9 @@ class RustBannerHeaderRenderer {
                     Shader.TileMode.CLAMP
                 )
             }
+            cachedHasBmp = hasCustomBmp
             cachedBgColor = bgTarget
         }
-        cachedW = width
-        cachedH = bannerH
 
         canvas.save()
         canvas.clipRect(0, 0, width, bannerH)
@@ -411,26 +387,8 @@ class RustBannerHeaderRenderer {
                 bh = maxOf(1, vid.intrinsicHeight)
             } else {
                 if (hasCustomGif) {
-                    val movie = bannerMovie
-                    val movieBmp = bannerMovieBmp
-                    val movieCanvas = bannerMovieCanvas
-                    if (movie != null && movieBmp != null && !movieBmp.isRecycled && movieCanvas != null) {
-                        try {
-                            val dur = movie.duration().let { if (it <= 0) 1000 else it }
-                            val nowMs = SystemClock.uptimeMillis()
-                            if (bannerMovieStartMs == 0L) bannerMovieStartMs = nowMs
-                            movie.setTime(((nowMs - bannerMovieStartMs) % dur).toInt())
-                            movieCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                            movieCanvas.save()
-                            movieCanvas.scale(movieBmp.width / maxOf(1, movie.width()).toFloat(), movieBmp.height / maxOf(1, movie.height()).toFloat())
-                            movie.draw(movieCanvas, 0f, 0f)
-                            movieCanvas.restore()
-                            drawBmp = movieBmp
-                            if (needsAnimationFrame) hostView?.postInvalidateDelayed(33L)
-                        } catch (_: Throwable) {
-                            releaseMovie()
-                        }
-                    }
+                    val frame = bannerMovie?.frame(needsAnimationFrame, false)
+                    if (frame != null) drawBmp = frame else releaseMovie()
                 }
                 bw = maxOf(1, drawBmp?.width ?: 1)
                 bh = maxOf(1, drawBmp?.height ?: 1)
@@ -443,10 +401,7 @@ class RustBannerHeaderRenderer {
             )
             val imageBottom = minOf(bannerH.toFloat(), bannerRect.bottom)
             if (bannerRect.left > 0f || bannerRect.top > 0f || bannerRect.right < width || imageBottom < bannerH) {
-                bannerPaint.shader = gradShader
-                bannerPaint.alpha = (0xFF * layerAlpha).toInt()
-                canvas.drawRect(0f, 0f, width.toFloat(), bannerH.toFloat(), bannerPaint)
-                bannerPaint.shader = null
+                drawBackdrop(canvas, width, bannerH, layerAlpha)
             }
             if (hasCustomVideo) {
                 val vid = bannerVideoDrawable
@@ -469,16 +424,14 @@ class RustBannerHeaderRenderer {
                 bannerPaint.alpha = 0xFF
             }
             scrimPaint.alpha = (0xFF * layerAlpha).toInt()
-            if (topScrimShader != null) {
-                scrimPaint.shader = topScrimShader
-                canvas.drawRect(0f, 0f, width.toFloat(), topScrimEnd, scrimPaint)
-            }
+            drawFade(canvas, width, topScrimEnd, 0f, topScrimEnd, topScrimShader)
             val wideFit = bw.toLong() * bannerH > bh.toLong() * width
             if (wideFit && imageBottom >= 1f && imageBottom < fadeEnd) {
+                contentHeight = imageBottom.toInt()
                 val fadeTop = maxOf(bannerRect.top, imageBottom - maxOf(AndroidUtilities.dp(56f).toFloat(), bannerRect.height() * 0.36f))
-                if (wideFadeShader == null || wideCachedFadeTop != fadeTop || wideCachedImageBottom != imageBottom || wideCachedBgColor != bgTarget) {
+                if (wideFadeShader == null || wideCachedBgColor != bgTarget) {
                     wideFadeShader = LinearGradient(
-                        0f, fadeTop, 0f, imageBottom,
+                        0f, 0f, 0f, 1f,
                         intArrayOf(
                             ColorUtils.setAlphaComponent(bgTarget, 0),
                             ColorUtils.setAlphaComponent(bgTarget, 24),
@@ -490,31 +443,19 @@ class RustBannerHeaderRenderer {
                         floatArrayOf(0f, 0.20f, 0.40f, 0.62f, 0.82f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    wideCachedFadeTop = fadeTop
-                    wideCachedImageBottom = imageBottom
                     wideCachedBgColor = bgTarget
                 }
-                scrimPaint.shader = wideFadeShader
-                canvas.drawRect(0f, fadeTop, width.toFloat(), bannerH.toFloat(), scrimPaint)
+                drawFade(canvas, width, bannerH.toFloat(), fadeTop, imageBottom, wideFadeShader)
             } else {
-                scrimPaint.shader = bottomFadeShader
-                canvas.drawRect(0f, bottomStart, width.toFloat(), bannerH.toFloat(), scrimPaint)
+                drawFade(canvas, width, bannerH.toFloat(), bottomStart, fadeEnd, bottomFadeShader)
             }
-            scrimPaint.shader = null
-            scrimPaint.alpha = 0xFF
         } else {
-            bannerPaint.shader = gradShader
-            bannerPaint.alpha = (0xFF * layerAlpha).toInt()
-            canvas.drawRect(0f, 0f, width.toFloat(), bannerH.toFloat(), bannerPaint)
-            bannerPaint.shader = null
-            bannerPaint.alpha = 0xFF
-
+            drawBackdrop(canvas, width, bannerH, layerAlpha)
             scrimPaint.alpha = (0xFF * layerAlpha).toInt()
-            scrimPaint.shader = bottomFadeShader
-            canvas.drawRect(0f, bottomStart, width.toFloat(), bannerH.toFloat(), scrimPaint)
-            scrimPaint.shader = null
-            scrimPaint.alpha = 0xFF
+            if (!useDarkStatusBarIcons) drawFade(canvas, width, topScrimEnd, 0f, topScrimEnd, topScrimShader)
+            drawFade(canvas, width, bannerH.toFloat(), bottomStart, fadeEnd, bottomFadeShader)
         }
+        scrimPaint.alpha = 0xFF
         canvas.restore()
     }
 
@@ -535,7 +476,9 @@ class RustBannerHeaderRenderer {
     }
 
     private fun updateVideoPlayback() {
-        bannerPlayback?.setVisible(active && drawingVisible && bannerVisible)
+        val playing = active && drawingVisible && bannerVisible
+        bannerPlayback?.setVisible(playing)
+        if (!playing) bannerMovie?.pause()
     }
 
     fun release() {
@@ -544,7 +487,12 @@ class RustBannerHeaderRenderer {
         boundUid = 0L
         boundAccount = -1
         boundMode = -1
-        loadedLocalPath = ""
+        boundLocalPath = ""
+        boundGradient = null
+        boundOrigin = ""
+        localPending = false
+        localShown = false
+        remoteBanner = null
         lastFetchMs = 0L
         bannerVisible = false
         hasCustomMedia = false
@@ -567,36 +515,9 @@ class RustBannerHeaderRenderer {
         bannerVideoPath = ""
     }
 
-    @Suppress("DEPRECATION")
     private fun releaseMovie() {
+        bannerMovie?.release()
         bannerMovie = null
-        bannerMovieCanvas = null
-        bannerMovieBmp?.takeIf { !it.isRecycled }?.recycle()
-        bannerMovieBmp = null
-    }
-
-    private fun decodeBannerPreview(path: String): Bitmap? {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-            inSampleSize = 1
-        }
-        BitmapFactory.decodeFile(path, options)
-        if (options.outWidth <= 0 || options.outHeight <= 0) return null
-        // Header thumbnails do not need a full-resolution camera image in memory.
-        while (options.outWidth / options.inSampleSize > 1920 ||
-            options.outHeight / options.inSampleSize > 1920) {
-            options.inSampleSize *= 2
-        }
-        options.inJustDecodeBounds = false
-        return BitmapFactory.decodeFile(path, options)
-    }
-
-    private fun hasUsableLocalCustomBanner(): Boolean {
-        if (CherrygramAppearanceConfig.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-            return false
-        }
-        val path = CherrygramAppearanceConfig.bannerLocalCachePath
-        return path.isNotEmpty() && File(path).isFile
     }
 
     private fun parseHexColor(hex: String?, fallback: Int): Int {

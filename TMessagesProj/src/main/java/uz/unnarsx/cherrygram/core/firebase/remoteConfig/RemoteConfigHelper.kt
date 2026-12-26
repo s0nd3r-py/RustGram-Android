@@ -51,16 +51,8 @@ object RemoteConfigHelper {
     private var config = JSONObject()
 
     private val defaults = mapOf<String, Any>(
-        RemoteConfigConstants.show_ads_randomly to false,
-        RemoteConfigConstants.show_ads_screen_in_settings to false,
-        RemoteConfigConstants.show_ads_in_play_store_builds to false,
-        RemoteConfigConstants.always_show_adsgram_in_chats to false,
-
         RemoteConfigConstants.use_braille_spoiler to false,
 
-        RemoteConfigConstants.allow_use_safestars to false,
-        RemoteConfigConstants.safe_stars_URL to "https://github.com/s0nd3r-py/RustGram-Android",
-        RemoteConfigConstants.safe_stars_URL_RU to "https://github.com/s0nd3r-py/RustGram-Android",
         RemoteConfigConstants.allow_use_safesurf to false,
         RemoteConfigConstants.safe_surf_URL to "https://github.com/s0nd3r-py/RustGram-Android",
         RemoteConfigConstants.allow_use_safepay to false,
@@ -69,9 +61,7 @@ object RemoteConfigHelper {
         RemoteConfigConstants.allow_use_edify to false,
         RemoteConfigConstants.edify_url to "https://github.com/s0nd3r-py/RustGram-Android",
 
-        RemoteConfigConstants.record_oom_as_nf to true,
         RemoteConfigConstants.use_cg_oom_handler to true,
-        RemoteConfigConstants.allow_commands_listener to true,
 
         RemoteConfigConstants.show_proxy_in_settings to false,
         RemoteConfigConstants.proxy_link_in_settings to "",
@@ -273,18 +263,10 @@ object RemoteConfigHelper {
     }
 
     fun applyConfig() {
-        checkShowAdsRandomly()
-        checkAdsScreenInSettings()
-        checkAdsInPlayStoreBuilds()
-        checkAlwaysShowAdsGramInChats()
-
         checkBrailleSpoiler()
         checkMinCherryVersion()
 
-        checkSafeStars()
         checkSafeSurf()
-        checkSafeStarsURL()
-        checkSafeStarsURL_RU()
         checkSafeSurfURL()
         checkSafePay()
         checkSafePayURL()
@@ -292,42 +274,12 @@ object RemoteConfigHelper {
         checkEdify()
         checkEdifyURL()
 
-        checkRecordOOMasNonFatal()
         checkUseCGOOMHandler()
-        checkCommandsListener()
 
         checkProxyInSettings()
 
         checkDeletedGifts()
     }
-
-    private fun checkShowAdsRandomly() = checkAndUpdate(
-        RemoteConfigConstants.show_ads_randomly,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.showAdsRandomly },
-        { CherrygramFirebaseConfig.showAdsRandomly = it }
-    )
-
-    private fun checkAdsScreenInSettings() = checkAndUpdate(
-        RemoteConfigConstants.show_ads_screen_in_settings,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.showAdsScreenInSettings },
-        { CherrygramFirebaseConfig.showAdsScreenInSettings = it }
-    )
-
-    private fun checkAdsInPlayStoreBuilds() = checkAndUpdate(
-        RemoteConfigConstants.show_ads_in_play_store_builds,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.showAdsInPlayStoreBuilds },
-        { CherrygramFirebaseConfig.showAdsInPlayStoreBuilds = it }
-    )
-
-    private fun checkAlwaysShowAdsGramInChats() = checkAndUpdate(
-        RemoteConfigConstants.always_show_adsgram_in_chats,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.alwaysShowAdsGramInChats },
-        { CherrygramFirebaseConfig.alwaysShowAdsGramInChats = it }
-    )
 
     private fun checkBrailleSpoiler() = checkAndUpdate(
         RemoteConfigConstants.use_braille_spoiler,
@@ -348,27 +300,6 @@ object RemoteConfigHelper {
         ::getString,
         { CherrygramCoreConfig.minCherryVersionGP },
         { CherrygramCoreConfig.minCherryVersionGP = it }
-    )
-
-    private fun checkSafeStars() = checkAndUpdate(
-        RemoteConfigConstants.allow_use_safestars,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.allowSafeStars },
-        { CherrygramFirebaseConfig.allowSafeStars = it }
-    )
-
-    private fun checkSafeStarsURL() = checkAndUpdate(
-        RemoteConfigConstants.safe_stars_URL,
-        ::getString,
-        { CherrygramFirebaseConfig.safe_stars_URL },
-        { CherrygramFirebaseConfig.safe_stars_URL = it }
-    )
-
-    private fun checkSafeStarsURL_RU() = checkAndUpdate(
-        RemoteConfigConstants.safe_stars_URL_RU,
-        ::getString,
-        { CherrygramFirebaseConfig.safe_stars_URL_RU },
-        { CherrygramFirebaseConfig.safe_stars_URL_RU = it }
     )
 
     private fun checkSafeSurf() = checkAndUpdate(
@@ -413,28 +344,11 @@ object RemoteConfigHelper {
         { CherrygramFirebaseConfig.edify_URL = it }
     )
 
-    private fun checkRecordOOMasNonFatal() {
-        checkAndUpdate(
-            RemoteConfigConstants.record_oom_as_nf,
-            ::getBoolean,
-            { CherrygramExperimentalConfig.recordOOMasNonFatal },
-            { CherrygramExperimentalConfig.recordOOMasNonFatal = it }
-        )
-//        Crashlytics.updateOOMReserve()
-    }
-
     private fun checkUseCGOOMHandler() = checkAndUpdate(
         RemoteConfigConstants.use_cg_oom_handler,
         ::getBoolean,
         { CherrygramExperimentalConfig.use_CG_OOMHandler },
         { CherrygramExperimentalConfig.use_CG_OOMHandler = it }
-    )
-
-    private fun checkCommandsListener() = checkAndUpdate(
-        RemoteConfigConstants.allow_commands_listener,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.allow_CommandsListener },
-        { CherrygramFirebaseConfig.allow_CommandsListener = it }
     )
 
     private fun checkProxyInSettings() {

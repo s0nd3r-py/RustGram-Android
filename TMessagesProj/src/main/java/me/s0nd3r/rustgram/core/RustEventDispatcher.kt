@@ -7,7 +7,7 @@ import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.UserConfig
-import org.telegram.tgnet.ConnectionsManager
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
@@ -74,26 +74,15 @@ object RustEventDispatcher : RustCoreEventCallback {
     }
 
     override fun onEventBatch(events: List<RustCoreEvent>) {
-        if (events.isEmpty()) {
-            return
-        }
+        // FTS returns its own results directly. A hit count is not a Telegram
+        // search guid, and ConnectionsManager owns tgnet connection changes.
+        // Rust event numbers are independent of NotificationCenter's runtime ids.
+        if (events.none { it.notificationId in 1003..1008 }) return
         AndroidUtilities.runOnUIThread {
             for (event in events) {
+                if (event.account !in 0 until UserConfig.MAX_ACCOUNT_COUNT || event.notificationId !in 1003..1008) continue
                 val center = NotificationCenter.getInstance(event.account)
                 when (event.notificationId) {
-                    1001 -> center.postNotificationName(
-                        NotificationCenter.chatSearchResultsAvailable,
-                        event.arg0.toInt(),
-                        event.arg1.toInt()
-                    )
-                    1002 -> {
-                        val state = when (event.arg0.toInt()) {
-                            2 -> ConnectionsManager.ConnectionStateWaitingForNetwork
-                            3 -> ConnectionsManager.ConnectionStateConnected
-                            else -> ConnectionsManager.ConnectionStateConnecting
-                        }
-                        center.postNotificationName(NotificationCenter.didUpdateConnectionState, state)
-                    }
                     1003 -> {
                         MessagesController.getInstance(event.account).triggerRustGetDifference()
                         center.postNotificationName(NotificationCenter.dialogsNeedReload)
@@ -101,23 +90,28 @@ object RustEventDispatcher : RustCoreEventCallback {
                     1004 -> {
                         MessagesController.getInstance(event.account).triggerRustGetChannelDifference(event.arg0)
                     }
-                    1005 -> center.postNotificationName(
-                        NotificationCenter.fileLoaded,
-                        event.arg0.toString(),
-                        event.arg1
-                    )
-                    1006 -> center.postNotificationName(
-                        NotificationCenter.fileLoadProgressChanged,
-                        event.arg0.toString(),
-                        event.arg1
-                    )
+                    1005, 1006 -> {
+                        // Chunk completion (1005) still precedes publication of the file.
+                        val total = when {
+                            event.notificationId == 1005 -> event.arg1
+                            event.payload.size == Long.SIZE_BYTES -> ByteBuffer.wrap(event.payload).order(ByteOrder.LITTLE_ENDIAN).long
+                            else -> continue
+                        }
+                        if (total <= 0L || event.arg1 !in 0L..total) continue
+                        center.postNotificationName(
+                            NotificationCenter.fileLoadProgressChanged,
+                            event.arg0.toString(), event.arg1, total
+                        )
+                    }
                     1007 -> center.postNotificationName(
                         NotificationCenter.fileLoadFailed,
                         event.arg0.toString(),
                         0
                     )
-                    else -> if (event.notificationId > 0) {
-                        center.postNotificationName(event.notificationId, event.arg0, event.arg1, event.payload)
+                    1008 -> {
+                        if (event.payload.isEmpty()) continue
+                        val finalFile = File(String(event.payload, Charsets.UTF_8))
+                        center.postNotificationName(NotificationCenter.fileLoaded, event.arg0.toString(), finalFile)
                     }
                 }
             }
@@ -180,11 +174,6 @@ object RustEventDispatcher : RustCoreEventCallback {
                 val session = StorageSession(identity, generation, path)
                 storageSessions[account] = session
                 pending.generation = generation.toLong()
-                try {
-                    RustPluginController.ensureInitialized()
-                } catch (t: Throwable) {
-                    FileLog.e(t)
-                }
                 session
             }
         } catch (t: Throwable) {

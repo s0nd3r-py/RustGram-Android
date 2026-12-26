@@ -1,12 +1,7 @@
 package me.s0nd3r.rustgram.core;
 
-import android.graphics.Color;
-import android.net.Uri;
-import android.text.TextUtils;
+import android.util.SparseIntArray;
 
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeColors;
 
@@ -135,97 +130,48 @@ public final class RustFormatsStage8 {
         return decodeAtthemeProtocol(parseAtthemeJavaProtocol(input));
     }
 
-    /** Apply the Android-owned wallpaper URI and preview-color semantics. */
-    public static void applyPreviewTheme(Theme.ThemeInfo themeInfo, AtthemeFile parsed) {
-        if (themeInfo == null || parsed == null) {
-            return;
-        }
-        if (parsed.getWallpaperFileOffset() >= 0) {
-            themeInfo.previewWallpaperOffset = parsed.getWallpaperFileOffset();
-        }
+    /** Keep the cold cache path small, but resolve values exactly as an installed theme does. */
+    public static boolean applyPreviewTheme(Theme.ThemeInfo info, AtthemeFile parsed) {
+        if (info == null || parsed == null) return false;
+        SparseIntArray colors = new SparseIntArray(8);
+        String link = null;
+        boolean recognized = false;
         for (AtthemeLine line : parsed.getLines()) {
             if (line.isWallpaperLink()) {
-                String wallpaperLink = line.getValue();
-                Uri uri = Uri.parse(wallpaperLink);
-                themeInfo.slug = uri.getQueryParameter("slug");
-                themeInfo.pathToWallpaper = new File(ApplicationLoader.getFilesDirFixed(), Utilities.MD5(wallpaperLink) + ".wp").getAbsolutePath();
-
-                String mode = uri.getQueryParameter("mode");
-                if (mode != null) {
-                    String[] modes = mode.toLowerCase().split(" ");
-                    for (String item : modes) {
-                        if ("blur".equals(item)) {
-                            themeInfo.isBlured = true;
-                        } else if ("motion".equals(item)) {
-                            themeInfo.isMotion = true;
-                        }
-                    }
-                }
-                String intensity = uri.getQueryParameter("intensity");
-                String pattern = uri.getQueryParameter("pattern");
-                if (!TextUtils.isEmpty(intensity) || !TextUtils.isEmpty(pattern)) {
-                    try {
-                        String bgColor = uri.getQueryParameter("bg_color");
-                        if (!TextUtils.isEmpty(bgColor)) {
-                            themeInfo.patternBgColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                            if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                themeInfo.patternBgGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                            }
-                            if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                themeInfo.patternBgGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                            }
-                            if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                themeInfo.patternBgGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    try {
-                        String rotation = uri.getQueryParameter("rotation");
-                        if (!TextUtils.isEmpty(rotation)) {
-                            themeInfo.patternBgGradientRotation = Utilities.parseInt(rotation);
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    if (!TextUtils.isEmpty(intensity)) {
-                        themeInfo.patternIntensity = Utilities.parseInt(intensity);
-                    }
-                    if (themeInfo.patternIntensity == 0) {
-                        themeInfo.patternIntensity = 50;
-                    }
-                }
+                link = line.getValue();
             } else if (!line.isWallpaperMarker() && line.hasAssignment()) {
                 int key = ThemeColors.stringKeyToInt(line.getKey());
+                if (key < 0) continue;
+                recognized = true;
                 if (key == Theme.key_chat_inBubble || key == Theme.key_chat_outBubble || key == Theme.key_chat_wallpaper
+                        || key == Theme.key_chat_inBubbleGradient1 || key == Theme.key_chat_inBubbleGradient2 || key == Theme.key_chat_inBubbleGradient3
+                        || key == Theme.key_chat_outBubbleGradient1 || key == Theme.key_chat_outBubbleGradient2 || key == Theme.key_chat_outBubbleGradient3
                         || key == Theme.key_chat_wallpaper_gradient_to1 || key == Theme.key_chat_wallpaper_gradient_to2
-                        || key == Theme.key_chat_wallpaper_gradient_to3) {
-                    String param = line.getValue();
-                    int value;
-                    if (param.length() > 0 && param.charAt(0) == '#') {
-                        try {
-                            value = Color.parseColor(param);
-                        } catch (Exception ignored) {
-                            value = Utilities.parseInt(param);
-                        }
-                    } else {
-                        value = Utilities.parseInt(param);
-                    }
-                    if (key == Theme.key_chat_inBubble) {
-                        themeInfo.setPreviewInColor(value);
-                    } else if (key == Theme.key_chat_outBubble) {
-                        themeInfo.setPreviewOutColor(value);
-                    } else if (key == Theme.key_chat_wallpaper) {
-                        themeInfo.setPreviewBackgroundColor(value);
-                    } else if (key == Theme.key_chat_wallpaper_gradient_to1) {
-                        themeInfo.previewBackgroundGradientColor1 = value;
-                    } else if (key == Theme.key_chat_wallpaper_gradient_to2) {
-                        themeInfo.previewBackgroundGradientColor2 = value;
-                    } else if (key == Theme.key_chat_wallpaper_gradient_to3) {
-                        themeInfo.previewBackgroundGradientColor3 = value;
-                    }
+                        || key == Theme.key_chat_wallpaper_gradient_to3 || key == Theme.key_chat_wallpaper_gradient_rotation) {
+                    colors.put(key, Theme.parseThemeColor(line.getValue(), false));
                 }
             }
         }
+        info.setWallpaperLink(link);
+        if (!recognized && parsed.getWallpaperFileOffset() <= 0 && info.slug == null) return false;
+        colors.put(Theme.key_wallpaperFileOffset, parsed.getWallpaperFileOffset());
+        applyPreviewColors(info, colors);
+        return true;
+    }
+
+    /** Both paths have already resolved WLS. Pattern colors override the plain wallpaper. */
+    public static void applyPreviewColors(Theme.ThemeInfo info, SparseIntArray colors) {
+        info.previewWallpaperOffset = colors.get(Theme.key_wallpaperFileOffset, -1);
+        info.setPreviewInColor(colors.get(Theme.key_chat_inBubble, Theme.getDefaultColor(Theme.key_chat_inBubble)));
+        info.setPreviewOutColor(colors.get(Theme.key_chat_outBubble, Theme.getDefaultColor(Theme.key_chat_outBubble)));
+        boolean pattern = info.patternBgColor != 0;
+        info.setPreviewBackgroundColor(pattern ? info.patternBgColor : colors.get(Theme.key_chat_wallpaper));
+        info.previewBackgroundGradientColor1 = pattern ? info.patternBgGradientColor1 : colors.get(Theme.key_chat_wallpaper_gradient_to1);
+        info.previewBackgroundGradientColor2 = pattern ? info.patternBgGradientColor2 : colors.get(Theme.key_chat_wallpaper_gradient_to2);
+        info.previewBackgroundGradientColor3 = pattern ? info.patternBgGradientColor3 : colors.get(Theme.key_chat_wallpaper_gradient_to3);
+        info.previewBackgroundGradientRotation = pattern ? info.patternBgGradientRotation : colors.get(Theme.key_chat_wallpaper_gradient_rotation, 45);
+        info.previewParsed = true;
+        info.themeLoaded = true;
     }
 
     /** Exact Java reference implementation used by fallback and differential tests. */

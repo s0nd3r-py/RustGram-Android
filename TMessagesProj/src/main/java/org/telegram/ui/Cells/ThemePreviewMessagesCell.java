@@ -25,6 +25,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
@@ -46,6 +47,8 @@ import org.telegram.ui.Components.Reactions.ReactionsEffectOverlay;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
 import org.telegram.ui.Stories.recorder.StoryEntry;
 
+import me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper;
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics;
 import uz.unnarsx.cherrygram.misc.Constants;
 
 public class ThemePreviewMessagesCell extends LinearLayout {
@@ -54,6 +57,8 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     public final static int TYPE_PEER_COLOR = 3;
     public final static int TYPE_GROUP_PEER_COLOR = 4;
     public final static int TYPE_CLAWD_PREVIEW = 5;
+    public static final int TYPE_COSMETICS = 6;
+    private UserCosmetics nameStyle;
     public final static int TYPE_PEER_COLOR_CHERRY = 1390;
 
     private final Runnable invalidateRunnable = this::invalidate;
@@ -91,11 +96,24 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         this(context, layout, type, dialogId, null);
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider) {
+        this(context, layout, type, dialogId, resourcesProvider, UserConfig.selectedAccount);
+    }
+
+    public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
+        this(context, layout, type, dialogId, resourcesProvider, currentAccount, null);
+    }
+
+    public ThemePreviewMessagesCell(Context context, INavigationLayout layout, UserCosmetics draft, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
+        this(context, layout, TYPE_COSMETICS, draft.getUid(), resourcesProvider, currentAccount, draft);
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider, int currentAccount, UserCosmetics draft) {
         super(context);
+        nameStyle = draft;
+        NotificationCenter.getGlobalInstance().listen(this, NotificationCenter.didSetNewWallpapper, args -> invalidate());
         this.type = type;
-        int currentAccount = UserConfig.selectedAccount;
         parentLayout = layout;
 
         setWillNotDraw(false);
@@ -214,26 +232,31 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             if (UserObject.getEmojiId(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser()) == 0) {
                 message1.overrideLinkEmoji = 0;
             }
-        } else if (type == TYPE_REACTIONS_DOUBLE_TAP)  {
+        } else if (type == TYPE_REACTIONS_DOUBLE_TAP || type == TYPE_COSMETICS) {
             TLRPC.Message message = new TLRPC.TL_message();
-            message.message = LocaleController.getString(R.string.DoubleTapPreviewMessage);
+            message.message = LocaleController.getString(type == TYPE_COSMETICS ? R.string.RG_CosmeticsExample : R.string.DoubleTapPreviewMessage);
             message.date = date + 60;
             message.dialog_id = 1;
             message.flags = 259;
             message.from_id = new TLRPC.TL_peerUser();
-            message.from_id.user_id = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+            message.from_id.user_id = UserConfig.getInstance(currentAccount).getClientUserId();
             message.id = 1;
             message.media = new TLRPC.TL_messageMediaEmpty();
             message.out = false;
             message.peer_id = new TLRPC.TL_peerUser();
             message.peer_id.user_id = 0;
 
-            message1 = new MessageObject(UserConfig.selectedAccount, message, true, false);
+            message1 = new MessageObject(currentAccount, message, true, false);
             message1.resetLayout();
             message1.eventId = 1;
-            message1.customName = LocaleController.getString(R.string.DoubleTapPreviewSenderName);
-            message1.customAvatarDrawable = ContextCompat.getDrawable(context, R.drawable.dino_pic);
-            message1.overrideLinkColor = 5;
+            if (type == TYPE_COSMETICS) {
+                message1.forceAvatar = true;
+                message1.customName = UserObject.getUserName(UserConfig.getInstance(currentAccount).getCurrentUser());
+            } else {
+                message1.customName = LocaleController.getString(R.string.DoubleTapPreviewSenderName);
+                message1.customAvatarDrawable = ContextCompat.getDrawable(context, R.drawable.dino_pic);
+                message1.overrideLinkColor = 5;
+            }
             message1.overrideLinkEmoji = 0;
         } else if (type == TYPE_CLAWD_PREVIEW) {
             TLRPC.Message topMessage = new TLRPC.TL_message();
@@ -375,7 +398,14 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         }
 
         for (int a = 0; a < cells.length; a++) {
+            // The name picker has only the incoming sample, in the usual slot at index 1.
+            if (type == TYPE_COSMETICS && a == 0) continue;
             cells[a] = new ChatMessageCell(context, currentAccount, false, null, resourcesProvider) {
+                @Override
+                protected UserCosmetics getPreviewNameStyle() {
+                    return ThemePreviewMessagesCell.this.nameStyle;
+                }
+
                 private GestureDetector gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                     @Override
                     public boolean onDoubleTap(MotionEvent e) {
@@ -512,7 +542,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
                     return type == progress;
                 }
             });
-            cells[a].isChat = type == TYPE_REACTIONS_DOUBLE_TAP || type == TYPE_GROUP_PEER_COLOR;
+            cells[a].isChat = type == TYPE_REACTIONS_DOUBLE_TAP || type == TYPE_GROUP_PEER_COLOR || type == TYPE_COSMETICS;
             cells[a].setFullyDraw(true);
             MessageObject messageObject = a == 0 ? message2 : message1;
             if (messageObject == null) {
@@ -520,6 +550,23 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             }
             cells[a].setMessageObject(messageObject, null, false, false, false);
             addView(cells[a], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        }
+    }
+
+    public void setPreviewNameStyle(UserCosmetics style) {
+        if (type != TYPE_COSMETICS) return;
+        nameStyle = style;
+        ChatMessageCell cell = cells[1];
+        if (style != null && RustNameStyleHelper.recolorPreview(cell.nameLayout, style)) {
+            cell.invalidate();
+            return;
+        }
+        MessageObject message = cell.getMessageObject();
+        if (message != null) {
+            message.forceUpdate = true;
+            cell.setMessageObject(message, null, false, false, false);
+            cell.requestLayout();
+            cell.invalidate();
         }
     }
 
@@ -558,24 +605,38 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     private Drawable overrideDrawable;
     public void setOverrideBackground(Drawable drawable) {
-        overrideDrawable = drawable;
-        if (overrideDrawable != null) {
-            overrideDrawable.setCallback(this);
-        }
-        if (overrideDrawable instanceof ChatBackgroundDrawable) {
+        if (overrideDrawable != drawable) {
+            detachOverride();
+            overrideDrawable = drawable;
             if (isAttachedToWindow()) {
-                ((ChatBackgroundDrawable) overrideDrawable).onAttachedToWindow(this);
+                attachOverride();
             }
         }
         invalidate();
     }
 
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
+    private void attachOverride() {
+        if (overrideDrawable != null) {
+            overrideDrawable.setCallback(this);
+        }
         if (overrideDrawable instanceof ChatBackgroundDrawable) {
             ((ChatBackgroundDrawable) overrideDrawable).onAttachedToWindow(this);
         }
+    }
+
+    private void detachOverride() {
+        if (overrideDrawable instanceof ChatBackgroundDrawable) {
+            ((ChatBackgroundDrawable) overrideDrawable).onDetachedFromWindow(this);
+        }
+        if (overrideDrawable != null && overrideDrawable.getCallback() == this) {
+            overrideDrawable.setCallback(null);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attachOverride();
     }
 
     @Override
@@ -594,54 +655,73 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         return compactBackground;
     }
 
+    private void discardOldBackground() {
+        if (oldBackgroundGradientDisposable != null) {
+            oldBackgroundGradientDisposable.dispose();
+            oldBackgroundGradientDisposable = null;
+        }
+        oldBackgroundDrawable = null;
+    }
+
+    private void replacePreviewBackground(Drawable next, boolean animate) {
+        discardOldBackground();
+        if (animate && backgroundDrawable != null) {
+            oldBackgroundDrawable = backgroundDrawable;
+            oldBackgroundGradientDisposable = backgroundGradientDisposable;
+            if (customAnimation || compactAnimation) {
+                overrideDrawableUpdate.set(0, true);
+            }
+        } else if (backgroundGradientDisposable != null) {
+            backgroundGradientDisposable.dispose();
+        }
+        backgroundGradientDisposable = null;
+        backgroundDrawable = next;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
-        Drawable newDrawable = overrideDrawable != null ? overrideDrawable : Theme.getCachedWallpaperNonBlocking();
-        if (Theme.wallpaperLoadTask != null) {
-            invalidate();
-        }
         final boolean compact = overrideDrawable == null && SharedConfig.compactMode;
-        if (compact) {
-            newDrawable = getCompactBackground();
-        }
+        final Drawable newDrawable = compact ? getCompactBackground()
+                : overrideDrawable != null ? overrideDrawable : Theme.getCachedWallpaperNonBlocking();
         if (wasCompact != compact) {
             wasCompact = compact;
             compactAnimation = backgroundDrawable != null;
         }
         if (newDrawable != backgroundDrawable && newDrawable != null) {
-            if (Theme.isAnimatingColor() || customAnimation || compactAnimation) {
-                oldBackgroundDrawable = backgroundDrawable;
-                oldBackgroundGradientDisposable = backgroundGradientDisposable;
-            } else if (backgroundGradientDisposable != null) {
-                backgroundGradientDisposable.dispose();
-                backgroundGradientDisposable = null;
-            }
-            backgroundDrawable = newDrawable;
-            overrideDrawableUpdate.set(0, true);
+            replacePreviewBackground(newDrawable, Theme.isAnimatingColor() || customAnimation || compactAnimation);
         }
-        float themeAnimationValue = customAnimation || compactAnimation
-                ? overrideDrawableUpdate.set(1)
-                : (parentLayout != null ? parentLayout.getThemeAnimationValue() : 1f);
+        float themeAnimationValue = 1f;
+        if (oldBackgroundDrawable != null) {
+            themeAnimationValue = customAnimation || compactAnimation
+                    ? overrideDrawableUpdate.set(1)
+                    : (parentLayout != null ? parentLayout.getThemeAnimationValue() : 1f);
+            if (themeAnimationValue >= 1f) {
+                discardOldBackground();
+                compactAnimation = false;
+            }
+        }
         for (int a = 0; a < 2; a++) {
             Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
             if (drawable == null) {
                 continue;
             }
-            int alpha;
-            if (a == 1 && oldBackgroundDrawable != null && (parentLayout != null || customAnimation)) {
-                alpha = (int) (255 * themeAnimationValue);
-            } else {
-                alpha = 255;
-            }
+            final int alpha = a == 0 ? 255 : (int) (255 * themeAnimationValue);
             if (alpha <= 0) {
                 continue;
             }
-            drawable.setAlpha(alpha);
+            final int previousAlpha = drawable.getAlpha();
+            if (previousAlpha != alpha) {
+                drawable.setAlpha(alpha);
+            }
             if (drawable instanceof ColorDrawable || drawable instanceof GradientDrawable || drawable instanceof MotionBackgroundDrawable) {
                 drawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
                 if (drawable instanceof BackgroundGradientDrawable) {
-                    final BackgroundGradientDrawable backgroundGradientDrawable = (BackgroundGradientDrawable) drawable;
-                    backgroundGradientDisposable = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
+                    final BackgroundGradientDrawable.Disposable handle = ((BackgroundGradientDrawable) drawable).drawExactBoundsSize(canvas, this);
+                    if (a == 0) {
+                        oldBackgroundGradientDisposable = handle;
+                    } else {
+                        backgroundGradientDisposable = handle;
+                    }
                 } else {
                     drawable.draw(canvas);
                 }
@@ -671,14 +751,8 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             } else {
                 StoryEntry.drawBackgroundDrawable(canvas, drawable, getWidth(), getHeight());
             }
-            if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
-                if (oldBackgroundGradientDisposable != null) {
-                    oldBackgroundGradientDisposable.dispose();
-                    oldBackgroundGradientDisposable = null;
-                }
-                oldBackgroundDrawable = null;
-                compactAnimation = false;
-                invalidate();
+            if (previousAlpha != alpha) {
+                drawable.setAlpha(previousAlpha);
             }
         }
         // inside a section the preview has no shadow edge
@@ -695,17 +769,9 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (backgroundGradientDisposable != null) {
-            backgroundGradientDisposable.dispose();
-            backgroundGradientDisposable = null;
-        }
-        if (oldBackgroundGradientDisposable != null) {
-            oldBackgroundGradientDisposable.dispose();
-            oldBackgroundGradientDisposable = null;
-        }
-        if (overrideDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) overrideDrawable).onDetachedFromWindow(this);
-        }
+        replacePreviewBackground(null, false);
+        compactAnimation = false;
+        detachOverride();
     }
 
     @Override

@@ -1,6 +1,9 @@
 package me.s0nd3r.rustgram.features
 
+import org.telegram.messenger.LocaleController.getString
+import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.BaseFragment
+import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramCameraConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig
@@ -11,23 +14,19 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig
 import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator
 
-/**
- * Searchable catalog of 140+ real modular RustGram features across 8 categories.
- * Every switch mutates a live persisted preference and logs into RustControlCenterConfig changelog.
- */
 object RustFeatureCatalog {
 
-    enum class Category(val titleEn: String, val titleRu: String) {
-        CORE_UI("Core & Interface", "Ядро и интерфейс"),
-        PETS("Clawd Pets", "Питомец Clawd"),
-        PRESENCE("Banner & Live Activity", "Баннер и Live-активность"),
-        PRIVACY("Privacy & Security", "Приватность и сессии"),
-        CHATS("Chats & Compose", "Чаты, текст и макросы"),
-        MEDIA("Media & Cache", "Медиа, звук и кэш"),
-        PERFORMANCE("Motion, Themes & Engine", "Анимации, темы и Rust"),
-        POWER("Automation & Tools", "Автоматизация и инструменты");
+    enum class Category(private val title: Int) {
+        CORE_UI(R.string.RG_Category_CORE_UI),
+        PETS(R.string.RG_Category_PETS),
+        PRESENCE(R.string.RG_Category_PRESENCE),
+        PRIVACY(R.string.RG_Category_PRIVACY),
+        CHATS(R.string.RG_Category_CHATS),
+        MEDIA(R.string.RG_Category_MEDIA),
+        PERFORMANCE(R.string.RG_Category_PERFORMANCE),
+        POWER(R.string.RG_Category_POWER);
 
-        fun localizedTitle(isRu: Boolean): String = if (isRu) titleRu else titleEn
+        val localizedTitle: String get() = getString(title)
     }
 
     data class FeatureEntry(
@@ -86,6 +85,17 @@ object RustFeatureCatalog {
         onClick = handler
     )
 
+    // Read-only shortcuts keep authentication, permission checks and consent in the owning screen.
+    private fun settingLink(
+        id: String, category: Category, title: Int, keywords: String, row: String, enabled: () -> Boolean
+    ) = action(id, category, getString(title), kw = keywords, valueProvider = {
+        getString(if (enabled()) R.string.NotificationsOn else R.string.NotificationsOff)
+    }) { host ->
+        val screen = if (category == Category.PRIVACY) CherrygramPreferencesNavigator.createPrivacy(host)
+            else CherrygramPreferencesNavigator.createProfileCustomization(host)
+        (screen as? BaseCGPreferencesEntry)?.scrollToRow(row, null)
+    }
+
     @JvmStatic
     fun getAllFeatures(): List<FeatureEntry> {
         val list = ArrayList<FeatureEntry>(150)
@@ -135,7 +145,7 @@ object RustFeatureCatalog {
         list += toggle("show_accounts_drawer", Category.CORE_UI, "Быстрые аккаунты в боковом меню", "", "accounts drawer аккаунты", { CherrygramAppearanceConfig.showAccounts }, { CherrygramAppearanceConfig.showAccounts = it })
 
         // 2. CLAWD PETS (10)
-        list += toggle("pet_realtime_sync", Category.PETS, "Real-time синхронизация петов в ЛС", "Захваты, броски и тапы через WebSocket", "pet websocket sync clawd", { CherrygramAppearanceConfig.petRealtimeSync }, { CherrygramAppearanceConfig.petRealtimeSync = it })
+        list += settingLink("pet_realtime_sync", Category.PETS, R.string.RG_ClawdPet_RealtimeSync, "pet websocket sync clawd", "petRealtimeSync") { CherrygramAppearanceConfig.petRealtimeSync }
         list += toggle("pet_low_fps_guard", Category.PETS, "Авто-пауза пета при низком FPS / скролле", "", "pet fps battery", { RustControlCenterConfig.autoHidePetOnLowFps }, { RustControlCenterConfig.autoHidePetOnLowFps = it })
         list += toggle("pet_high_bounce", Category.PETS, "Усиленный отскок при броске пета", "Экспериментальный физический импульс", "pet bounce physics", { RustControlCenterConfig.expPetHighBounce }, { RustControlCenterConfig.expPetHighBounce = it })
         list += action("pet_mode_open", Category.PETS, "Режим отображения пета Clawd", "Везде / В чатах / Выключен", "pet mode clawd", handler = { CherrygramPreferencesNavigator.createAppearance(it) })
@@ -182,18 +192,18 @@ object RustFeatureCatalog {
         }
 
         // 3. BANNER & LIVE PRESENCE (12)
-        list += toggle("show_other_banners", Category.PRESENCE, "Показывать баннеры профилей других", "", "banner profile баннер", { CherrygramAppearanceConfig.showOtherBannersEnabled }, { CherrygramAppearanceConfig.showOtherBannersEnabled = it })
-        list += toggle("share_presence", Category.PRESENCE, "Делиться Live-активностью в профиле", "Публичные голосовые чаты, игры и музыка", "discord activity presence", { CherrygramAppearanceConfig.sharePresenceEnabled }, { CherrygramAppearanceConfig.sharePresenceEnabled = it })
-        list += toggle("presence_voice", Category.PRESENCE, "Статус: публичные голосовые чаты", "Только группы/каналы с @username", "voice chat status", { CherrygramAppearanceConfig.presenceShareVoice }, { CherrygramAppearanceConfig.presenceShareVoice = it })
-        list += toggle("presence_games", Category.PRESENCE, "Статус: запущенные игры (Roblox и др.)", "", "game roblox usage", { CherrygramAppearanceConfig.presenceShareGames }, { CherrygramAppearanceConfig.presenceShareGames = it })
-        list += toggle("presence_music", Category.PRESENCE, "Статус: текущая музыка (Spotify / Yandex)", "", "music spotify audio", { CherrygramAppearanceConfig.presenceShareMusic }, { CherrygramAppearanceConfig.presenceShareMusic = it })
+        list += settingLink("show_other_banners", Category.PRESENCE, R.string.RG_Banner_ShowOthers, "banner profile баннер", "showOtherBanners") { CherrygramAppearanceConfig.showOtherBannersEnabled }
+        list += settingLink("share_presence", Category.PRESENCE, R.string.RG_Presence_Share, "discord activity presence", "sharePresence") { CherrygramAppearanceConfig.sharePresenceEnabled }
+        list += settingLink("presence_voice", Category.PRESENCE, R.string.RG_Presence_ShareVoice, "voice chat status", "shareVoice") { CherrygramAppearanceConfig.sharePresenceEnabled && CherrygramAppearanceConfig.presenceShareVoice }
+        list += settingLink("presence_games", Category.PRESENCE, R.string.RG_Presence_ShareGames, "game roblox usage", "shareGames") { CherrygramAppearanceConfig.sharePresenceEnabled && CherrygramAppearanceConfig.presenceShareGames }
+        list += settingLink("presence_music", Category.PRESENCE, R.string.RG_Presence_ShareMusic, "music spotify audio", "shareMusic") { CherrygramAppearanceConfig.sharePresenceEnabled && CherrygramAppearanceConfig.presenceShareMusic }
         list += toggle("profile_channel_preview", Category.PRESENCE, "Превью прикреплённого канала в профиле", "", "channel profile", { CherrygramAppearanceConfig.profileChannelPreview }, { CherrygramAppearanceConfig.profileChannelPreview = it })
         list += toggle("profile_birthdate", Category.PRESENCE, "Показывать дату рождения в профиле", "", "birthday profile", { CherrygramAppearanceConfig.profileBirthDatePreview }, { CherrygramAppearanceConfig.profileBirthDatePreview = it })
         list += toggle("profile_business", Category.PRESENCE, "Показывать бизнес-инфо в профиле", "", "business profile", { CherrygramAppearanceConfig.profileBusinessPreview }, { CherrygramAppearanceConfig.profileBusinessPreview = it })
         list += toggle("profile_bg_color", Category.PRESENCE, "Цветной фон обложки профиля Telegram", "", "profile color", { CherrygramAppearanceConfig.profileBackgroundColor }, { CherrygramAppearanceConfig.profileBackgroundColor = it })
         list += toggle("profile_bg_emoji", Category.PRESENCE, "Эмодзи-паттерн обложки профиля", "", "profile emoji", { CherrygramAppearanceConfig.profileBackgroundEmoji }, { CherrygramAppearanceConfig.profileBackgroundEmoji = it })
         list += toggle("show_id_dc", Category.PRESENCE, "Показывать ID и DC в профиле", "", "id dc datacenter", { CherrygramAppearanceConfig.showIDDC }, { CherrygramAppearanceConfig.showIDDC = it })
-        list += action("open_banner_activity", Category.PRESENCE, "Открыть настройки баннера и статуса", "", "banner worker ping", handler = { CherrygramPreferencesNavigator.createBannerAndActivity(it) })
+        list += action("open_banner_activity", Category.PRESENCE, getString(R.string.RG_CosmeticsProfile), "", "banner worker ping cosmetics avatar профиль шрифт имя", handler = { CherrygramPreferencesNavigator.createProfileCustomization(it) })
 
         // 4. PRIVACY & SECURITY (20)
         list += toggle("ghost_read", Category.PRIVACY, "Призрак: не читать сообщения", "Не отправляет галочку прочтения собеседнику", "ghost read не читать", { CherrygramPrivacyConfig.ghostDontReadMessages }, { CherrygramPrivacyConfig.ghostDontReadMessages = it })
@@ -210,12 +220,12 @@ object RustFeatureCatalog {
         list += toggle("confirm_calls", Category.PRIVACY, "Подтверждение исходящих звонков", "", "call confirm звонок", { CherrygramCoreConfig.confirmOutgoingCalls }, { CherrygramCoreConfig.confirmOutgoingCalls = it })
         list += toggle("hide_phone_profile", Category.PRIVACY, "Скрыть номер телефона в профилях", "", "phone hide", { CherrygramAppearanceConfig.profileHidePhoneNumber }, { CherrygramAppearanceConfig.profileHidePhoneNumber = it })
         list += toggle("hide_proxy_sponsor", Category.PRIVACY, "Скрыть спонсорский канал прокси", "", "proxy sponsor", { CherrygramPrivacyConfig.hideProxySponsor }, { CherrygramPrivacyConfig.hideProxySponsor = it })
-        list += toggle("hide_archive", Category.PRIVACY, "Скрыть Архив из списка чатов", "", "archive hide", { CherrygramPrivacyConfig.hideArchiveFromChatsList }, { CherrygramPrivacyConfig.hideArchiveFromChatsList = it })
-        list += toggle("bio_archive", Category.PRIVACY, "Биометрия при открытии Архива", "", "biometrics archive", { CherrygramPrivacyConfig.askBiometricsToOpenArchive }, { CherrygramPrivacyConfig.askBiometricsToOpenArchive = it })
-        list += toggle("bio_encrypted", Category.PRIVACY, "Биометрия для Секретных чатов", "", "biometrics secret", { CherrygramPrivacyConfig.askBiometricsToOpenEncrypted }, { CherrygramPrivacyConfig.askBiometricsToOpenEncrypted = it })
-        list += toggle("bio_chat", Category.PRIVACY, "Биометрия для защищённых чатов", "", "biometrics chat", { CherrygramPrivacyConfig.askBiometricsToOpenChat }, { CherrygramPrivacyConfig.askBiometricsToOpenChat = it })
-        list += toggle("pin_delete", Category.PRIVACY, "Запрос ПИН-кода перед удалением чата", "", "pin delete", { CherrygramPrivacyConfig.askPasscodeBeforeDelete }, { CherrygramPrivacyConfig.askPasscodeBeforeDelete = it })
-        list += toggle("allow_sys_passcode", Category.PRIVACY, "Разрешить системный пароль для разблокировки", "", "system passcode", { CherrygramPrivacyConfig.allowSystemPasscode }, { CherrygramPrivacyConfig.allowSystemPasscode = it })
+        list += settingLink("hide_archive", Category.PRIVACY, R.string.SP_HideArchive, "archive hide", "hideArchive") { CherrygramPrivacyConfig.hideArchiveFromChatsList }
+        list += settingLink("bio_archive", Category.PRIVACY, R.string.RG_CompactLockArchive, "biometrics archive биометрия", "lockArchivedChats") { CherrygramPrivacyConfig.askBiometricsToOpenArchive }
+        list += settingLink("bio_encrypted", Category.PRIVACY, R.string.RG_CompactLockSecret, "biometrics secret биометрия", "lockSecretChats") { CherrygramPrivacyConfig.askBiometricsToOpenEncrypted }
+        list += settingLink("bio_chat", Category.PRIVACY, R.string.RG_CompactLockChats, "biometrics chat биометрия", "lockChats") { CherrygramPrivacyConfig.askBiometricsToOpenChat }
+        list += settingLink("pin_delete", Category.PRIVACY, R.string.SP_AskPinBeforeDelete, "pin delete", "askPasscodeToDelete") { CherrygramPrivacyConfig.askPasscodeBeforeDelete }
+        list += settingLink("allow_sys_passcode", Category.PRIVACY, R.string.SP_AllowUseSystemPasscode, "system passcode", "useSystemPin") { CherrygramPrivacyConfig.allowSystemPasscode }
 
         // 5. CHATS, COMPOSE & SHORTCUTS (30)
         list += toggle("ios_input", Category.CHATS, "Поле ввода сообщений в стиле iOS", "", "ios input compose", { CherrygramChatsConfig.iOSMessageInputField }, { CherrygramChatsConfig.iOSMessageInputField = it })

@@ -76,49 +76,122 @@ def records_for_input(input_bytes: bytes) -> list[tuple[int, bytes, bytes, bytes
 
 
 def make_java_stubs(base: pathlib.Path) -> list[pathlib.Path]:
+    theme = (ROOT / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java").read_text(encoding="utf-8")
+    parse_link = theme[theme.index("public String setWallpaperLink("):theme.index("public boolean createBackground(File file,")]
+    parse_color = theme[theme.index("public static int parseThemeColor("):theme.index("public static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink, boolean")]
     sources = {
+        "android/util/SparseIntArray.java": """package android.util; public final class SparseIntArray {
+            private final java.util.Map<Integer,Integer> values = new java.util.HashMap<>();
+            public SparseIntArray(int size) {}
+            public void put(int key, int value) { values.put(key, value); }
+            public int get(int key) { return get(key, 0); }
+            public int get(int key, int fallback) { return values.getOrDefault(key, fallback); }
+        }""",
         "android/graphics/Color.java": """package android.graphics; public final class Color {
-            public static int parseColor(String s) { return 0; }
+            public static int parseColor(String s) {
+                long value = Long.parseLong(s.substring(1), 16);
+                return (int)(s.length() == 7 ? value | 0xff000000L : value);
+            }
         }""",
         "android/net/Uri.java": """package android.net; public final class Uri {
-            public static Uri parse(String s) { return new Uri(); }
-            public String getQueryParameter(String key) { return null; }
+            private final java.net.URI uri;
+            private Uri(String url) { uri = java.net.URI.create(url); }
+            public static Uri parse(String s) { return new Uri(s); }
+            public boolean isHierarchical() { return !uri.isOpaque(); }
+            public java.util.List<String> getPathSegments() {
+                return java.util.Arrays.stream(uri.getPath().split("/")).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toList());
+            }
+            public String getLastPathSegment() { return getPathSegments().get(getPathSegments().size() - 1); }
+            public String getQueryParameter(String key) {
+                if (uri.getRawQuery() == null) return null;
+                for (String pair : uri.getRawQuery().split("&")) {
+                    if (pair.startsWith(key + "=")) return java.net.URLDecoder.decode(
+                        pair.substring(key.length() + 1), java.nio.charset.StandardCharsets.UTF_8);
+                }
+                return null;
+            }
         }""",
         "android/text/TextUtils.java": """package android.text; public final class TextUtils {
             public static boolean isEmpty(CharSequence s) { return s == null || s.length() == 0; }
         }""",
-        "org/telegram/messenger/AndroidUtilities.java": """package org.telegram.messenger; public final class AndroidUtilities {
-            public static boolean isValidWallChar(char c) { return true; }
-        }""",
-        "org/telegram/messenger/ApplicationLoader.java": """package org.telegram.messenger; public final class ApplicationLoader {
-            public static java.io.File getFilesDirFixed() { return new java.io.File("."); }
-        }""",
         "org/telegram/messenger/Utilities.java": """package org.telegram.messenger; public final class Utilities {
-            public static String MD5(String s) { return s; }
             public static int parseInt(String s) { try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return 0; } }
         }""",
         "org/telegram/ui/ActionBar/ThemeColors.java": """package org.telegram.ui.ActionBar; public final class ThemeColors {
-            public static int stringKeyToInt(String s) { return -1; }
+            public static int stringKeyToInt(String s) {
+                return java.util.Arrays.asList("", "chat_inBubble", "chat_outBubble", "chat_wallpaper",
+                    "chat_wallpaper_gradient_to", "key_chat_wallpaper_gradient_to2", "key_chat_wallpaper_gradient_to3",
+                    "chat_wallpaper_gradient_rotation").indexOf(s);
+            }
         }""",
-        "org/telegram/ui/ActionBar/Theme.java": """package org.telegram.ui.ActionBar; public final class Theme {
+        "org/telegram/ui/ActionBar/Theme.java": """package org.telegram.ui.ActionBar;
+            import android.net.Uri;
+            import android.graphics.Color;
+            import org.telegram.messenger.Utilities;
+            import android.text.TextUtils;
+            import java.util.Locale;
+            public final class Theme {
+            static class Build { static class VERSION { static int SDK_INT = 36; } static class VERSION_CODES { static int S = 31; } }
+            static class MonetHelper { static int getColor(String param, boolean amoled) {
+                if (amoled || !"a1_300".equals(param)) throw new AssertionError("Monet reference");
+                return 0xff001122;
+            } }
+            PARSE_COLOR
+            static class WallpaperFiles { static java.io.File themePicture(String url) { return new java.io.File("wallpaper.jpg"); } }
+            public static int getDefaultColor(int key) { return -key; }
             public static final int key_chat_inBubble=1, key_chat_outBubble=2, key_chat_wallpaper=3,
-                key_chat_wallpaper_gradient_to1=4, key_chat_wallpaper_gradient_to2=5, key_chat_wallpaper_gradient_to3=6;
+                key_chat_wallpaper_gradient_to1=4, key_chat_wallpaper_gradient_to2=5, key_chat_wallpaper_gradient_to3=6,
+                key_chat_wallpaper_gradient_rotation=7, key_wallpaperFileOffset=8,
+                key_chat_inBubbleGradient1=9, key_chat_inBubbleGradient2=10, key_chat_inBubbleGradient3=11,
+                key_chat_outBubbleGradient1=12, key_chat_outBubbleGradient2=13, key_chat_outBubbleGradient3=14;
             public static final class ThemeInfo {
                 public int previewWallpaperOffset, patternBgColor, patternBgGradientColor1, patternBgGradientColor2,
                     patternBgGradientColor3, patternBgGradientRotation, patternIntensity,
                     previewBackgroundGradientColor1, previewBackgroundGradientColor2, previewBackgroundGradientColor3;
                 public String slug, pathToWallpaper;
-                public boolean isBlured, isMotion;
-                public void setPreviewInColor(int c) {}
-                public void setPreviewOutColor(int c) {}
-                public void setPreviewBackgroundColor(int c) {}
+                public boolean isBlured, isMotion, badWallpaper, previewParsed, themeLoaded;
+                public int previewBackgroundGradientRotation, background, incoming, outgoing;
+                PARSE_LINK
+                public void setPreviewInColor(int c) { incoming = c; }
+                public void setPreviewOutColor(int c) { outgoing = c; }
+                public void setPreviewBackgroundColor(int c) { background = c; }
             }
-        }""",
+        }""".replace("PARSE_LINK", parse_link).replace("PARSE_COLOR", parse_color),
         "Stage8JavaHarness.java": """import java.nio.file.*;
             import java.util.Arrays;
             import me.s0nd3r.rustgram.core.RustFormatsStage8;
+            import org.telegram.ui.ActionBar.Theme;
             public final class Stage8JavaHarness {
+                private static void checkWallpaperPreview() {
+                    Theme.ThemeInfo preview = new Theme.ThemeInfo();
+                    String wls = "WLS=https://attheme.org?slug=pattern_1&mode=motion%20blur&intensity=-64" +
+                        "&bg_color=112233~445566~778899~aabbcc&rotation=270\\nchat_inBubble=#80443322\\n";
+                    if (!RustFormatsStage8.applyPreviewTheme(preview, RustFormatsStage8.parse(wls.getBytes())) ||
+                        !preview.themeLoaded || !preview.previewParsed) throw new AssertionError("loaded preview");
+                    if (!"pattern_1".equals(preview.slug) || !preview.isMotion || !preview.isBlured ||
+                        preview.patternIntensity != -64 || preview.previewBackgroundGradientRotation != 270 ||
+                        preview.background != 0xff112233 || preview.previewBackgroundGradientColor1 != 0xff445566 ||
+                        preview.previewBackgroundGradientColor2 != 0xff778899 || preview.previewBackgroundGradientColor3 != 0xffaabbcc ||
+                        preview.incoming != 0x80443322 || preview.pathToWallpaper != null) throw new AssertionError("pattern WLS");
+                    String plain = "chat_wallpaper=#112233\\nchat_wallpaper_gradient_to=#123456\\nchat_wallpaper_gradient_rotation=0\\n";
+                    RustFormatsStage8.applyPreviewTheme(preview, RustFormatsStage8.parse(plain.getBytes()));
+                    if (preview.slug != null || preview.isMotion || preview.isBlured || preview.patternIntensity != 0 ||
+                        preview.previewBackgroundGradientRotation != 0 || preview.previewBackgroundGradientColor1 != 0xff123456 ||
+                        preview.previewBackgroundGradientColor2 != 0 || preview.previewBackgroundGradientColor3 != 0 ||
+                        preview.incoming != -1 || preview.outgoing != -2) throw new AssertionError("reused theme preview");
+                    String monet = "chat_outBubble=a1_300\\nWPS\\n";
+                    if (!RustFormatsStage8.applyPreviewTheme(preview, RustFormatsStage8.parse(monet.getBytes())) ||
+                        preview.outgoing != 0xff001122 || preview.previewWallpaperOffset != monet.length())
+                        throw new AssertionError("Monet and wallpaper offset");
+                    if (RustFormatsStage8.applyPreviewTheme(new Theme.ThemeInfo(), RustFormatsStage8.parse("junk=1\\n".getBytes())))
+                        throw new AssertionError("accepted unknown theme");
+                    if (preview.setWallpaperLink("https://t.me/bg/photo_a?mode=blur") == null || preview.pathToWallpaper == null ||
+                        !preview.isBlured || !"photo_a".equals(preview.slug)) throw new AssertionError("photo WLS");
+                    if (preview.setWallpaperLink("https://attheme.org?slug=..%2Fphoto") != null || preview.slug != null ||
+                        preview.pathToWallpaper != null) throw new AssertionError("invalid wallpaper slug");
+                }
                 public static void main(String[] args) throws Exception {
+                    checkWallpaperPreview();
                     byte[] input = Files.readAllBytes(Paths.get(args[0]));
                     System.out.println(hex(RustFormatsStage8.parseAtthemeJavaProtocol(input)));
                     RustFormatsStage8.AtthemeFile parsed = RustFormatsStage8.parse(Paths.get(args[0]).toFile());

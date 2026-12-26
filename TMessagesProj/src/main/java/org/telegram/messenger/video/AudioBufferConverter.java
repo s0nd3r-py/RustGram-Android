@@ -1,7 +1,5 @@
 package org.telegram.messenger.video;
 
-import android.util.Log;
-
 import androidx.annotation.NonNull;
 
 import me.s0nd3r.rustgram.core.RustAudioStageBridge;
@@ -15,7 +13,9 @@ import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 
 public class AudioBufferConverter {
-    private static final String TAG = AudioBufferConverter.class.getSimpleName();
+    // One decoded PCM packet is ordinarily a few thousand shorts. Do not let
+    // a corrupt sample-rate ratio request gigabytes from either mixer.
+    private static final int MAX_OUTPUT_SHORTS = 8 * 1024 * 1024;
     private static final int BYTES_PER_SHORT = 2;
 
     private final AudioRemixer mRemixer;
@@ -47,16 +47,24 @@ public class AudioBufferConverter {
                         int outputSampleRate, int outputChannelCount) {
 
         checkChannels(inputChannelCount, outputChannelCount);
-
+        if (inputSampleRate <= 0 || outputSampleRate <= 0) throw new IllegalArgumentException("Invalid sample rate");
         final int inputSize = inputBuffer.remaining();
+        if (inputSampleRate == outputSampleRate && inputChannelCount == outputChannelCount) {
+            // The codec owns inputBuffer. Keep exactly one independent copy after release.
+            ShortBuffer copy = ShortBuffer.allocate(inputSize);
+            copy.put(inputBuffer);
+            copy.flip();
+            return copy;
+        }
         final int remixSize = mRemixer.getRemixedSize(inputSize, inputChannelCount, outputChannelCount);
-        final int resampleSize = (int) Math.ceil((double) remixSize * outputSampleRate / (double) inputSampleRate);
+        final int resampleSize = (int) Math.ceil((double) remixSize * outputSampleRate / inputSampleRate);
+        if (resampleSize < 0 || resampleSize > MAX_OUTPUT_SHORTS) throw new IllegalArgumentException("Invalid audio packet size");
         final int outputSize = resampleSize + 10;
 
         // Pass an owned snapshot across JNI and leave the decoder's ShortBuffer
         // untouched until Rust has validated the entire block. On failure the
         // existing Java pipeline remains the fallback.
-        if (inputSampleRate > 0 && outputSampleRate > 0) {
+        if (RustAudioStageBridge.isAvailable()) {
             short[] inputSnapshot = new short[inputSize];
             inputBuffer.duplicate().get(inputSnapshot);
             short[] converted = new short[outputSize];
@@ -66,10 +74,7 @@ public class AudioBufferConverter {
             if (convertedSize >= 0 && convertedSize <= converted.length) {
                 int consumed = getNativeConsumedInputSize(inputSize, inputChannelCount, outputChannelCount);
                 inputBuffer.position(inputBuffer.position() + consumed);
-                ShortBuffer outputBuffer = createBuffer(convertedSize);
-                outputBuffer.put(converted, 0, convertedSize);
-                outputBuffer.flip();
-                return outputBuffer;
+                return ShortBuffer.wrap(converted, 0, convertedSize);
             }
         }
 

@@ -23,3 +23,23 @@ android {
     }
     buildTypes.release.signingConfig = signingConfigs.disposable
 }
+
+// Public iOS source themes belong to the opt-in instrumentation APK only.
+if (System.getenv('RUSTGRAM_VERIFY_IOS_THEME') == '1') {
+    def fixtures = file('../../rustgram-core/testdata/ios_theme')
+    def generatedAssets = layout.buildDirectory.dir('generated/iosThemeAssets')
+    def stageFixtures = tasks.register('stageIosThemeFixtures', Sync) {
+        from(fixtures) {
+            include '*.tgios-theme', 'expectations.json'
+            into 'ios-theme'
+        }
+        into generatedAssets
+        doFirst {
+            if (fileTree(fixtures).matching { include '*.tgios-theme' }.files.size() != 3) {
+                throw new GradleException('iOS theme runtime verification requires exactly three public fixtures')
+            }
+        }
+    }
+    android.sourceSets.main.assets.srcDir(generatedAssets)
+    tasks.named('preBuild').configure { dependsOn(stageFixtures) }
+}

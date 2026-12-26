@@ -15,6 +15,9 @@
 package uz.unnarsx.cherrygram.core.configs
 
 import android.app.Activity
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics
+import me.s0nd3r.rustgram.presence.RustPresenceSync
+import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import android.content.SharedPreferences
 import org.telegram.messenger.AccountInstance
 import me.s0nd3r.rustgram.design.InterfaceStyle
@@ -22,7 +25,6 @@ import me.s0nd3r.rustgram.core.RustFontController
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
-import uz.unnarsx.cherrygram.Extra.VERIF_LOG
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.BaseIconReplace
 import uz.unnarsx.cherrygram.core.icons.IconPackResolver
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.NoIconReplace
@@ -62,8 +64,163 @@ object CherrygramAppearanceConfig {
         return OwnerPreferences(ownerUid)
     }
 
+    private const val SHARE_APPROVAL = "RG_PresenceApproval_v2"
+    private const val SHARE_CLEAR = "RG_PresenceClear_v2"
+    private const val PET_APPROVAL = "RG_PetRealtimeApproval_v2"
+    private const val BANNER_APPROVAL = "RG_BannerAutoApproval_v2"
+    private const val AUTO_GRADIENT = "RG_BannerAutoGradient_v2"
+    private const val PUBLISHED_GRADIENT = "RG_BannerAutoPublished_v2"
+
+    // A server edit applies to every account. Do not reactivate approvals by switching back.
+    fun revokePublishingApprovals(newOrigin: String? = null, petsOnly: Boolean = false) {
+        synchronized(sharedPreferences) {
+            val editor = sharedPreferences.edit()
+            if (newOrigin != null) editor.putString("RG_WorkerUrl_v1", newOrigin)
+            for ((key, value) in sharedPreferences.all) {
+                when {
+                    key.startsWith("${PET_APPROVAL}_u") -> editor.putString(key, null)
+                    petsOnly -> continue
+                    key.startsWith("${SHARE_APPROVAL}_u") -> {
+                        if (newOrigin == null && value is String) {
+                            editor.putString(SHARE_CLEAR + key.removePrefix(SHARE_APPROVAL), value)
+                        }
+                        editor.putString(key, null)
+                    }
+                    key.startsWith("${SHARE_CLEAR}_u") && newOrigin != null -> editor.putString(key, null)
+                    key.startsWith("${BANNER_APPROVAL}_u") || key.startsWith("${PUBLISHED_GRADIENT}_u") -> editor.putString(key, null)
+                }
+            }
+            editor.apply()
+        }
+    }
+
     class OwnerPreferences internal constructor(val ownerUid: Long) {
         private fun scopedKey(base: String) = "${base}_u$ownerUid"
+
+        fun localCosmetics(): UserCosmetics? {
+            val font = sharedPreferences.getString(scopedKey("RG_NickFont_v1"), null)
+            val effect = sharedPreferences.getString(scopedKey("RG_BannerEffect_v1"), null)
+            val color = sharedPreferences.getString(scopedKey("RG_NickColor1_v1"), null)
+            val shape = sharedPreferences.getString(scopedKey("RG_MyAvatarShape_v1"), null)
+            if (font == null && effect == null && color == null && shape == null) return null
+            return UserCosmetics(
+                uid = ownerUid,
+                font = font ?: "default",
+                color = color.orEmpty(),
+                color2 = sharedPreferences.getString(scopedKey("RG_NickColor2_v1"), null).orEmpty(),
+                avatarShape = shape ?: RustAvatarShapeHelper.shapeKeyFromId(avatarShape),
+                bannerEffect = effect ?: "none"
+            )
+        }
+
+        fun saveLocalCosmetics(value: UserCosmetics?) {
+            require(value == null || value.uid == ownerUid)
+            // A null value clears the draft once the server has confirmed publication.
+            sharedPreferences.edit()
+                .putString(scopedKey("RG_NickFont_v1"), value?.font)
+                .putString(scopedKey("RG_NickColor1_v1"), value?.color)
+                .putString(scopedKey("RG_NickColor2_v1"), value?.color2)
+                .putString(scopedKey("RG_MyAvatarShape_v1"), value?.avatarShape)
+                .putString(scopedKey("RG_BannerEffect_v1"), value?.bannerEffect)
+                .apply()
+        }
+
+        // Old boolean toggles are deliberately insufficient. Approval names a specific HTTPS
+        // origin and the Telegram user who accepted it. Neither is restored from a preset.
+        private fun approved(key: String, origin: String): Boolean =
+            origin.isNotEmpty() && sharedPreferences.getString(scopedKey(key), null) == origin
+
+        private fun approve(key: String, origin: String?) {
+            synchronized(sharedPreferences) {
+                if (origin != null && (origin.isEmpty() || origin != RustPresenceSync.getWorkerUrl())) return
+                val editor = sharedPreferences.edit().putString(scopedKey(key), origin)
+                if (key == BANNER_APPROVAL) editor.putString(scopedKey(PUBLISHED_GRADIENT), null)
+                if (key == SHARE_APPROVAL) {
+                    if (origin != null) editor.putString(scopedKey(SHARE_CLEAR), null)
+                    else {
+                        val previous = sharedPreferences.getString(scopedKey(SHARE_APPROVAL), null)
+                        if (previous != null) editor.putString(scopedKey(SHARE_CLEAR), previous)
+                        editor.putBoolean(scopedKey("RG_SharePresence_v1"), false)
+                    }
+                }
+                editor.apply()
+            }
+        }
+
+        val sharePresenceEnabled: Boolean
+            get() = approved(SHARE_APPROVAL, RustPresenceSync.getWorkerUrl())
+        fun approvePresence(origin: String?) = approve(SHARE_APPROVAL, origin)
+
+        val petRealtimeSync: Boolean
+            get() = approved(PET_APPROVAL, RustPresenceSync.getWorkerUrl())
+        fun approvePetSync(origin: String?) = approve(PET_APPROVAL, origin)
+
+        fun approveAutoBanner(origin: String?) = approve(BANNER_APPROVAL, origin)
+        fun canPublishAutoBanner(origin: String): Boolean = approved(BANNER_APPROVAL, origin)
+
+        // Keep the avatar-derived colors separate from a saved image's palette. Store both
+        // endpoints together so a reader never sees a mixture of two successive avatars.
+        val autoBannerGradient: String?
+            get() = sharedPreferences.getString(scopedKey(AUTO_GRADIENT), null)
+
+        internal fun updateAutoGradient(colors: String) {
+            if (autoBannerGradient != colors) {
+                sharedPreferences.edit().putString(scopedKey(AUTO_GRADIENT), colors).apply()
+            }
+        }
+
+        internal fun needsAutoBannerSync(origin: String, colors: String): Boolean =
+            canPublishAutoBanner(origin) && autoBannerGradient == colors &&
+                sharedPreferences.getString(scopedKey(PUBLISHED_GRADIENT), null) != "$origin|$colors"
+
+        internal fun markAutoBannerSynced(origin: String, colors: String) {
+            synchronized(sharedPreferences) {
+                if (profileBannerMode == BANNER_MODE_AUTO && needsAutoBannerSync(origin, colors)) {
+                    sharedPreferences.edit().putString(scopedKey(PUBLISHED_GRADIENT), "$origin|$colors").apply()
+                }
+            }
+        }
+
+        fun canPublishPresence(kind: String, origin: String): Boolean {
+            if (!approved(SHARE_APPROVAL, origin)) return kind == "none" && approved(SHARE_CLEAR, origin)
+            return when (kind) {
+                "voice" -> presenceShareVoice
+                "game" -> presenceShareGames
+                "music" -> presenceShareMusic
+                "none" -> true
+                else -> false
+            }
+        }
+
+        fun finishPresenceClear(origin: String) {
+            synchronized(sharedPreferences) {
+                if (approved(SHARE_CLEAR, origin)) sharedPreferences.edit().putString(scopedKey(SHARE_CLEAR), null).apply()
+            }
+        }
+
+        var showOtherBannersEnabled: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_ShowOtherBanners_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_ShowOtherBanners_v1"), v).apply()
+
+        var presenceShareVoice: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceVoice_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceVoice_v1"), v).apply()
+
+        var presenceShareGames: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), false)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceGames_v1"), v).apply()
+
+        var presenceShareMusic: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), false)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceMusic_v1"), v).apply()
+
+        var presenceExcludedGames: String
+            get() = sharedPreferences.getString(scopedKey("RG_PresenceExcludedGames_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_PresenceExcludedGames_v1"), v).apply()
+
+        var presenceExcludedMusic: String
+            get() = sharedPreferences.getString(scopedKey("RG_PresenceExcludedMusic_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_PresenceExcludedMusic_v1"), v).apply()
 
         var cachedWorkerTokenUid: String
             get() = sharedPreferences.getString(scopedKey("RG_WorkerTokUid_v1"), "") ?: ""
@@ -71,6 +228,49 @@ object CherrygramAppearanceConfig {
         var cachedWorkerSessionToken: String
             get() = sharedPreferences.getString(scopedKey("RG_WorkerToken_v1"), "") ?: ""
             set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerToken_v1"), v).apply()
+        fun workerToken(origin: String): String = synchronized(sharedPreferences) {
+            val savedOrigin = sharedPreferences.getString(scopedKey("RG_WorkerOrigin_v2"), "")
+            if (origin.isNotEmpty() && savedOrigin == origin && cachedWorkerTokenUid == ownerUid.toString()) {
+                cachedWorkerSessionToken
+            } else ""
+        }
+
+        fun clearRejectedToken(origin: String, token: String) = synchronized(sharedPreferences) {
+            if (workerToken(origin) == token) saveWorkerToken("", "")
+        }
+
+        fun saveWorkerToken(origin: String, token: String) = synchronized(sharedPreferences) {
+            sharedPreferences.edit()
+                .putString(scopedKey("RG_WorkerOrigin_v2"), if (token.isEmpty()) "" else origin)
+                .putString(scopedKey("RG_WorkerTokUid_v1"), if (token.isEmpty()) "" else ownerUid.toString())
+                .putString(scopedKey("RG_WorkerToken_v1"), token)
+                .apply()
+        }
+
+        /** Runs on the banner transport queue. Retire the old source only after
+         * the entire replacement is durable and no other account references it. */
+        internal fun replaceCustomBanner(
+            version: String, path: String, preview: String, gradient1: String, gradient2: String,
+            scale: Float, offsetX: Float, offsetY: Float
+        ): String? {
+            val previous = bannerLocalCachePath
+            val committed = sharedPreferences.edit()
+                .putString(scopedKey("RG_BannerGrad1_v1"), gradient1)
+                .putString(scopedKey("RG_BannerGrad2_v1"), gradient2)
+                .putString(scopedKey("RG_BannerImageVer_v1"), version)
+                .putString(scopedKey("RG_BannerPreviewB64_v1"), preview)
+                .putString(scopedKey("RG_BannerLocalPath_v1"), path)
+                .putFloat(scopedKey("RG_BannerScale_v1"), scale)
+                .putFloat(scopedKey("RG_BannerOffsetX_v1"), offsetX)
+                .putFloat(scopedKey("RG_BannerOffsetY_v1"), offsetY)
+                .putString(scopedKey(BANNER_APPROVAL), null)
+                .putString(scopedKey(PUBLISHED_GRADIENT), null)
+                .putInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_CUSTOM)
+                .commit()
+            if (!committed || previous.isEmpty() || previous == path) return null
+            return if (sharedPreferences.all.values.any { it == previous }) null else previous
+        }
+
         var profileBannerMode: Int
             get() = sharedPreferences.getInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_AUTO)
             set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerMode_v1"), v).apply()
@@ -230,10 +430,8 @@ object CherrygramAppearanceConfig {
     var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
     // Build 224 stored one global choice. Keep that choice as a read-only fallback for
     // each style until the user edits that style. A style switch never writes a palette.
-    // Keep UI_STYLE_MIUIX as a read-only legacy storage bucket for palette migration tests;
-    // MIUIX is removed from pickerIds and InterfaceStyle.normalize() maps it to UI_STYLE_AIOS.
     private val paletteStyle get() = when (val style = uiStyle) {
-        UI_STYLE_MIUIX, UI_STYLE_MATERIAL3 -> style
+        UI_STYLE_DEFAULT, UI_STYLE_MIUIX, UI_STYLE_MATERIAL3 -> style
         else -> UI_STYLE_AIOS
     }
     val colorSchemeId: String get() {
@@ -262,10 +460,16 @@ object CherrygramAppearanceConfig {
     }
     var customFont: Int
         get() = sharedPreferences.getInt("RG_CustomFont_v2",
-            if (InterfaceStyle.isModern()) RustFontController.FONT_DEFAULT else RustFontController.FONT_UNBOUNDED)
+            if (InterfaceStyle.current() == UI_STYLE_AIOS) RustFontController.FONT_UNBOUNDED else RustFontController.FONT_DEFAULT)
         set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v2", value).apply()
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
-    var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
+    @Volatile
+    var avatarShape = sharedPreferences.getInt("RG_AvatarShape_v2", 2)
+        set(value) {
+            if (field == value) return
+            field = value
+            sharedPreferences.edit().putInt("RG_AvatarShape_v2", value).apply()
+        }
     var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
     var motionBlurIntensity by sharedPreferences.int("RG_MotionBlurIntensity", 45)
 
@@ -306,7 +510,8 @@ object CherrygramAppearanceConfig {
         sharedPreferences.edit().putBoolean("RG_ClawdCompanionDlg_$dialogId", enabled).apply()
     }
 
-    var petRealtimeSync by sharedPreferences.boolean("RG_PetRealtimeSync_v1", true)
+    val petRealtimeSync: Boolean
+        get() = activeAccountUid().let { it > 0L && forOwnerUid(it).petRealtimeSync }
     var petIdleOpacityPct by sharedPreferences.int("RG_PetIdleOpacity_v1", 100)
 
     /** Profile Banner & Live Presence start (strictly scoped per active account UID) */
@@ -314,7 +519,25 @@ object CherrygramAppearanceConfig {
     const val BANNER_MODE_CUSTOM = 1
     const val BANNER_MODE_OFF = 2
 
-    var rustgramWorkerUrl by sharedPreferences.string("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL)
+    var rustgramWorkerUrl: String
+        get() = sharedPreferences.getString("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL).orEmpty()
+        set(value) = revokePublishingApprovals(newOrigin = value)
+
+    var nicknameFontId: String
+        get() = sharedPreferences.getString(scopedKey("RG_NickFont_v1"), "default") ?: "default"
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_NickFont_v1"), v).apply()
+
+    var nicknameColor1: String
+        get() = sharedPreferences.getString(scopedKey("RG_NickColor1_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_NickColor1_v1"), v).apply()
+
+    var nicknameColor2: String
+        get() = sharedPreferences.getString(scopedKey("RG_NickColor2_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_NickColor2_v1"), v).apply()
+
+    var bannerParticleEffect: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerEffect_v1"), "none") ?: "none"
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerEffect_v1"), v).apply()
 
     var cachedWorkerTokenUid: String
         get() = sharedPreferences.getString(scopedKey("RG_WorkerTokUid_v1"), "") ?: ""
@@ -384,9 +607,8 @@ object CherrygramAppearanceConfig {
         get() = getFloatSafe(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
         set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetY_v1"), v).apply()
 
-    var sharePresenceEnabled: Boolean
-        get() = sharedPreferences.getBoolean(scopedKey("RG_SharePresence_v1"), true)
-        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_SharePresence_v1"), v).apply()
+    val sharePresenceEnabled: Boolean
+        get() = activeAccountUid().let { it > 0L && forOwnerUid(it).sharePresenceEnabled }
 
     var showOtherBannersEnabled: Boolean
         get() = sharedPreferences.getBoolean(scopedKey("RG_ShowOtherBanners_v1"), true)
@@ -397,11 +619,11 @@ object CherrygramAppearanceConfig {
         set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceVoice_v1"), v).apply()
 
     var presenceShareGames: Boolean
-        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), true)
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), false)
         set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceGames_v1"), v).apply()
 
     var presenceShareMusic: Boolean
-        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), true)
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), false)
         set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceMusic_v1"), v).apply()
 
     var presenceExcludedGames: String
@@ -432,7 +654,7 @@ object CherrygramAppearanceConfig {
     /** Main tabs start */
     var showMainTabs by sharedPreferences.boolean("AP_ShowMainTabs", true)
     var openSettingsBySwipe by sharedPreferences.boolean("AP_OpenSettingsBySwipe", false)
-    var mainTabsOrder by sharedPreferences.string("AP_MainTabsPosition_New", "SETTINGS,CHATS,!PROFILE,!CONTACTS,!CALLS,SEARCH")
+    var mainTabsOrder by sharedPreferences.string("AP_MainTabsPosition_New", "CALLS,NEWS,CHATS,SETTINGS,!CONTACTS,!PROFILE,!SEARCH")
     var showSearchInTabs by sharedPreferences.boolean("AP_ShowSearchInTabs_New", true)
     var showMainTabsTitle by sharedPreferences.boolean("AP_ShowMainTabsTitle", true)
     var mainTabsForceOpenChats by sharedPreferences.boolean("AP_MainTabsForceOpenChats", false)

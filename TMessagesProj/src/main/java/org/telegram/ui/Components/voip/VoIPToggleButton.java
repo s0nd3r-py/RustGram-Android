@@ -58,6 +58,8 @@ public class VoIPToggleButton extends FrameLayout {
 
     private boolean iconChangeColor;
     private int replaceColorFrom;
+    private int lastCrossColorFilterValue;
+    private boolean hasCrossColorFilter;
 
     private final Paint crossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint xRefPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -165,14 +167,11 @@ public class VoIPToggleButton extends FrameLayout {
             if (drawCross || crossProgress != 0) {
                 if (iconChangeColor) {
                     int color = ColorUtils.blendARGB(replaceColorFrom, currentIconColor, replaceProgress);
-                    icon[0].setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
-                    crossPaint.setColor(color);
-                }
-                icon[0].setAlpha(255);
-
-                if (replaceProgress != 0 && iconChangeColor) {
-                    int color = ColorUtils.blendARGB(replaceColorFrom, currentIconColor, replaceProgress);
-                    icon[0].setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
+                    if (!hasCrossColorFilter || lastCrossColorFilterValue != color) {
+                        hasCrossColorFilter = true;
+                        lastCrossColorFilterValue = color;
+                        icon[0].setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
+                    }
                     crossPaint.setColor(color);
                 }
                 icon[0].setAlpha(255);

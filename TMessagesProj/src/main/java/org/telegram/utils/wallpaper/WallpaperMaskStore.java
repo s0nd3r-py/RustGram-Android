@@ -24,7 +24,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -39,7 +38,7 @@ public final class WallpaperMaskStore {
     private static final int VERSION = 1;
     private static final int MAX_WIDTH = 1440;
     // The pattern of the default wallpaper is bundled with the app; many built-in accents refer to it by this slug.
-    private static final String BUNDLED_PATTERN_SLUG = "fqv01SQemVIBAAAApND8LDRUhRU";
+    static final String BUNDLED_PATTERN_SLUG = "fqv01SQemVIBAAAApND8LDRUhRU";
     private static final String BUNDLED_PATTERN_NAME = "r-default_pattern";
     private static final String POSITIONS_COMMENT = "patterns = ";
     private static final SvgHelper.ScaleMode SCALE_MODE = SvgHelper.ScaleMode.ByWidth;
@@ -91,7 +90,11 @@ public final class WallpaperMaskStore {
         }
     }
 
-    private static final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
+    // The number of imported slugs is unbounded. Keep the per-key synchronization bounded.
+    private static final Object[] locks = new Object[32];
+    static {
+        for (int i = 0; i < locks.length; i++) locks[i] = new Object();
+    }
     private static volatile File directory;
 
     private WallpaperMaskStore() {
@@ -103,8 +106,38 @@ public final class WallpaperMaskStore {
         return Math.min(MAX_WIDTH, Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y));
     }
 
+    // A successful raster must also be reusable when the cache directory is full.
+    // Keeping only the latest screen mask bounds retention while switching themes.
+    private static volatile CachedMask lastMask;
+
+    private static final class CachedMask {
+        final String fileName;
+        final WallpaperBitmapHolder holder;
+
+        CachedMask(Key key, WallpaperBitmapHolder holder) {
+            this.fileName = key.fileName();
+            this.holder = holder;
+        }
+    }
+
+    @Nullable
+    private static WallpaperBitmapHolder getCached(Key key) {
+        CachedMask cached = lastMask;
+        if (cached == null || cached.holder.bitmap.isRecycled() || !cached.fileName.equals(key.fileName())) {
+            return null;
+        }
+        return cached.holder;
+    }
+
+    @Nullable
+    private static WallpaperBitmapHolder remember(Key key, WallpaperBitmapHolder holder) {
+        if (holder != null && key.width == screenWidth()) lastMask = new CachedMask(key, holder);
+        return holder;
+    }
+
     public static void setDirectory(File dir) {
         directory = dir;
+        lastMask = null;
     }
 
     private static File getDirectory() {
@@ -125,16 +158,7 @@ public final class WallpaperMaskStore {
     }
 
     private static Object getLock(Key key) {
-        final String name = key.fileName();
-        Object lock = locks.get(name);
-        if (lock == null) {
-            final Object newLock = new Object();
-            lock = locks.putIfAbsent(name, newLock);
-            if (lock == null) {
-                lock = newLock;
-            }
-        }
-        return lock;
+        return locks[key.fileName().hashCode() & (locks.length - 1)];
     }
 
     public static boolean contains(Key key) {
@@ -148,7 +172,11 @@ public final class WallpaperMaskStore {
     /** Mask of the bundled pattern: read from disk or rasterized from the app's resources. */
     @Nullable
     public static WallpaperBitmapHolder loadBundled() {
-        return loadOrCreate(Key.ofBundled(), () -> ApplicationLoader.applicationContext.getResources().openRawResource(R.raw.default_pattern));
+        return loadBundled(Key.ofBundled());
+    }
+
+    static WallpaperBitmapHolder loadBundled(Key key) {
+        return loadOrCreate(key, () -> ApplicationLoader.applicationContext.getResources().openRawResource(R.raw.default_pattern));
     }
 
     /** Screen sized mask of a pattern if it can be had without the network: from disk, or from resources for the bundled one. */
@@ -161,7 +189,8 @@ public final class WallpaperMaskStore {
     @Nullable
     public static WallpaperBitmapHolder load(Key key) {
         synchronized (getLock(key)) {
-            return read(getFile(key));
+            WallpaperBitmapHolder holder = getCached(key);
+            return holder != null ? holder : remember(key, read(getFile(key)));
         }
     }
 
@@ -172,16 +201,15 @@ public final class WallpaperMaskStore {
     @Nullable
     public static WallpaperBitmapHolder loadOrCreate(Key key, Source source) {
         synchronized (getLock(key)) {
+            WallpaperBitmapHolder holder = getCached(key);
+            if (holder != null) return holder;
             final File file = getFile(key);
-            WallpaperBitmapHolder holder = read(file);
-            if (holder != null) {
-                return holder;
+            holder = read(file);
+            if (holder == null) {
+                holder = rasterize(key, source);
+                if (holder != null) write(file, holder);
             }
-            holder = rasterize(key, source);
-            if (holder != null) {
-                write(file, holder);
-            }
-            return holder;
+            return remember(key, holder);
         }
     }
 

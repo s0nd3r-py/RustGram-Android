@@ -15,7 +15,6 @@
 package uz.unnarsx.cherrygram.preferences
 
 import org.telegram.ui.ActionBar.BaseFragment
-import uz.unnarsx.cherrygram.donates.adsgram.AdsScreen
 import uz.unnarsx.cherrygram.preferences.folders.FoldersPreferencesEntry
 import uz.unnarsx.cherrygram.preferences.tabs.MainTabsPreferencesEntry
 
@@ -73,7 +72,10 @@ object CherrygramPreferencesNavigator {
         RustEnginePreferencesEntry().also(fragment::presentFragment)
 
     fun createBannerAndActivity(fragment: BaseFragment): BaseFragment =
-        BannerAndActivityPreferencesEntry().also(fragment::presentFragment)
+        createProfileCustomization(fragment)
+
+    fun createProfileCustomization(fragment: BaseFragment): BaseFragment =
+        me.s0nd3r.rustgram.cosmetics.ProfileCustomizationActivity().also(fragment::presentFragment)
 
     fun createControlCenter(fragment: BaseFragment): BaseFragment =
         RustControlCenterEntry().also(fragment::presentFragment)
@@ -90,11 +92,6 @@ object CherrygramPreferencesNavigator {
 
     fun createAlternativeSupport(fragment: BaseFragment): BaseFragment =
         AlternativeSupportScreen().also(fragment::presentFragment)
-
-    fun createStars(fragment: BaseFragment, customTitle: String?, userName: String?, type: Int) = fragment.presentFragment(StarsIntroActivityCG(customTitle, userName, type))
-
-    fun createADS(fragment: BaseFragment): BaseFragment =
-        AdsScreen().also(fragment::presentFragment)
 
     fun createAbout(fragment: BaseFragment): BaseFragment =
         AboutPreferencesEntry().also(fragment::presentFragment)

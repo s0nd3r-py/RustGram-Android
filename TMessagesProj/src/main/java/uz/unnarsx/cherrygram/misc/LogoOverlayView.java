@@ -98,7 +98,13 @@ public class LogoOverlayView extends FrameLayout {
         View existing = decor.findViewWithTag(TAG);
 
         if (enabled) {
-            if (existing != null) return;
+            if (existing instanceof LogoOverlayView) {
+                ((LogoOverlayView) existing).refreshLogo();
+                return;
+            }
+            if (existing != null) {
+                decor.removeView(existing);
+            }
 
             decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
 
@@ -135,15 +141,43 @@ public class LogoOverlayView extends FrameLayout {
         logoView.setVisibility(View.INVISIBLE);
         addView(logoView, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
+        refreshLogo();
+    }
+
+    private String lastIconKey = "";
+
+    public void refreshLogo() {
+        org.telegram.ui.LauncherIconController.LauncherIcon current = org.telegram.ui.LauncherIconController.getCurrentIcon();
+        android.graphics.Bitmap custom = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256);
+        String key = (current != null ? current.name() : "null")
+                + "|" + (custom != null ? custom.getGenerationId() : 0)
+                + "|" + Theme.isCurrentThemeDay();
+        if (key.equals(lastIconKey)) return;
+        lastIconKey = key;
+
+        if (custom != null) {
+            android.graphics.drawable.BitmapDrawable customDrawable = new android.graphics.drawable.BitmapDrawable(getResources(), custom);
+            loadLogoDrawable(customDrawable);
+            return;
+        }
+        if (current != null) {
+            Drawable iconDrawable = new uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
+                    getContext(), current, org.telegram.messenger.AndroidUtilities.dp(48));
+            loadLogoDrawable(iconDrawable);
+            return;
+        }
         loadLogo(!Theme.isCurrentThemeDay() ? R.drawable.cg_logo_notch_white : R.drawable.cg_logo_notch);
     }
 
     public void loadLogo(@DrawableRes int res) {
-        logoView.setImageResource(res);
-
         Drawable d = ContextCompat.getDrawable(getContext(), res);
         if (d == null) return;
-        d = d.mutate();
+        loadLogoDrawable(d.mutate());
+    }
+
+    public void loadLogoDrawable(Drawable d) {
+        if (d == null) return;
+        logoView.setImageDrawable(d);
 
         int iw = d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : LOGO_SAMPLE_SIDE;
         int ih = d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : LOGO_SAMPLE_SIDE;

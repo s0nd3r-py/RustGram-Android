@@ -937,6 +937,11 @@ public class ThemeColors {
         defaultColors[key_telegram_color] = TELEGRAM_COLOR;
         defaultColors[key_telegram_color_text] = TELEGRAM_COLOR_TEXT;
 
+        defaultColors[key_chats_listBackground] = defaultColors[key_windowBackgroundWhite];
+        defaultColors[key_chats_itemBackground] = defaultColors[key_windowBackgroundWhite];
+        defaultColors[key_chats_separator] = defaultColors[key_divider];
+        defaultColors[key_chat_messageInputBackground] = defaultColors[key_chat_messagePanelBackground];
+        defaultColors[key_chats_tabBadgeText] = defaultColors[key_featuredStickers_buttonText];
         return defaultColors;
     }
 
@@ -1290,6 +1295,15 @@ public class ThemeColors {
         colorKeysMap.put(key_chat_inBubbleSelected, "chat_inBubbleSelected");
         colorKeysMap.put(key_chat_inBubbleSelectedOverlay, "chat_inBubbleSelectedOverlay");
         colorKeysMap.put(key_chat_inBubbleShadow, "chat_inBubbleShadow");
+        colorKeysMap.put(key_chat_inBubbleGradient1, "chat_inBubbleGradient");
+        colorKeysMap.put(key_chat_inBubbleGradient2, "chat_inBubbleGradient2");
+        colorKeysMap.put(key_chat_inBubbleGradient3, "chat_inBubbleGradient3");
+        colorKeysMap.put(key_chat_inBubbleGradientAnimated, "chat_inBubbleGradientAnimated");
+        colorKeysMap.put(key_chats_listBackground, "chats_listBackground");
+        colorKeysMap.put(key_chats_itemBackground, "chats_itemBackground");
+        colorKeysMap.put(key_chats_separator, "chats_separator");
+        colorKeysMap.put(key_chat_messageInputBackground, "chat_messageInputBackground");
+        colorKeysMap.put(key_chats_tabBadgeText, "chats_tabBadgeText");
         colorKeysMap.put(key_chat_outBubble, "chat_outBubble");
         colorKeysMap.put(key_chat_outBubbleGradient1, "chat_outBubbleGradient");
         colorKeysMap.put(key_chat_outBubbleGradient2, "chat_outBubbleGradient2");
@@ -1448,6 +1462,7 @@ public class ThemeColors {
         colorKeysMap.put(key_chat_wallpaper_gradient_to2, "key_chat_wallpaper_gradient_to2");
         colorKeysMap.put(key_chat_wallpaper_gradient_to3, "key_chat_wallpaper_gradient_to3");
         colorKeysMap.put(key_chat_wallpaper_gradient_rotation, "chat_wallpaper_gradient_rotation");
+        colorKeysMap.put(key_chat_wallpaper_gradient_ios, "chat_wallpaper_gradient_ios");
         colorKeysMap.put(key_chat_messagePanelBackground, "chat_messagePanelBackground");
         colorKeysMap.put(key_chat_messagePanelShadow, "chat_messagePanelShadow");
         colorKeysMap.put(key_chat_messagePanelText, "chat_messagePanelText");

@@ -36,7 +36,8 @@ public class DownscaleScrollableNoiseSuppressor {
     }
 
     public DownscaleScrollableNoiseSuppressor(boolean simple, boolean allowNoiseSuppress) {
-        isLiquidGlassEnabled = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+        isLiquidGlassEnabled = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
         simpleMode = simple;
         k = isLiquidGlassEnabled || allowNoiseSuppress ? 1 : 8; // 1
 

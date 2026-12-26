@@ -1468,7 +1468,7 @@ public class ViewPagerFixed extends FrameLayout {
                 int countWidth;
                 String counterText;
                 if (currentTab.counter > 0) {
-                    counterText = String.format("%d", currentTab.counter);
+                    counterText = Integer.toString(currentTab.counter);
                     counterWidth = (int) Math.ceil(textCounterPaint.measureText(counterText));
                     countWidth = Math.max(dp(10), counterWidth) + dp(10);
                 } else {

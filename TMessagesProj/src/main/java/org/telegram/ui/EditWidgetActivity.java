@@ -631,20 +631,45 @@ public class EditWidgetActivity extends BaseFragment {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(264), MeasureSpec.EXACTLY));
         }
 
+        private void discardOldBackground() {
+            if (oldBackgroundGradientDisposable != null) {
+                oldBackgroundGradientDisposable.dispose();
+                oldBackgroundGradientDisposable = null;
+            }
+            oldBackgroundDrawable = null;
+        }
+
+        private void replacePreviewBackground(Drawable next, boolean animate) {
+            discardOldBackground();
+            if (animate) {
+                oldBackgroundDrawable = backgroundDrawable;
+                oldBackgroundGradientDisposable = backgroundGradientDisposable;
+            } else if (backgroundGradientDisposable != null) {
+                backgroundGradientDisposable.dispose();
+            }
+            backgroundDrawable = next;
+            backgroundGradientDisposable = null;
+        }
+
+        private void drawPreviewGradient(Canvas canvas, BackgroundGradientDrawable drawable, boolean oldLayer) {
+            BackgroundGradientDrawable.Disposable handle = drawable.drawExactBoundsSize(canvas, this);
+            if (oldLayer) {
+                oldBackgroundGradientDisposable = handle;
+            } else {
+                backgroundGradientDisposable = handle;
+            }
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             Drawable newDrawable = Theme.getCachedWallpaperNonBlocking();
             if (newDrawable != backgroundDrawable && newDrawable != null) {
-                if (Theme.isAnimatingColor()) {
-                    oldBackgroundDrawable = backgroundDrawable;
-                    oldBackgroundGradientDisposable = backgroundGradientDisposable;
-                } else if (backgroundGradientDisposable != null) {
-                    backgroundGradientDisposable.dispose();
-                    backgroundGradientDisposable = null;
-                }
-                backgroundDrawable = newDrawable;
+                replacePreviewBackground(newDrawable, Theme.isAnimatingColor());
             }
             float themeAnimationValue = parentLayout.getThemeAnimationValue();
+            if (themeAnimationValue >= 1.0f) {
+                discardOldBackground();
+            }
             for (int a = 0; a < 2; a++) {
                 Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
                 if (drawable == null) {
@@ -658,8 +683,7 @@ public class EditWidgetActivity extends BaseFragment {
                 if (drawable instanceof ColorDrawable || drawable instanceof GradientDrawable || drawable instanceof MotionBackgroundDrawable) {
                     drawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
                     if (drawable instanceof BackgroundGradientDrawable) {
-                        final BackgroundGradientDrawable backgroundGradientDrawable = (BackgroundGradientDrawable) drawable;
-                        backgroundGradientDisposable = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
+                        drawPreviewGradient(canvas, (BackgroundGradientDrawable) drawable, a == 0);
                     } else {
                         drawable.draw(canvas);
                     }
@@ -686,14 +710,6 @@ public class EditWidgetActivity extends BaseFragment {
                     drawable.draw(canvas);
                     canvas.restore();
                 }
-                if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
-                    if (oldBackgroundGradientDisposable != null) {
-                        oldBackgroundGradientDisposable.dispose();
-                        oldBackgroundGradientDisposable = null;
-                    }
-                    oldBackgroundDrawable = null;
-                    invalidate();
-                }
             }
             shadowDrawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
             shadowDrawable.draw(canvas);
@@ -702,14 +718,7 @@ public class EditWidgetActivity extends BaseFragment {
         @Override
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
-            if (backgroundGradientDisposable != null) {
-                backgroundGradientDisposable.dispose();
-                backgroundGradientDisposable = null;
-            }
-            if (oldBackgroundGradientDisposable != null) {
-                oldBackgroundGradientDisposable.dispose();
-                oldBackgroundGradientDisposable = null;
-            }
+            replacePreviewBackground(null, false);
         }
 
         @Override

@@ -11,6 +11,7 @@ public final class RustBannerPlayback implements View.OnAttachStateChangeListene
     private final ImageReceiver parent;
     private final AnimatedFileDrawable drawable;
     private boolean visible;
+    private boolean playing;
     private boolean released;
 
     public RustBannerPlayback(View host, AnimatedFileDrawable drawable) {
@@ -32,7 +33,15 @@ public final class RustBannerPlayback implements View.OnAttachStateChangeListene
 
     private void update() {
         if (released) return;
-        if (visible && host.isAttachedToWindow() && host.isShown()) {
+        setPlaying(visible && host.isAttachedToWindow() && host.isShown());
+    }
+
+    // The profile reports the visible region on every draw, including glass captures.
+    // The receiver and decoder only need to change on a visibility transition.
+    private void setPlaying(boolean play) {
+        if (playing == play) return;
+        playing = play;
+        if (play) {
             parent.onAttachedToWindow();
             drawable.addParent(parent);
             drawable.start();
@@ -58,8 +67,6 @@ public final class RustBannerPlayback implements View.OnAttachStateChangeListene
 
     @Override
     public void onViewDetachedFromWindow(View view) {
-        drawable.stop();
-        drawable.removeParent(parent);
-        parent.onDetachedFromWindow();
+        setPlaying(false);
     }
 }

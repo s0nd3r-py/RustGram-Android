@@ -674,7 +674,7 @@ public class CacheChart extends View implements Theme.Colorable {
             int i = segments[index].index;
             float progress = segments[index] == null || !segments[index].selected ? 0 : (float) segments[index].size / segmentsSum;
             SpannableStringBuilder string = new SpannableStringBuilder();
-            string.append(String.format("%d", tempPercents[i]));
+            string.append(Integer.toString(tempPercents[i]));
             string.append(percent);
             sectors[i].textAlpha = progress > .05 && progress < 1 ? 1f : 0f;
             sectors[i].textScale = progress < .08f || tempPercents[i] >= 100 ? .85f : 1f;

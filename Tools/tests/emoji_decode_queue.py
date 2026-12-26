@@ -127,6 +127,8 @@ class AnimatedEmojiDrawable {
         int currentAccount = 2, reactionsVersion, reactionsUpdateDate, reactionsUpdateHash;
         boolean reactionsCacheGenerated;
         Object reactionsLoad;
+        final java.util.concurrent.atomic.AtomicInteger emojiThemeGeneration = new java.util.concurrent.atomic.AtomicInteger();
+        final List<Object> defaultEmojiThemes = new ArrayList<>();
         List<Object> reactionsList = new ArrayList<>(), enabledReactionsList = new ArrayList<>(), reactionsMap = new ArrayList<>();
 ''' + section('    public void cleanup() {', '        for (int a = 0; a < recentStickers.length; a++)', controller) + r'''
         }

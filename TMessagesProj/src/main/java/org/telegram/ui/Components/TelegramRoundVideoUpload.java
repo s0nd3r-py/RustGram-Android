@@ -90,7 +90,7 @@ final class TelegramRoundVideoUpload implements
             long length
     ) {
         Generation generation = generations.get(outputId);
-        if (released || generation == null || generation.invalidated) return;
+        if (released || generation == null || generation.invalidated || !generation.file.equals(file)) return;
         startUpload(generation);
         generation.availableSize = Math.max(generation.availableSize, offset + length);
         FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(
@@ -126,7 +126,7 @@ final class TelegramRoundVideoUpload implements
             boolean hasAudio
     ) {
         Generation generation = generations.get(outputId);
-        if (released || generation == null || generation.invalidated) return;
+        if (released || generation == null || generation.invalidated || !generation.file.equals(file)) return;
         startUpload(generation);
         generation.availableSize = Math.max(generation.availableSize, finalSize);
         generation.finalSize = finalSize;
@@ -145,10 +145,13 @@ final class TelegramRoundVideoUpload implements
 
     @Override
     public synchronized void didReceivedNotification(int id, int account, Object... args) {
-        if (released || id != NotificationCenter.fileUploaded || args.length < 6) return;
+        if (released || account != currentAccount || id != NotificationCenter.fileUploaded || args.length < 6
+                || !(args[0] instanceof String) || !(args[5] instanceof Long)
+                || (encrypted ? !(args[2] instanceof TLRPC.InputEncryptedFile) : !(args[1] instanceof TLRPC.InputFile))) return;
         String location = (String) args[0];
         for (Generation generation : generations.values()) {
-            if (!generation.invalidated
+            if (!generation.invalidated && generation.uploadStarted && generation.finalSize > 0
+                    && generation.finalSize == (Long) args[5]
                     && generation.file.getAbsolutePath().equals(location)) {
                 generation.inputFile = (TLRPC.InputFile) args[1];
                 generation.encryptedFile = (TLRPC.InputEncryptedFile) args[2];
@@ -162,7 +165,7 @@ final class TelegramRoundVideoUpload implements
 
     synchronized @Nullable UploadInfo getUploadInfo(long outputId, @NonNull File file) {
         Generation generation = generations.get(outputId);
-        if (generation == null || generation.invalidated) {
+        if (generation == null || generation.invalidated || !generation.file.equals(file)) {
             return new UploadInfo(file, file.length(), null, null, null, null);
         }
         long size = Math.max(generation.finalSize, file.length());
@@ -196,6 +199,7 @@ final class TelegramRoundVideoUpload implements
                 iterator.remove();
             }
         }
+        generations.clear();
     }
 
     private void startUpload(@NonNull Generation generation) {

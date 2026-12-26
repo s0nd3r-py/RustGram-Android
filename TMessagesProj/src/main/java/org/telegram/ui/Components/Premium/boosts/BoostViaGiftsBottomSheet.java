@@ -70,12 +70,8 @@ public class BoostViaGiftsBottomSheet extends BottomSheetWithRecyclerListView im
 
     private final ArrayList<Item> items = new ArrayList<>();
     private final List<Integer> sliderValues =
-        BoostRepository.isGoogleBillingAvailable() ?
-            Arrays.asList(1, 3, 5, 7, 10, 25, 50) :
             Arrays.asList(1, 3, 5, 7, 10, 25, 50, 100);
     private final List<Integer> sliderStarsValues =
-        BoostRepository.isGoogleBillingAvailable() ?
-            Arrays.asList(1, 3, 5, 7, 10, 25, 50) :
             Arrays.asList(1, 3, 5, 7, 10, 25, 50, 100);
     private final List<Integer> starsNotExtended = Arrays.asList(750, 10_000, 50_000);
     private final TLRPC.Chat currentChat;
@@ -337,16 +333,13 @@ public class BoostViaGiftsBottomSheet extends BottomSheetWithRecyclerListView im
                 for (int i = 0; i < options.size(); i++) {
                     TLRPC.TL_premiumGiftCodeOption option = options.get(i);
                     if (option.months == selectedMonths && selectedUsers.size() > 0) {
-                        if (BoostRepository.isGoogleBillingAvailable() && BoostDialogs.checkReduceUsers(getContext(), resourcesProvider, giftCodeOptions, option)) {
-                            return;
-                        }
                         actionBtn.updateLoading(true);
                         BoostRepository.payGiftCode(selectedUsers, option, currentChat, null, fragment, result -> {
                             dismiss();
-                            AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationName(NotificationCenter.boostByChannelCreated, currentChat, false), 220);
+                            AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(fragment.getCurrentAccount()).postNotificationName(NotificationCenter.boostByChannelCreated, currentChat, false), 220);
                         }, error -> {
                             actionBtn.updateLoading(false);
-                            BoostDialogs.showToastError(getContext(), error);
+                        if (error != null) BoostDialogs.showToastError(getContext(), error);
                         });
                         break;
                     }
@@ -356,13 +349,6 @@ public class BoostViaGiftsBottomSheet extends BottomSheetWithRecyclerListView im
                 for (int i = 0; i < options.size(); i++) {
                     TLRPC.TL_premiumGiftCodeOption option = options.get(i);
                     if (option.months == selectedMonths) {
-                        if (BoostRepository.isGoogleBillingAvailable() && BoostDialogs.checkReduceQuantity(sliderValues, getContext(), resourcesProvider, giftCodeOptions, option, arg -> {
-                            selectedSliderIndex = sliderValues.indexOf(arg.users);
-                            updateRows(true, true);
-                            updateActionButton(true);
-                        })) {
-                            return;
-                        }
                         boolean onlyNewSubscribers = selectedParticipantsType == ParticipantsTypeCell.TYPE_NEW;
                         int dateInt = BoostRepository.prepareServerDate(selectedEndDate);
                         actionBtn.updateLoading(true);

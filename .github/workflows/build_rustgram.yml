@@ -23,6 +23,27 @@ on:
         description: 'Build fresh APK + StyleProbe and run KVM emulator screenshots + gfxinfo FPS/jank QA'
         type: boolean
         default: false
+      qa_stress:
+        description: 'Build a disposable APK with the AVD stress probe reflection targets and no Telegram credentials'
+        type: boolean
+        default: false
+      stress_run:
+        description: 'Replay the API 36 stress probe against a disposable manual build run ID, without rebuilding the app'
+        type: string
+        default: ''
+      stress_base:
+        description: 'Optional baseline APK run ID for a second measurement on the same emulator'
+        type: string
+        default: ''
+      candidate_first:
+        description: 'Measure the candidate first in a paired test'
+        type: boolean
+        default: false
+      stress_gpu:
+        description: 'Software renderer for paired API 36 tests'
+        type: choice
+        options: [swangle, swiftshader, lavapipe]
+        default: swangle
 
 permissions:
   contents: read
@@ -63,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   verify:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +121,14 @@ jobs:
           cargo test --locked --lib
           cargo check --locked --all-targets
           cargo check --locked --features bindgen-cli --bin uniffi-bindgen
+      - name: Verify reproducible iOS language mapping from pinned English sources
+        run: |
+          python3 Tools/generate_ios_lang_map.py --check
+          python3 Tools/tests/ios_lang_mapping.py
+      - name: Verify iOS theme palettes and Android wire keys
+        run: |
+          python3 Tools/generate_ios_theme.py --check
+          python3 Tools/tests/ios_theme_mapping.py
       - name: Compare Rust migration with Java and Build 179
         run: |
           git fetch --no-tags --depth=1 origin d9340160cb516403261a020756f3dfab68fc5c82
@@ -184,12 +213,16 @@ jobs:
           python3 Tools/tests/vault_identity.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify per-style palette migration and day/night persistence
         run: python3 Tools/tests/palette_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
+      - name: Verify bounded chat overrides and cached macro matching
+        run: python3 Tools/tests/control_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify production theme persistence and live state
         run: python3 Tools/tests/theme_actual_state.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc" --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
       - name: Verify message interaction anchors during incoming updates
         run: python3 Tools/tests/chat_interaction_anchor.py
       - name: Verify Local Premium ad policy and cache generations
         run: python3 Tools/tests/local_premium_ads.py
+      - name: Verify Telegram invoice currencies and subscription tiers
+        run: python3 Tools/tests/invoice_only.py
       - name: Verify ghost reads after successful outgoing messages
         run: python3 Tools/tests/ghost_read_on_send.py
       - name: Verify deleted reactions, profile labels and glass fallback
@@ -201,7 +234,7 @@ jobs:
             --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
       - name: Verify banner owner migration and effective font cache
         run: |
-          for suite in banner_account_isolation style_font_cache; do
+          for suite in banner_account_isolation style_font_cache cosmetics_cache; do
             python3 "Tools/tests/$suite.py" \
               --compiler-classpath "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/*" \
               --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
@@ -209,7 +242,7 @@ jobs:
       - name: Verify rich text hooks and remote account preservation
         run: |
           python3 Tools/tests/message_hook_entities.py
-          python3 Tools/tests/remote_account_preservation.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc" --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
+          python3 Tools/tests/remote_account_preservation.py
       - name: Verify upload cancellation, failure and replacement accounting
         run: pwsh -File Tools/tests/file_loader_upload.ps1
       - name: Verify native dialog ordering bridge
@@ -262,11 +295,30 @@ jobs:
           javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/uz/unnarsx/cherrygram/preferences/IconPickerSelection.java Tools/tests/IconPickerSelectionTest.java
           java -ea -cp "$RUNNER_TEMP" uz.unnarsx.cherrygram.preferences.IconPickerSelectionTest
           python3 Tools/tests/launcher_icon_switch.py
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/uz/unnarsx/cherrygram/profile/CGGiftBubble.java Tools/tests/ProfileGiftPhysicsTest.java
+          java -ea -cp "$RUNNER_TEMP" uz.unnarsx.cherrygram.profile.ProfileGiftPhysicsTest
+      - name: Verify recording and upload part boundaries
+        run: |
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/org/telegram/messenger/UploadPartPlan.java Tools/tests/UploadPartPlanTest.java
+          java -ea -cp "$RUNNER_TEMP" org.telegram.messenger.UploadPartPlanTest
+          python3 Tools/tests/isolated_plugins.py
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/me/s0nd3r/rustgram/plugins/IconPackZip.java Tools/tests/IconPackZipTest.java
+          java -ea -cp "$RUNNER_TEMP" me.s0nd3r.rustgram.plugins.IconPackZipTest
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/me/s0nd3r/rustgram/plugins/MenuCondition.java Tools/tests/MenuConditionTest.java
+          java -ea -cp "$RUNNER_TEMP" me.s0nd3r.rustgram.plugins.MenuConditionTest
+          python3 Tools/tests/file_upload_operation.py
+          python3 Tools/tests/video_note_delivery.py
+          python3 Tools/tests/video_conversion.py
+          python3 Tools/tests/video_webm.py
+          python3 Tools/tests/sticker_upload.py
+          python3 Tools/tests/video_audio_pipeline.py
+          python3 Tools/tests/avatar_upload.py
+          python3 Tools/tests/avatar_history.py
       - name: Verify notification swipes and cancellation
         run: python3 Tools/tests/notification_overlay.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify text effects and edit recovery
         run: python3 Tools/tests/chat_effects.py
-      - name: Verify chat effect localization inputs
+      - name: Verify RustGram localization inputs
         run: python3 Tools/tests/chat_effects_localization.py
       - name: Verify gentle typing animation lifecycle
         run: python3 Tools/tests/typing_effect.py
@@ -276,6 +328,10 @@ jobs:
         run: python3 Tools/tests/pending_messages.py
       - name: Verify Python module Application context
         run: python3 Tools/tests/bot_runtime_context.py
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rustgram-linkage
+          key: rustgram-linkage-kotlin-2.2.0-65d12d85
       - name: Verify downloaded Python dependencies survive host R8
         run: python3 Tools/tests/bot_runtime_linkage.py
       - name: Verify stripped JPEG reconstruction with real decoding
@@ -286,7 +342,7 @@ jobs:
         run: python3 Tools/tests/avatar_shape.py
 
   verify-media:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -297,7 +353,7 @@ jobs:
       - name: Verify media delivery and Android controls
         run: |
           failed=0
-          for suite in request_callbacks download_recovery peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes material_tones; do
+          for suite in display_refresh request_callbacks download_recovery download_ownership peer_avatar story_load reaction_load view_invalidation emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll theme_backgrounds style_palettes material_tones; do
             echo "::group::$suite"
             python3 "Tools/tests/$suite.py" || failed=1
             echo '::endgroup::'
@@ -305,7 +361,7 @@ jobs:
           exit "$failed"
 
   verify-worker:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -324,7 +380,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir dist
 
   warm-rust:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -434,7 +490,7 @@ jobs:
           retention-days: 1
 
   warm-wallet:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -525,14 +581,18 @@ jobs:
 
       - name: Read native source revisions
         id: native-tree
-        run: echo "digest=$(git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "digest=$(git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          # AVD and unrelated verification edits do not change native outputs.
+          recipe=$(sed -n '/^  warm-ndk:/,/^  verify-wamr-x86:/p' .github/workflows/build_rustgram.yml | sha256sum | cut -d ' ' -f1)
+          echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
 
       - name: Cache prebuilt NDK .so libraries
         id: ndk-so-cache
         uses: actions/cache@v4
         with:
           path: prebuilt-ndk/${{ matrix.abi }}
-          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-rust1.99.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', 'TMessagesProj/src/main/assets/WidgetSandbox/**', 'Tools/ci/verify_widget*.py', 'Tools/ci/widget-cohort.json', '.github/workflows/build_rustgram.yml') }}-${{ steps.native-tree.outputs.digest }}
+          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-rust1.99.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', 'TMessagesProj/src/main/assets/WidgetSandbox/**', 'Tools/ci/verify_widget*.py', 'Tools/ci/widget-cohort.json', 'Tools/ci/gradle_with_retry.sh', 'gradle/wrapper/gradle-wrapper.properties', 'build.gradle', 'settings.gradle') }}-${{ steps.native-tree.outputs.recipe }}-${{ steps.native-tree.outputs.digest }}
 
       - name: Init submodules on NDK cache miss
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -677,7 +737,7 @@ jobs:
               bash "TMessagesProj/jni/prebuild/build_$crate.sh"
           done
           chmod +x gradlew
-          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
+          bash Tools/ci/gradle_with_retry.sh ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -x buildPluginRuntime -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true
           mkdir -p "prebuilt-ndk/${{ matrix.abi }}"
           find TMessagesProj/build/intermediates/cxx -path "*/obj/${{ matrix.abi }}/*.so" -exec cp -v {} "prebuilt-ndk/${{ matrix.abi }}/" \;
@@ -745,7 +805,7 @@ jobs:
           retention-days: 1
 
   verify-wamr-x86:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -815,7 +875,7 @@ jobs:
         run: |
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${SDK_MANAGER}" --licenses > /dev/null || true
-          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
 
       - name: Download prebuilt Rust jniLibs
         uses: actions/download-artifact@v4
@@ -856,6 +916,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      - name: Cache pinned plugin runtime archives
+        uses: actions/cache@v4
+        with:
+          path: TMessagesProj/build/plugin-cache
+          key: rg-plugin-targets-${{ hashFiles('Tools/ci/plugin_runtime.py') }}
+
       # PRs and manual branch checks use a disposable key. Only main/master
       # pushes sign distributable APKs with the release identity.
       - name: Prepare disposable CI signing key
@@ -880,7 +946,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Prepare Telegram API credentials for manual builds
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.qa_stress
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
@@ -911,15 +977,17 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
-        run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
+        if: github.event_name == 'workflow_dispatch' && (inputs.qa_stress || inputs.qa_emulator || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
+        run: |
+          cat Tools/style-device/probe.pro Tools/style-device/stress.pro >> TMessagesProj/proguard-rules.pro
+          cp Tools/style-device/hooks/PluginProbe.kt TMessagesProj/src/main/java/me/s0nd3r/rustgram/plugins/
 
       - name: Build RustGram Release APKs
         env:
           GRADLE_OPTS: "-Xmx4g -XX:+UseParallelGC"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease :feature_bot_python:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
+          bash Tools/ci/gradle_with_retry.sh :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease :feature_bot_python:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
             -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
             -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
             -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
@@ -957,9 +1025,14 @@ jobs:
               assert len(providers) == 1, 'Missing or duplicated Firebase initialization provider'
               assert providers[0].get(ns + 'authorities') == 'me.s0nd3r.rustgram.firebaseinitprovider', 'Firebase provider package mismatch'
               assert providers[0].get(ns + 'exported') == 'false', 'Firebase initialization provider must remain private'
+              permissions = {n.get(ns + 'name') for n in root.findall('uses-permission')}
+              assert 'com.google.android.gms.permission.AD_ID' not in permissions, 'Advertising ID permission must be absent'
+              assert 'com.android.vending.BILLING' not in permissions, 'Play Store billing permission must be absent'
+              registrars = {n.get(ns + 'name', '') for n in root.findall('.//meta-data')}
+              assert all('FirebaseCrashlyticsRegistrar' not in name and 'AnalyticsConnectorRegistrar' not in name for name in registrars), 'Unexpected Firebase telemetry registrar'
               metadata = {n.get(ns + 'name'): n.get(ns + 'value') for n in root.findall('application/meta-data')}
               assert metadata.get('firebase_analytics_collection_deactivated') == 'true', 'Production Analytics privacy policy changed'
-              assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics must await saved consent'
+              assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics collection must be disabled'
               assert metadata.get('google_analytics_adid_collection_enabled') == 'false', 'Production advertising-ID policy changed'
           Path('firebase-build-evidence.json').write_text(json.dumps({
               'project_id': expected['project_id'], 'application_id': 'me.s0nd3r.rustgram',
@@ -1024,7 +1097,10 @@ jobs:
                   print("Verified release certificate:", apk)
           PY
 
-      - name: Verify chat effect labels inside release APKs
+      - name: Verify isolated plugin runtime
+        run: python3 Tools/ci/plugin_runtime.py --verify TMessagesProj_App/build/outputs/apk
+
+      - name: Verify RustGram labels inside release APKs
         run: python3 Tools/tests/chat_effects_localization.py --apk-dir TMessagesProj_App/build/outputs/apk
 
       - name: Verify Python shared dependencies inside release APKs
@@ -1078,7 +1154,9 @@ jobs:
 
       - name: Build isolated instrumentation with the disposable app key
         if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
-        run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
+        env:
+          RUSTGRAM_VERIFY_IOS_THEME: '1'
+        run: bash Tools/ci/gradle_with_retry.sh -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         with:
@@ -1087,10 +1165,90 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  stress-device:
+    if: github.event_name == 'workflow_dispatch' && inputs.stress_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Select a disposable build from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.stress_run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[1-9][0-9]{0,17}$ ]]
+          mkdir -p device-results
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/build.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$GITHUB_REF_NAME" '
+            .head_repository.full_name == $repo and .event == "workflow_dispatch" and
+            .path == ".github/workflows/build_rustgram.yml" and .conclusion == "success" and
+            (.head_branch == "codex/avd-baseline" or .head_branch == "feat/profile-cosmetics" or .head_branch == $ref)
+          ' "$RUNNER_TEMP/build.json"
+          jq --arg harness "$GITHUB_SHA" '{id, head_sha, head_branch, run_number, comparison_role: "candidate", harness: $harness}' "$RUNNER_TEMP/build.json" > device-results/build.json
+          gh run download "$RUN" --name RustGram-Release-APK --dir device-app
+      - name: Select the comparison APK
+        if: inputs.stress_base != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.stress_base }}
+          FIRST: ${{ inputs.candidate_first }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[1-9][0-9]{0,17}$ ]]
+          mkdir -p device-results/baseline
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE" > "$RUNNER_TEMP/base.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name == $repo and .event == "workflow_dispatch" and .path == ".github/workflows/build_rustgram.yml" and .conclusion == "success"' "$RUNNER_TEMP/base.json"
+          BASE_SHA="$(jq -r .head_sha "$RUNNER_TEMP/base.json")"
+          CANDIDATE_SHA="$(jq -r .head_sha "$RUNNER_TEMP/build.json")"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$CANDIDATE_SHA" > "$RUNNER_TEMP/base-compare.json"
+          jq -e '.status == "ahead" or .status == "identical"' "$RUNNER_TEMP/base-compare.json"
+          jq --arg harness "$GITHUB_SHA" '{id, head_sha, head_branch, run_number, comparison_role: "baseline", harness: $harness}' "$RUNNER_TEMP/base.json" > device-results/baseline/build.json
+          printf '%s\n' "$FIRST" > device-results/candidate-first.txt
+          gh run download "$BASE" --name RustGram-Release-APK --dir device-base
+      - name: Sign the probe and disposable APK with a fresh temporary key
+        run: bash Tools/style-device/stress-sign.sh
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          emulator-build: '15004761'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          avd-name: rustgram
+          pre-emulator-launch-script: bash Tools/style-device/stress-display.sh
+          disable-animations: false
+          emulator-options: -no-window -gpu ${{ inputs.stress_gpu == 'swiftshader' && 'swiftshader' || inputs.stress_gpu == 'lavapipe' && 'lavapipe' || 'swangle' }} -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim
+          script: python3 Tools/style-device/stress.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RustGram-AVD-Stress-${{ github.run_number }}
+          path: device-results/
+          if-no-files-found: error
+          retention-days: 14
+
   style-device:
     if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
     needs: build-android
     runs-on: ubuntu-latest
+    env:
+      RUSTGRAM_VERIFY_IOS_LANG: '1'
+      RUSTGRAM_VERIFY_IOS_THEME: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -1325,7 +1483,7 @@ jobs:
       - name: Checkout release notes
         uses: actions/checkout@v4
         with:
-          clean: false
+          path: release-notes-repo
           sparse-checkout: |
             .github/release_notes.md
           sparse-checkout-cone-mode: false
@@ -1334,8 +1492,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: RustGram 0.1.1 (Build ${{ github.run_number }})
-          body_path: .github/release_notes.md
+          name: RustGram 0.2.0 (Build ${{ github.run_number }})
+          body_path: release-notes-repo/.github/release_notes.md
           files: release-apks/**/*.apk
           fail_on_unmatched_files: true
           target_commitish: ${{ github.sha }}

@@ -1172,10 +1172,19 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
             textPaint.setTypeface(AndroidUtilities.bold());
 
             selectedCountView = new View(context) {
+                private int lastCount = -1;
+                private String lastCountText;
+                private int lastCountTextSize;
                 @Override
                 protected void onDraw(Canvas canvas) {
-                    String text = String.format("%d", Math.max(1, selectedPhotosOrder.size()));
-                    int textSize = (int) Math.ceil(textPaint.measureText(text));
+                    int count = Math.max(1, selectedPhotosOrder.size());
+                    if (count != lastCount || lastCountText == null) {
+                        lastCount = count;
+                        lastCountText = Integer.toString(count);
+                        lastCountTextSize = (int) Math.ceil(textPaint.measureText(lastCountText));
+                    }
+                    String text = lastCountText;
+                    int textSize = lastCountTextSize;
                     int size = Math.max(AndroidUtilities.dp(16) + textSize, AndroidUtilities.dp(24));
                     int cx = getMeasuredWidth() / 2;
                     int cy = getMeasuredHeight() / 2;

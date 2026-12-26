@@ -41,8 +41,19 @@ public class LockAnimationView extends LinearLayout {
             boolean incIdle;
             private final int lockColor = Theme.getColor(Theme.key_chat_messagePanelVoiceLock);
             private final int backgroundLockColor = Theme.getColor(Theme.key_chat_messagePanelVoiceLockBackground);
+            private final Paint lockOutlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint backgroundCircle = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF rectF = new RectF();
+            private final RectF rectF2 = new RectF();
+            private final Path clipPath = new Path();
 
-            @SuppressLint("DrawAllocation")
+            {
+                lockOutlinePaint.setStyle(Paint.Style.STROKE);
+                lockOutlinePaint.setStrokeCap(Paint.Cap.ROUND);
+                lockOutlinePaint.setColor(lockColor);
+                backgroundCircle.setColor(backgroundLockColor);
+            }
+
             @Override
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
@@ -66,14 +77,6 @@ public class LockAnimationView extends LinearLayout {
                     }
                 }
 
-                Paint lockOutlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                lockOutlinePaint.setStyle(Paint.Style.STROKE);
-                lockOutlinePaint.setStrokeCap(Paint.Cap.ROUND);
-                lockOutlinePaint.setColor(lockColor);
-
-                Paint backgroundCircle = new Paint(Paint.ANTI_ALIAS_FLAG);
-                backgroundCircle.setColor(backgroundLockColor);
-
                 // SIZES
                 int sizeLock = AndroidUtilities.dp2(28);
                 int sizeCircleBackground = Math.round(((sizeLock >> 1) * 150f) / 100f);
@@ -84,6 +87,7 @@ public class LockAnimationView extends LinearLayout {
                 float moveProgress = 1.0f - yAdd;
                 float lockRotation = 9 * (1f - moveProgress);
                 // SIZES
+                lockOutlinePaint.setStyle(Paint.Style.STROKE);
                 lockOutlinePaint.setStrokeWidth(strokeWidth);
                 int totalLine = sizeLockPart >> 1;
                 int sizeLine = Math.round((totalLine * 15.2f) / 100f);
@@ -92,7 +96,6 @@ public class LockAnimationView extends LinearLayout {
                 int cx = (getMeasuredWidth() >> 1) - (sizeLockPart >> 1);
                 int circleY = Math.round(heightWithLock + ((sizeLock + strokeWidth) / 2f));
 
-                RectF rectF = new RectF();
                 rectF.set(
                         cx,
                         heightWithLock,
@@ -107,7 +110,6 @@ public class LockAnimationView extends LinearLayout {
                 int sizeLockBottom = (sizeLockPart * 150) / 100;
                 int sizeCircle = ((sizeLockBottom * 25) / 100) >> 1;
                 int cx2 = (getMeasuredWidth() >> 1) - (sizeLockBottom >> 1);
-                RectF rectF2 = new RectF();
                 rectF2.set(
                         cx2,
                         startCy,
@@ -117,7 +119,7 @@ public class LockAnimationView extends LinearLayout {
                 canvas.translate(0, Math.max(-((heightWithLock - sizeLock) * (1f - moveProgress)), -(heightWithLock - sizeLock - AndroidUtilities.dpf2(6f))));
                 canvas.rotate(lockRotation, rectF2.centerX(), rectF2.centerY());
                 canvas.drawCircle(getMeasuredWidth() >> 1, circleY, sizeCircleBackground, backgroundCircle);
-                Path clipPath = new Path();
+                clipPath.rewind();
                 clipPath.addCircle(rectF2.centerX(), rectF2.centerY(), sizeCircle, Path.Direction.CW);
                 canvas.clipPath(clipPath, Region.Op.DIFFERENCE);
                 for (int i = 0; i < 2; i++) {

@@ -3,15 +3,14 @@
 
 use moka::sync::Cache;
 use std::io::Read;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const DEFAULT_WORKER_URL: &str = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
 const GRAB_THROTTLE_MS: u64 = 33; // ~30 Hz low-latency cap
 const PRESENCE_RESEND_SEC: u64 = 45; // Coalesce identical presence payloads for 45s
 const MAX_JSON_BODY_BYTES: usize = 512 * 1024;
-const MAX_BANNER_IMAGE_BYTES: usize = 3 * 1024 * 1024;
+pub(crate) const MAX_BANNER_IMAGE_BYTES: usize = 3 * 1024 * 1024;
 static BINARY_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 pub const PET_OP_GRAB: u8 = 1;
@@ -30,85 +29,150 @@ pub struct DecodedPetFrame {
     pub seq: u32,
 }
 
-#[derive(Clone, Debug)]
-struct SentPresenceRecord {
-    hash: String,
-    sent_at_sec: u64,
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct WorkerKey {
+    origin: String,
+    user_id: i64,
 }
 
-static PROFILE_CACHE: OnceLock<Cache<i64, String>> = OnceLock::new();
-static SENT_PRESENCE: OnceLock<Cache<i64, SentPresenceRecord>> = OnceLock::new();
-static SENT_BANNER_HASH: OnceLock<Cache<i64, String>> = OnceLock::new();
-static LAST_GRAB_SEND_MS: AtomicU64 = AtomicU64::new(0);
-static TOKEN_BY_USER: OnceLock<Cache<i64, String>> = OnceLock::new();
-static HTTP_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static PING_CACHE_MS: AtomicI64 = AtomicI64::new(-1);
+impl WorkerKey {
+    fn new(base_url: &str, user_id: i64) -> Option<Self> {
+        if user_id <= 0 {
+            return None;
+        }
+        Some(Self { origin: normalize_worker_base(base_url)?, user_id })
+    }
+}
 
-fn profile_cache() -> &'static Cache<i64, String> {
-    PROFILE_CACHE.get_or_init(|| {
+static LAST_GRAB_SEND_MS: AtomicU64 = AtomicU64::new(0);
+
+type WorkerCache = Cache<WorkerKey, String>;
+
+fn worker_cache(capacity: u64, seconds: u64) -> WorkerCache {
+    Cache::builder()
+        .max_capacity(capacity)
+        .time_to_live(Duration::from_secs(seconds))
+        .build()
+}
+
+fn profile_cache() -> &'static WorkerCache {
+    static CACHE: OnceLock<WorkerCache> = OnceLock::new();
+    CACHE.get_or_init(|| {
         Cache::builder()
-            .max_capacity(1024)
+            .weigher(|_k: &WorkerKey, value: &String| value.len().max(8192) as u32)
+            .max_capacity(8 * 1024 * 1024)
             .time_to_live(Duration::from_secs(45))
             .build()
     })
 }
 
-fn sent_presence() -> &'static Cache<i64, SentPresenceRecord> {
-    SENT_PRESENCE.get_or_init(|| {
-        Cache::builder()
-            .max_capacity(64)
-            .time_to_live(Duration::from_secs(120))
-            .build()
-    })
+fn sent_presence() -> &'static WorkerCache {
+    static CACHE: OnceLock<WorkerCache> = OnceLock::new();
+    CACHE.get_or_init(|| worker_cache(64, PRESENCE_RESEND_SEC))
 }
 
-fn sent_banner_hash() -> &'static Cache<i64, String> {
-    SENT_BANNER_HASH.get_or_init(|| {
-        Cache::builder()
-            .max_capacity(64)
-            .time_to_live(Duration::from_secs(300))
-            .build()
-    })
+fn sent_banner_hash() -> &'static WorkerCache {
+    static CACHE: OnceLock<WorkerCache> = OnceLock::new();
+    CACHE.get_or_init(|| worker_cache(64, 300))
 }
 
-fn token_map() -> &'static Cache<i64, String> {
-    TOKEN_BY_USER.get_or_init(|| {
-        Cache::builder()
-            .max_capacity(32)
-            .time_to_live(Duration::from_secs(12 * 3600))
-            .build()
-    })
+fn token_map() -> &'static WorkerCache {
+    static CACHE: OnceLock<WorkerCache> = OnceLock::new();
+    CACHE.get_or_init(|| worker_cache(32, 12 * 3600))
 }
 
-pub(crate) fn http_agent() -> &'static ureq::Agent {
-    HTTP_AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .user_agent("RustGram-Android/13.2.2")
-            .timeout_connect(Duration::from_secs(6))
-            .timeout_read(Duration::from_secs(25))
-            .timeout_write(Duration::from_secs(25))
-            .build()
-    })
+fn agent_builder() -> ureq::AgentBuilder {
+    ureq::AgentBuilder::new()
+        .user_agent("RustGram-Android/13.2.2")
+        .timeout_connect(Duration::from_secs(6))
+        .timeout_read(Duration::from_secs(25))
+        .timeout_write(Duration::from_secs(25))
 }
 
-fn is_retryable_ureq(err: &ureq::Error) -> bool {
-    match err {
-        ureq::Error::Transport(_) => true,
-        ureq::Error::Status(code, _) => *code == 429 || *code >= 500,
-    }
+// Ordinary downloads can still follow CDN redirects. Keep Worker credentials,
+// profile updates and image bodies on their configured origin only.
+pub(crate) fn http_agent(https_only: bool) -> &'static ureq::Agent {
+    static HTTP: OnceLock<ureq::Agent> = OnceLock::new();
+    static HTTPS: OnceLock<ureq::Agent> = OnceLock::new();
+    let agent = if https_only { &HTTPS } else { &HTTP };
+    agent.get_or_init(|| agent_builder().https_only(https_only).build())
+}
+
+fn worker_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| agent_builder().redirects(0).timeout(Duration::from_secs(32)).build())
 }
 
 fn call_with_retry<F>(mut op: F) -> Result<ureq::Response, ureq::Error>
 where
     F: FnMut() -> Result<ureq::Response, ureq::Error>,
 {
-    match op() {
-        Ok(r) => Ok(r),
-        Err(e) if is_retryable_ureq(&e) => {
+    let response = match op() {
+        Err(ureq::Error::Transport(_) | ureq::Error::Status(500..=599, _)) => {
             std::thread::sleep(Duration::from_millis(120));
-            op()
+            op()?
         }
-        Err(e) => Err(e),
+        result => result?,
+    };
+    // With redirects disabled ureq returns 3xx responses as Ok.
+    if !(200..300).contains(&response.status()) {
+        return Err(ureq::Error::Status(response.status(), response));
+    }
+    Ok(response)
+}
+
+fn invalidate_session(key: &WorkerKey, stale_token: &str) {
+    // A delayed 401 from an older request must not revoke the new session.
+    use moka::ops::compute::{CompResult, Op};
+    let result = token_map().entry_by_ref(key).and_compute_with(|entry| {
+        if entry.is_some_and(|cached| cached.value().as_str() != stale_token) {
+            Op::Nop
+        } else {
+            Op::Remove
+        }
+    });
+    if !matches!(result, CompResult::Unchanged(_)) {
+        sent_banner_hash().invalidate(key);
+        sent_presence().invalidate(key);
+        profile_cache().invalidate(key);
+    }
+}
+
+pub(crate) fn invalidate_session_token(base_url: &str, user_id: i64, stale_token: &str) {
+    if let Some(key) = WorkerKey::new(base_url, user_id) {
+        invalidate_session(&key, stale_token);
+    }
+}
+
+fn authorized_call<F>(key: &WorkerKey, token: &str, op: F) -> Option<ureq::Response>
+where
+    F: FnMut(&str) -> Result<ureq::Response, ureq::Error>,
+{
+    call_with_refresh(key, token, op, || register_session_token(&key.origin, key.user_id, ""))
+}
+
+fn call_with_refresh<F>(
+    key: &WorkerKey,
+    token: &str,
+    mut op: F,
+    renew: impl FnOnce() -> Option<String>,
+) -> Option<ureq::Response>
+where
+    F: FnMut(&str) -> Result<ureq::Response, ureq::Error>,
+{
+    match call_with_retry(|| op(token)) {
+        Ok(response) => return Some(response),
+        Err(ureq::Error::Status(401, _)) => invalidate_session(key, token),
+        Err(_) => return None,
+    }
+    let fresh = renew()?;
+    match call_with_retry(|| op(&fresh)) {
+        Ok(response) => Some(response),
+        Err(ureq::Error::Status(401, _)) => {
+            invalidate_session(key, &fresh);
+            None
+        }
+        Err(_) => None,
     }
 }
 
@@ -126,13 +190,6 @@ fn read_string_capped(resp: ureq::Response, max_bytes: usize) -> Option<String> 
     String::from_utf8(bytes).ok()
 }
 
-fn now_epoch_sec() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -140,29 +197,41 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn normalize_worker_base(raw: &str) -> String {
-    let trimmed = raw.trim().trim_end_matches('/');
-    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-        trimmed.to_string()
-    } else if trimmed.is_empty() {
-        DEFAULT_WORKER_URL.to_string()
-    } else {
-        format!("https://{trimmed}")
+fn normalize_worker_base(raw: &str) -> Option<String> {
+    // The Android caller supplies an HTTPS origin. Reject paths before URL
+    // normalization so that a path such as /a/.. cannot become a valid origin.
+    let raw = raw.trim();
+    if !raw.get(..8)?.eq_ignore_ascii_case("https://") {
+        return None;
     }
+    let authority = raw[8..].strip_suffix('/').unwrap_or(&raw[8..]);
+    if authority.is_empty() || authority.ends_with(':') || !authority.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
+    }) {
+        return None;
+    }
+    let parsed = worker_agent().get(raw).request_url().ok()?;
+    let url = parsed.as_url();
+    if url.host_str().is_none() || url.port() == Some(0) {
+        return None;
+    }
+    Some(url.origin().ascii_serialization())
 }
 
-pub fn build_pet_room_ws_url(base_url: &str, uid_a: i64, uid_b: i64, token: &str) -> String {
-    let base = normalize_worker_base(base_url);
-    let ws_base = if let Some(rest) = base.strip_prefix("https://") {
-        format!("wss://{rest}")
-    } else if let Some(rest) = base.strip_prefix("http://") {
-        format!("ws://{rest}")
-    } else {
-        format!("wss://{base}")
-    };
-    let lo = uid_a.min(uid_b);
-    let hi = uid_a.max(uid_b);
-    format!("{ws_base}/v1/pet-room/{lo}_{hi}?token={token}")
+fn valid_token(token: &str) -> bool {
+    (1..=4096).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_graphic())
+}
+
+pub fn build_pet_room_ws_url(base_url: &str, uid_a: i64, uid_b: i64, token: &str) -> Option<String> {
+    if uid_a <= 0 || uid_b <= 0 || !valid_token(token) {
+        return None;
+    }
+    let base = normalize_worker_base(base_url)?;
+    let mut url = worker_agent().get(&base).request_url().ok()?.as_url().clone();
+    url.set_scheme("wss").ok()?;
+    url.set_path(&format!("/v1/pet-room/{}_{}", uid_a.min(uid_b), uid_a.max(uid_b)));
+    url.query_pairs_mut().append_pair("token", token);
+    Some(url.into())
 }
 
 pub fn fnv1a_hex(input: &str) -> String {
@@ -241,54 +310,38 @@ pub fn extract_json_number_field(json: &str, key: &str) -> Option<f64> {
 }
 
 pub fn register_session_token(base_url: &str, user_id: i64, cached_token: &str) -> Option<String> {
-    if user_id <= 0 {
-        return None;
-    }
-    if !cached_token.is_empty() {
-        token_map().insert(user_id, cached_token.to_string());
-        return Some(cached_token.to_string());
-    }
-    if let Some(existing) = token_map().get(&user_id) {
-        if !existing.is_empty() {
-            return Some(existing);
+    let key = WorkerKey::new(base_url, user_id)?;
+    let url = format!("{}/v1/auth/register", key.origin);
+    // Concurrent banner and presence updates must share one registration. The
+    // resident session may already have been renewed after Kotlin read prefs.
+    token_map().optionally_get_with(key, || {
+        if valid_token(cached_token) {
+            return Some(cached_token.to_owned());
         }
-    }
-    let url = format!("{}/v1/auth/register", normalize_worker_base(base_url));
-    let body = format!("{{\"user_id\":{user_id}}}");
-    let resp = match call_with_retry(|| {
-        http_agent()
-            .post(&url)
-            .set("Content-Type", "application/json")
-            .send_string(&body)
-    }) {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("rustgram_sync auth/register failed: {e}");
-            return None;
-        }
-    };
-    let txt = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
-    let tok = extract_json_string_field(&txt, "session_token")?;
-    token_map().insert(user_id, tok.clone());
-    Some(tok)
+        let body = format!("{{\"user_id\":{user_id}}}");
+        let resp = call_with_retry(|| {
+            worker_agent()
+                .post(&url)
+                .set("Content-Type", "application/json")
+                .send_string(&body)
+        })
+        .ok()?;
+        let txt = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
+        let parsed: serde_json::Value = serde_json::from_str(&txt).ok()?;
+        let token = parsed.get("session_token")?.as_str()?;
+        valid_token(token).then(|| token.to_owned())
+    })
 }
 
 pub fn check_worker_health(base_url: &str) -> i64 {
-    let start = now_epoch_ms();
-    let url = format!("{}/v1/health", normalize_worker_base(base_url));
-    let ok = match call_with_retry(|| http_agent().get(&url).call()) {
-        Ok(r) => r.status() == 200,
-        Err(e) => {
-            log::warn!("rustgram_sync health check failed: {e}");
-            false
-        }
+    let Some(origin) = normalize_worker_base(base_url) else {
+        return -1;
     };
-    if ok {
-        let rtt = (now_epoch_ms().saturating_sub(start)).max(1) as i64;
-        PING_CACHE_MS.store(rtt, Ordering::Relaxed);
-        rtt
-    } else {
-        -1
+    let start = Instant::now();
+    let url = format!("{origin}/v1/health");
+    match call_with_retry(|| worker_agent().get(&url).call()) {
+        Ok(response) if response.status() == 200 => start.elapsed().as_millis().max(1) as i64,
+        _ => -1,
     }
 }
 
@@ -308,46 +361,42 @@ fn detect_banner_content_type(image_bytes: &[u8]) -> &'static str {
     }
 }
 
-pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_json: &str) -> bool {
-    if user_id <= 0 || token.is_empty() {
+fn sync_json_if_changed(
+    key: WorkerKey,
+    token: &str,
+    endpoint: &str,
+    cache: &WorkerCache,
+    dedup_key: &str,
+    payload: &str,
+) -> bool {
+    if !valid_token(token) || payload.is_empty() || payload.len() > MAX_JSON_BODY_BYTES {
         return false;
     }
-    let hash = fnv1a_hex(banner_json);
-    if let Some(prev) = sent_banner_hash().get(&user_id) {
-        if prev == hash {
-            return true;
-        }
+    let hash = fnv1a_hex(dedup_key);
+    if cache.get(&key).as_ref() == Some(&hash) {
+        return true;
     }
-    let url = format!("{}/v1/banner/update", normalize_worker_base(base_url));
-    let post_with_tok = |tok: &str| {
-        call_with_retry(|| {
-            http_agent()
-                .post(&url)
-                .set("Authorization", &format!("Bearer {tok}"))
-                .set("Content-Type", "application/json")
-                .send_string(banner_json)
-        })
-    };
-    let ok = match post_with_tok(token) {
-        Ok(r) => r.status() >= 200 && r.status() < 300,
-        Err(ureq::Error::Status(401, _)) => {
-            token_map().invalidate(&user_id);
-            if let Some(fresh) = register_session_token(base_url, user_id, "") {
-                matches!(post_with_tok(&fresh), Ok(r) if r.status() >= 200 && r.status() < 300)
-            } else {
-                false
-            }
-        }
-        Err(e) => {
-            log::warn!("rustgram_sync banner/update failed: {e}");
-            false
-        }
-    };
-    if ok {
-        sent_banner_hash().insert(user_id, hash);
-        profile_cache().invalidate(&user_id);
+    let url = format!("{}{endpoint}", key.origin);
+    let response = authorized_call(&key, token, |tok| {
+        worker_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {tok}"))
+            .set("Content-Type", "application/json")
+            .send_string(payload)
+    });
+    if response.is_none() {
+        return false;
     }
-    ok
+    profile_cache().invalidate(&key);
+    cache.insert(key, hash);
+    true
+}
+
+pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_json: &str) -> bool {
+    let Some(key) = WorkerKey::new(base_url, user_id) else {
+        return false;
+    };
+    sync_json_if_changed(key, token, "/v1/banner/update", sent_banner_hash(), banner_json, banner_json)
 }
 
 pub fn upload_banner_image(
@@ -358,135 +407,77 @@ pub fn upload_banner_image(
     grad2: &str,
     image_bytes: &[u8],
 ) -> Option<String> {
-    if user_id <= 0 || token.is_empty() || image_bytes.is_empty() || image_bytes.len() > MAX_BANNER_IMAGE_BYTES {
-        log::warn!(
-            "rustgram_sync banner/image invalid args uid={} tok_empty={} bytes={}",
-            user_id,
-            token.is_empty(),
-            image_bytes.len()
-        );
+    let key = WorkerKey::new(base_url, user_id)?;
+    if !valid_token(token) || image_bytes.is_empty() || image_bytes.len() > MAX_BANNER_IMAGE_BYTES {
         return None;
     }
     let content_type = detect_banner_content_type(image_bytes);
-    let url = format!("{}/v1/banner/image", normalize_worker_base(base_url));
-    let post_with_tok = |tok: &str| {
-        call_with_retry(|| {
-            http_agent()
-                .post(&url)
-                .set("Authorization", &format!("Bearer {tok}"))
-                .set("Content-Type", content_type)
-                .set("X-Gradient-1", grad1)
-                .set("X-Gradient-2", grad2)
-                .send_bytes(image_bytes)
-        })
-    };
-    let resp = match post_with_tok(token) {
-        Ok(r) => r,
-        Err(ureq::Error::Status(401, _)) => {
-            log::warn!("rustgram_sync banner/image HTTP 401 -> refreshing session token");
-            token_map().invalidate(&user_id);
-            let fresh = register_session_token(base_url, user_id, "")?;
-            match post_with_tok(&fresh) {
-                Ok(r) => r,
-                Err(e) => {
-                    log::warn!("rustgram_sync banner/image retry upload failed: {e}");
-                    return None;
-                }
-            }
-        }
-        Err(e) => {
-            log::warn!("rustgram_sync banner/image upload failed: {e}");
-            return None;
-        }
-    };
+    let url = format!("{}/v1/banner/image", key.origin);
+    let resp = authorized_call(&key, token, |tok| {
+        worker_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {tok}"))
+            .set("Content-Type", content_type)
+            .set("X-Gradient-1", grad1)
+            .set("X-Gradient-2", grad2)
+            .send_bytes(image_bytes)
+    })?;
+    profile_cache().invalidate(&key);
+    sent_banner_hash().invalidate(&key);
     let txt = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
-    profile_cache().invalidate(&user_id);
-    sent_banner_hash().invalidate(&user_id);
-    extract_json_string_field(&txt, "image_version")
+    let parsed: serde_json::Value = serde_json::from_str(&txt).ok()?;
+    let version = parsed.get("image_version")?.as_str()?;
+    (!version.is_empty()).then(|| version.to_owned())
 }
 
 pub fn download_banner_image(base_url: &str, user_id: i64, version: &str) -> Option<Vec<u8>> {
-    if user_id <= 0 {
-        return None;
+    let key = WorkerKey::new(base_url, user_id)?;
+    let url = format!("{}/v1/banner/image/{user_id}", key.origin);
+    let mut request = worker_agent().get(&url);
+    if !version.trim().is_empty() {
+        request = request.query("v", version.trim());
     }
-    let base = normalize_worker_base(base_url);
-    let url = if version.trim().is_empty() {
-        format!("{base}/v1/banner/image/{user_id}")
-    } else {
-        format!("{base}/v1/banner/image/{user_id}?v={}", version.trim())
-    };
-    let resp = match call_with_retry(|| http_agent().get(&url).call()) {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("rustgram_sync banner/image/{user_id} failed: {e}");
-            return None;
-        }
-    };
-    read_bytes_capped(resp, MAX_BANNER_IMAGE_BYTES)
+    let resp = call_with_retry(|| request.clone().call()).ok()?;
+    read_bytes_capped(resp, MAX_BANNER_IMAGE_BYTES).filter(|bytes| !bytes.is_empty())
 }
 
-pub fn sync_presence_dedup(base_url: &str, user_id: i64, token: &str, dedup_key: &str, presence_json: &str) -> bool {
-    if user_id <= 0 || token.is_empty() {
+pub fn sync_presence_dedup(
+    base_url: &str,
+    user_id: i64,
+    token: &str,
+    dedup_key: &str,
+    presence_json: &str,
+) -> bool {
+    let Some(key) = WorkerKey::new(base_url, user_id) else {
         return false;
-    }
-    let hash = fnv1a_hex(dedup_key);
-    let now = now_epoch_sec();
-    if let Some(prev) = sent_presence().get(&user_id) {
-        if prev.hash == hash && now.saturating_sub(prev.sent_at_sec) < PRESENCE_RESEND_SEC {
-            return true;
-        }
-    }
-    let url = format!("{}/v1/presence/update", normalize_worker_base(base_url));
-    let ok = match call_with_retry(|| {
-        http_agent()
-            .post(&url)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", "application/json")
-            .send_string(presence_json)
-    }) {
-        Ok(r) => r.status() >= 200 && r.status() < 300,
-        Err(e) => {
-            log::warn!("rustgram_sync presence/update failed: {e}");
-            false
-        }
     };
-    if ok {
-        sent_presence().insert(user_id, SentPresenceRecord { hash, sent_at_sec: now });
-        profile_cache().invalidate(&user_id);
-    }
-    ok
-}
-
-pub fn get_cached_profile_only(user_id: i64) -> Option<String> {
-    profile_cache().get(&user_id)
+    sync_json_if_changed(key, token, "/v1/presence/update", sent_presence(), dedup_key, presence_json)
 }
 
 pub fn fetch_profile_cached(base_url: &str, user_id: i64, force_refresh: bool) -> Option<String> {
-    if user_id <= 0 {
-        return None;
-    }
+    let key = WorkerKey::new(base_url, user_id)?;
     if !force_refresh {
-        if let Some(hit) = profile_cache().get(&user_id) {
+        if let Some(hit) = profile_cache().get(&key) {
             return Some(hit);
         }
     }
-    let url = format!("{}/v1/profile/{user_id}", normalize_worker_base(base_url));
-    let resp = match call_with_retry(|| http_agent().get(&url).call()) {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("rustgram_sync profile/{user_id} failed: {e}");
-            return None;
-        }
-    };
+    let url = format!("{}/v1/profile/{user_id}", key.origin);
+    let resp = call_with_retry(|| worker_agent().get(&url).call()).ok()?;
     let body = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
-    profile_cache().insert(user_id, body.clone());
+    if !serde_json::from_str::<serde_json::Value>(&body).ok()?.is_object() {
+        return None;
+    }
+    profile_cache().insert(key, body.clone());
     Some(body)
 }
 
 pub fn fetch_presence_batch(base_url: &str, user_ids_json: &str) -> Option<String> {
-    let url = format!("{}/v1/presence/batch", normalize_worker_base(base_url));
+    if user_ids_json.is_empty() || user_ids_json.len() > MAX_JSON_BODY_BYTES {
+        return None;
+    }
+    let url = format!("{}/v1/presence/batch", normalize_worker_base(base_url)?);
     let resp = call_with_retry(|| {
-        http_agent()
+        worker_agent()
             .post(&url)
             .set("Content-Type", "application/json")
             .send_string(user_ids_json)
@@ -663,14 +654,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn worker_origin_is_strict_and_canonical() {
+        assert_eq!(normalize_worker_base(" HTTPS://EXAMPLE.ORG:443/ ").as_deref(), Some("https://example.org"));
+        assert_eq!(normalize_worker_base("https://a.example:8080/").as_deref(), Some("https://a.example:8080"));
+        for url in [
+            "", "domain", "http://example.org", "https://name@example.org", "https://example.org:0",
+            "https://example.org/a/..", "https://example.org//", "https://example.org/?x=1",
+            "https://example.org#fragment", "https://example.org\\other", "https://example.org:65536",
+        ] {
+            assert_eq!(normalize_worker_base(url), None, "{url}");
+        }
+    }
+
+    #[test]
     fn builds_clean_ws_room_url() {
-        let u1 = build_pet_room_ws_url("https://rustgram-sync.sonderdaniil824-878.workers.dev/", 900, 123, "tok");
-        let u2 = build_pet_room_ws_url("https://rustgram-sync.sonderdaniil824-878.workers.dev", 123, 900, "tok");
+        let u1 = build_pet_room_ws_url("https://example.org/", 900, 123, "tok&v=1+").unwrap();
+        let u2 = build_pet_room_ws_url("https://example.org", 123, 900, "tok&v=1+").unwrap();
         assert_eq!(u1, u2);
-        assert_eq!(
-            u1,
-            "wss://rustgram-sync.sonderdaniil824-878.workers.dev/v1/pet-room/123_900?token=tok"
+        assert_eq!(u1, "wss://example.org/v1/pet-room/123_900?token=tok%26v%3D1%2B");
+        assert!(build_pet_room_ws_url("http://example.org", 123, 900, "tok").is_none());
+        assert!(build_pet_room_ws_url("https://example.org", 123, 900, "tok\n").is_none());
+    }
+
+    #[test]
+    fn session_and_dedup_caches_are_scoped_to_user_and_origin() {
+        let a = WorkerKey::new("https://example.org", 11).unwrap();
+        let b = WorkerKey::new("https://other.example.org", 11).unwrap();
+        let c = WorkerKey::new("https://example.org", 12).unwrap();
+        for (key, token) in [(&a, "a"), (&b, "b"), (&c, "c")] {
+            let result = register_session_token(&key.origin, key.user_id, token);
+            assert_eq!(result.as_deref(), Some(token));
+            for cache in [profile_cache(), sent_presence(), sent_banner_hash()] {
+                cache.insert(key.clone(), token.to_owned());
+            }
+        }
+        invalidate_session_token("https://EXAMPLE.ORG:443/", 11, "older");
+        assert_eq!(register_session_token(&a.origin, 11, "older").as_deref(), Some("a"));
+        for cache in [token_map(), profile_cache(), sent_presence(), sent_banner_hash()] {
+            assert_eq!(cache.get(&a).as_deref(), Some("a"));
+        }
+        invalidate_session_token("https://EXAMPLE.ORG:443/", 11, "a");
+        for cache in [token_map(), profile_cache(), sent_presence(), sent_banner_hash()] {
+            assert_eq!(cache.get(&a), None);
+            assert_eq!(cache.get(&b).as_deref(), Some("b"));
+            assert_eq!(cache.get(&c).as_deref(), Some("c"));
+        }
+    }
+
+    #[test]
+    fn only_unauthorized_refreshes_and_only_once() {
+        let key = WorkerKey::new("https://example.org", 13).unwrap();
+        for status in [302, 403, 429] {
+            let response = call_with_refresh(
+                &key,
+                "session",
+                |_| Ok(ureq::Response::new(status, "Refused", "").unwrap()),
+                || panic!("unexpected token refresh after {status}"),
+            );
+            assert!(response.is_none());
+        }
+        let mut seen = Vec::new();
+        let result = call_with_refresh(
+            &key,
+            "old",
+            |token| {
+                seen.push(token.to_owned());
+                let response = ureq::Response::new(401, "Unauthorized", "").unwrap();
+                Err(ureq::Error::Status(401, response))
+            },
+            || register_session_token(&key.origin, key.user_id, "new"),
         );
+        assert!(result.is_none());
+        assert_eq!(seen, ["old", "new"]);
+        assert!(token_map().get(&key).is_none());
     }
 
     #[test]

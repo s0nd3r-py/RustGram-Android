@@ -42,24 +42,32 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
     @Override protected CharSequence getTitle() { return getString(R.string.RG_ChatEffects); }
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium), getString(R.string.RG_LocalPremiumInfo))
+        items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium))
                 .setChecked(RustChatEffectsConfig.localPremium()));
         if (RustChatEffectsConfig.localPremium()) {
             items.add(SettingsHelper.asTextDetail(2, 0, getString(R.string.RG_LocalStatus), getString(R.string.RG_LocalOnly)));
             items.add(UItem.asButton(3, getString(R.string.RG_ClearLocalStatus)));
         }
-        items.add(UItem.asShadow(getString(R.string.RG_PremiumLimits)));
+        items.add(SettingsHelper.asSwitchCG(8, "Скрывать рекламу в каналах")
+                .setChecked(RustChatEffectsConfig.hideAds()));
+        items.add(UItem.asShadow(null));
+        items.add(UItem.asHeader(getString(R.string.RG_TypingAnimation)));
         items.add(SettingsHelper.asTextDetail(4, 0, getString(R.string.RG_TypingAnimation), typingNames()[RustChatEffectsConfig.typingStyle()]));
         items.add(UItem.asButton(5, getString(R.string.RG_TypingPreview)));
-        items.add(UItem.asShadow(getString(R.string.RG_TypingInfo)));
+        items.add(UItem.asShadow(null));
+        items.add(UItem.asHeader(getString(R.string.RG_SendAnimation)));
         items.add(SettingsHelper.asTextDetail(6, 0, getString(R.string.RG_SendAnimation), sendNames()[RustChatEffectsConfig.sendStyle()]));
         items.add(UItem.asButton(7, getString(R.string.RG_SendPreview)));
-        items.add(UItem.asShadow(getString(R.string.RG_SendAnimationInfo)));
+        items.add(UItem.asShadow(null));
     }
 
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) {
             RustChatEffectsConfig.setLocalPremium(!RustChatEffectsConfig.localPremium());
+            org.telegram.messenger.MessagesController.refreshLocalPremium();
+            refresh();
+        } else if (item.id == 8) {
+            RustChatEffectsConfig.setHideAds(!RustChatEffectsConfig.hideAds());
             org.telegram.messenger.MessagesController.refreshLocalPremium();
             refresh();
         } else if (item.id == 2) {
@@ -185,8 +193,19 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
                     sample.message = RustTextFrames.frame(getString(R.string.RG_EffectSample), style,
                             animate ? frame++ : RustTextFrames.TRANSIENT_FRAMES);
                     bubble.setMessageObject(new MessageObject(currentAccount, sample, true, false), null, false, false, false);
+                    if (frame == 1) {
+                        bubble.animate().cancel();
+                        bubble.setAlpha(0f);
+                        bubble.setTranslationY(AndroidUtilities.dp(20));
+                        bubble.setScaleX(0.94f);
+                        bubble.setScaleY(0.94f);
+                        bubble.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                                .setDuration(260)
+                                .setInterpolator(org.telegram.ui.Components.CubicBezierInterpolator.EASE_OUT_QUINT)
+                                .start();
+                    }
                     if (animate && frame <= RustTextFrames.TRANSIENT_FRAMES) {
-                        AndroidUtilities.runOnUIThread(this, 2000);
+                        AndroidUtilities.runOnUIThread(this, 420);
                     }
                 }
             };

@@ -144,7 +144,7 @@ public class LimitPreviewView extends LinearLayout implements Theme.Colorable {
 
         defaultCount = new TextView(context);
         defaultCount.setTypeface(AndroidUtilities.bold());
-        defaultCount.setText(String.format("%d", premiumLimit));
+        defaultCount.setText(Integer.toString(premiumLimit));
         defaultCount.setGravity(Gravity.CENTER_VERTICAL);
         ThemeBind.textColor(defaultCount, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
 
@@ -167,7 +167,7 @@ public class LimitPreviewView extends LinearLayout implements Theme.Colorable {
         premiumCount = new AnimatedTextView(context);
         premiumCount.setTextSize(dp(14));
         premiumCount.setTypeface(AndroidUtilities.bold());
-        premiumCount.setText(String.format("%d", premiumLimit));
+        premiumCount.setText(Integer.toString(premiumLimit));
         premiumCount.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
         setPremiumCountColor(true);
 

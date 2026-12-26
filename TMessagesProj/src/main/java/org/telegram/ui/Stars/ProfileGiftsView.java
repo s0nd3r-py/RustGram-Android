@@ -112,23 +112,30 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     /** Front bubbles sit immediately above the avatar, below profile text and controls. */
     public View getFrontLayer() {
-        if (!bubbles) return null;
+        return bubbles ? requireFrontLayer() : null;
+    }
+
+    protected final View requireFrontLayer() {
         if (frontLayer == null) {
             frontLayer = new View(getContext()) {
                 @Override
                 protected void onDraw(@NonNull Canvas canvas) {
-                    if (!canDrawGifts()) return;
-                    final float alpha = ProfileGiftsView.this.getAlpha();
-                    if (alpha < 1f) {
-                        canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * alpha));
-                    }
-                    drawBubbles(canvas, true);
-                    if (alpha < 1f) canvas.restore();
+                    drawFrontLayer(canvas);
                 }
             };
             frontLayer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
         return frontLayer;
+    }
+
+    protected void drawFrontLayer(@NonNull Canvas canvas) {
+        if (!canDrawGifts()) return;
+        final float alpha = getAlpha();
+        if (alpha < 1f) {
+            canvas.saveLayerAlpha(0, 0, frontLayer.getWidth(), frontLayer.getHeight(), (int) (0xFF * alpha));
+        }
+        drawBubbles(canvas, true);
+        if (alpha < 1f) canvas.restore();
     }
 
     @Override
@@ -194,6 +201,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     }
 
     public void setExpandCoords(float y) {
+        if (this.expandY == y) return;
         this.expandY = y;
         invalidate();
     }
@@ -713,6 +721,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         final boolean attach = isEffectivelyVisible();
         if (emojiObserversAttached == attach) return;
         emojiObserversAttached = attach;
+        onGiftVisibilityChanged(attach);
         for (Gift gift : gifts) {
             if (gift.emojiDrawable == null) continue;
             if (attach) gift.emojiDrawable.addView(this);
@@ -734,13 +743,16 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     private VelocityTracker spinTracker;
 
     public void setRenderingPaused(boolean paused) {
+        if (renderingPaused == paused) return;
         renderingPaused = paused;
         if (paused) stopOrbitInteraction();
         syncEmojiObservers();
         invalidate();
     }
 
-    private boolean isEffectivelyVisible() {
+    protected void onGiftVisibilityChanged(boolean visible) { }
+
+    protected final boolean isEffectivelyVisible() {
         if (renderingPaused || !headerVisible || !active || !isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE || getAlpha() <= 0f) return false;
         for (android.view.ViewParent parent = getParent(); parent instanceof View; parent = parent.getParent()) {
             if (((View) parent).getAlpha() <= 0f) return false;
@@ -754,11 +766,11 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     /** Call when the profile header changes an ancestor's alpha. */
     public void onHeaderVisibilityChanged(boolean visible) {
+        if (headerVisible == visible) return;
         headerVisible = visible;
         if (!isEffectivelyVisible()) stopOrbitInteraction();
         syncEmojiObservers();
         invalidate();
-        if (frontLayer != null) frontLayer.invalidate();
     }
 
     private void stopOrbitInteraction() {

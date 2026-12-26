@@ -20,6 +20,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -30,16 +31,22 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Runs in the installed target process. Only the instrumentation APK contains fixtures. */
 public final class StyleProbe extends Instrumentation {
@@ -89,8 +96,1035 @@ public final class StyleProbe extends Instrumentation {
     private String argumentFailure;
     private long qaStarted;
 
+    // A standalone instrumentation APK controls the disposable AVD. There is no
+    // launcher, test account or debug command handler in the production client.
+    private boolean stress;
+    private boolean baseline;
+    private boolean iosLangFixture;
+    private boolean iosThemeFixture;
+    private static final String STARS = "org.telegram.tgnet.tl.TL_stars$";
+    private static final String APPEARANCE = "uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig";
+    private static final String RV = "androidx.recyclerview.widget.RecyclerView";
+    private byte[] fixturePreview;
+    private final Object[] stickerDocs = new Object[5];
+
+    private void sync(String op, String name, int... coords) throws Exception {
+        mark("avd-" + op + "-" + name);
+        File temp = new File(output, "pending"), ready = new File(output, "ready");
+        try (PrintWriter pw = new PrintWriter(temp)) {
+            pw.print(op + " " + name);
+            for (int pos : coords) pw.print(" " + pos);
+        }
+        require(temp.renameTo(ready));
+        File ack = new File(output, "ack-" + op + "-" + name);
+        long deadline = SystemClock.uptimeMillis() + 100_000;
+        while (!ack.exists()) {
+            if (SystemClock.uptimeMillis() > deadline) throw new ProbeFailure("No host acknowledgement at " + stage);
+            SystemClock.sleep(70);
+        }
+    }
+
+    // Shell input swipe can be delivered as a tap when the software renderer
+    // stalls longer than the gesture. Dispatch every MOVE through the real
+    // activity on its main thread. Do not call scrollTo or mutate the slider.
+    private void dragWindow(float x1, float y1, float x2, float y2, int duration) throws Exception {
+        final long[] down = new long[1];
+        for (int i = 0; i <= 8; i++) {
+            final int step = i;
+            if (step > 0) {
+                long wait = down[0] + (duration * step) / 8 - SystemClock.uptimeMillis();
+                if (wait > 0) SystemClock.sleep(wait);
+            }
+            main(() -> {
+                long time = SystemClock.uptimeMillis();
+                if (step == 0) down[0] = time;
+                float mix = step / 8f;
+                int action = step == 0 ? MotionEvent.ACTION_DOWN : step == 8 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+                MotionEvent input = MotionEvent.obtain(down[0], time, action, x1 + mix * (x2 - x1), y1 + mix * (y2 - y1), 0);
+                input.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                try { activity.dispatchTouchEvent(input); } finally { input.recycle(); }
+            });
+        }
+    }
+
+    private void stressScroll(Object expected, String scenario) throws Exception {
+        View decor = activity.getWindow().getDecorView();
+        float x = decor.getWidth() * .64f, low = decor.getHeight() * .78f, high = decor.getHeight() * .26f;
+        for (int i = 1; i <= 3; i++) {
+            main(() -> require(top() == expected));
+            String name = scenario + "-" + i;
+            sync("start", name);
+            for (int j = 0; j < 12; j++) {
+                dragWindow(x, j < 6 ? low : high, x, j < 6 ? high : low, 200);
+                main(() -> require(top() == expected));
+            }
+            sync("end", name);
+        }
+    }
+
+    private void stressClose(Object page) throws Exception {
+        main(() -> {
+            require(top() == page);
+            require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page, true));
+        });
+        awaitNavigationIdle("exit");
+        main(() -> require(top() != page));
+    }
+
+    private Object screen(String cls, Class<?> argType, Object arg) throws Exception {
+        Object[] page = new Object[1];
+        main(() -> {
+            page[0] = argType == null ? type(cls).getConstructor().newInstance()
+                    : type(cls).getConstructor(argType).newInstance(arg);
+            present(page[0]);
+        });
+        awaitNavigationIdle("enter");
+        main(() -> require(top() == page[0]));
+        return page[0];
+    }
+
+    private void stressChat() throws Exception {
+        Object[] page = new Object[2];
+        main(() -> {
+            Class<?> tabs = type(UI + "MainTabsActivity");
+            page[0] = tabs.getConstructor().newInstance();
+            page[1] = tabs.getMethod("prepareDialogsActivity", Bundle.class).invoke(page[0], new Bundle());
+            present(page[0]);
+        });
+        settle();
+        main(() -> require(hasAdaRows((View) base.getMethod("getFragmentView").invoke(page[1]), false)));
+        sync("snapshot", "dialogs-initial");
+        stressScroll(page[0], "dialogs");
+        for (int round = 0; round <= 3; round++) {
+            if (round > 0) sync("start", "chat-" + round);
+            for (int k = 0; k < (round == 0 ? 1 : 5); k++) {
+                Bundle args = new Bundle();
+                args.putLong("user_id", ADA);
+                Object chat = screen(UI + "ChatActivity", Bundle.class, args);
+                require(awaitHistory(chat));
+                if (round == 0) {
+                    sync("snapshot", "chat-media");
+                    stressScroll(chat, "chat-scroll");
+                }
+                SystemClock.sleep(175);
+                stressClose(chat);
+                SystemClock.sleep(160);
+            }
+            if (round > 0) sync("end", "chat-" + round);
+        }
+        stressClose(page[0]);
+    }
+
+    private void stressThemes() throws Exception {
+        Object page = screen(UI + "ThemeActivity", int.class, 0);
+        settle();
+        sync("snapshot", "theme-initial");
+        stressScroll(page, "themes");
+        for (int i = 1; i <= 3; i++) {
+            sync("start", "switch-" + i);
+            for (String id : new String[]{"ios_coral", "ios_graphite", "ios_lavender", "ios_blue"}) {
+                main(() -> theme.getMethod("applyColorScheme", String.class, base, View.class, boolean.class)
+                        .invoke(null, id, page, null, false));
+                SystemClock.sleep(540);
+                main(() -> require(top() == page && id.equals(theme.getMethod("selectedPickerId").invoke(null))));
+            }
+            sync("end", "switch-" + i);
+        }
+        for (int i = 1; i <= 3; i++) {
+            final int attempt = i;
+            mark("radius-prepare-" + i);
+            int[] coords = new int[3];
+            main(() -> {
+                int position = (int) field(page, "bubbleRadiusRow");
+                require(position >= 0);
+                type(RV).getMethod("scrollToPosition", int.class).invoke(field(page, "listView"), position);
+            });
+            settle();
+            // Keep the thumb near the same screen coordinate even when the row
+            // moved between versions. Re-read bounds after scrolling and layout.
+            main(() -> {
+                View list = (View) field(page, "listView");
+                Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
+                        .invoke(list, (int) field(page, "bubbleRadiusRow"));
+                Object row = type(RV + "$ViewHolder").getField("itemView").get(holder);
+                // Both APKs use a single child. Its private field can move or be renamed by R8.
+                require(row instanceof ViewGroup && ((ViewGroup) row).getChildCount() == 1);
+                View bar = ((ViewGroup) row).getChildAt(0);
+                int[] location = new int[2];
+                bar.getLocationOnScreen(location);
+                int target = Math.round(activity.getWindow().getDecorView().getHeight() * .47f);
+                int dy = location[1] + bar.getHeight() / 2 - target;
+                if (Math.abs(dy) > dp(3)) list.scrollBy(0, dy);
+            });
+            settle();
+            main(() -> {
+                Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
+                        .invoke(field(page, "listView"), (int) field(page, "bubbleRadiusRow"));
+                Object row = type(RV + "$ViewHolder").getField("itemView").get(holder);
+                // Both APKs use a single child. Its private field can move or be renamed by R8.
+                require(row instanceof ViewGroup && ((ViewGroup) row).getChildCount() == 1);
+                View bar = ((ViewGroup) row).getChildAt(0);
+                Rect rect = new Rect();
+                require(bar.getGlobalVisibleRect(rect) && rect.width() > dp(90));
+                require(top() == page && bar.isShown() && rect.height() >= dp(20));
+                // The left edge is reserved for Telegram’s back gesture.
+                coords[0] = rect.left + dp(84);
+                coords[1] = rect.centerY();
+                coords[2] = rect.right - dp(attempt == 2 ? 155 : 40);
+            });
+            int before = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
+            mark("slider-" + coords[0] + "-" + coords[1] + "-" + coords[2]);
+            if (i == 1) sync("snapshot", "radius-ready");
+            sync("start", "radius-" + i);
+            for (int j = 0; j < 7; j++) {
+                dragWindow(coords[j % 2 == 0 ? 0 : 2], coords[1], coords[j % 2 == 0 ? 2 : 0], coords[1], 320);
+            }
+            sync("end", "radius-" + i);
+            settle();
+            int after = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
+            main(() -> require(top() == page));
+            mark("radius-" + before + "-to-" + after);
+            require(after >= 0 && after <= 24 && after != before);
+        }
+        if (!baseline) stressUnifiedThemes(page);
+        stressClose(page);
+    }
+
+    private void stressUnifiedThemes(Object page) throws Exception {
+        mark("theme-unified-find");
+        final Class<?> previewType = type(UI + "Components.ThemeSmallPreviewView");
+        final Class<?> localItemType = type(UI + "DefaultThemesPreviewCell$LocalThemeItem");
+        final Field rustPresetId = localItemType.getField("presetId");
+        final Class<?> stripType = type(UI + "Components.RecyclerListView");
+        final var selectedPickerId = theme.getMethod("selectedPickerId");
+        final Object list = field(page, "listView");
+        final Class<?> recycler = type(RV);
+        final var positionOf = recycler.getMethod("getChildAdapterPosition", View.class);
+        final var holderAt = recycler.getMethod("findViewHolderForAdapterPosition", int.class);
+        final Field itemView = type(RV + "$ViewHolder").getField("itemView");
+        final Class<?> stripCell = type(UI + "DefaultThemesPreviewCell");
+        final var holder = new ViewGroup[1];
+        final String[] expected = new String[1];
+        final Rect cardBounds = new Rect();
+        final Rect dragBounds = new Rect();
+        final boolean[] forward = new boolean[1];
+        final Map<Integer, Integer> before = new HashMap<>();
+        final Map<Integer, Integer> after = new HashMap<>();
+        main(() -> recycler.getMethod("scrollToPosition", int.class).invoke(list, field(page, "themeListRow2")));
+        settle();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            main(() -> {
+                Object rowHolder = holderAt.invoke(list, field(page, "themeListRow2"));
+                if (rowHolder == null || !stripCell.isInstance(itemView.get(rowHolder))) {
+                    throw new ProbeFailure("ThemeActivity BASIC did not show its native theme row");
+                }
+                ViewGroup strip = (ViewGroup) fieldFrom(stripCell, itemView.get(rowHolder), "recyclerView");
+                Set<View> strips = new HashSet<>();
+                collectThemeStrips((View) list, stripType, previewType, strips);
+                if (strips.size() != 1 || !strips.contains(strip)) {
+                    throw new ProbeFailure("Expected one native theme carousel; found " + strips.size());
+                }
+                require(strip.getGlobalVisibleRect(dragBounds) && dragBounds.height() >= dp(42));
+                holder[0] = strip;
+                var items = (List<?>) field(fieldFrom(stripCell, itemView.get(rowHolder), "adapter"), "items");
+                int telegramItems = 0;
+                var rustItems = new HashSet<String>();
+                for (Object item : items) {
+                    String id = localItemType.isInstance(item) ? (String) rustPresetId.get(item) : null;
+                    if (id == null || id.isEmpty()) telegramItems++;
+                    else if (!rustItems.add(id)) throw new ProbeFailure("Duplicate Rust theme in picker: " + id);
+                }
+                if (telegramItems == 0 || rustItems.size() < 2) {
+                    throw new ProbeFailure("Telegram and Rust themes must share one adapter: Telegram="
+                            + telegramItems + ", Rust=" + rustItems.size());
+                }
+                for (Object preset : (List<?>) theme.getMethod("getPickerPresetItems").invoke(null)) {
+                    String id = (String) preset.getClass().getMethod("getId").invoke(preset);
+                    if (!rustItems.contains(id)) throw new ProbeFailure("Missing Rust theme in shared row: " + id);
+                }
+                forward[0] = strip.canScrollHorizontally(1);
+                require(forward[0] || strip.canScrollHorizontally(-1));
+                for (int i = 0; i < strip.getChildCount(); i++) {
+                    View card = strip.getChildAt(i);
+                    Rect visible = new Rect();
+                    if (!previewType.isInstance(card) || !card.getGlobalVisibleRect(visible)
+                            || visible.width() < dp(42) || visible.height() < dp(42)) continue;
+                    int position = (int) positionOf.invoke(strip, card);
+                    if (position < 0 || position >= items.size()) continue;
+                    Object item = items.get(position);
+                    String id = localItemType.isInstance(item) ? (String) rustPresetId.get(item) : null;
+                    if (id == null || id.isEmpty() || id.equals(selectedPickerId.invoke(null))) continue;
+                    int[] origin = new int[2];
+                    activity.getWindow().getDecorView().getLocationOnScreen(origin);
+                    cardBounds.set(visible);
+                    cardBounds.offset(origin[0], origin[1]);
+                    expected[0] = id;
+                    break;
+                }
+            });
+            if (expected[0] != null) break;
+            dragThemeStrip(dragBounds, forward[0]);
+            settle();
+        }
+        if (expected[0] == null) throw new ProbeFailure("No selectable Rust theme on the offline AVD");
+        sync("tap", "theme-unified-select", cardBounds.centerX(), cardBounds.centerY());
+        settle();
+        mark("theme-unified-selected-" + expected[0]);
+        main(() -> {
+            require(top() == page && expected[0].equals(selectedPickerId.invoke(null)));
+            Object rowHolder = holderAt.invoke(list, field(page, "themeListRow2"));
+            require(rowHolder != null && stripCell.isInstance(itemView.get(rowHolder)));
+            ViewGroup strip = holder[0] = (ViewGroup) fieldFrom(stripCell, itemView.get(rowHolder), "recyclerView");
+            require(strip.getGlobalVisibleRect(dragBounds) && dragBounds.height() >= dp(42));
+            forward[0] = strip.canScrollHorizontally(1);
+            require(forward[0] || strip.canScrollHorizontally(-1));
+            for (int i = 0; i < strip.getChildCount(); i++) {
+                View child = strip.getChildAt(i);
+                if (previewType.isInstance(child)) before.put((int) positionOf.invoke(strip, child), child.getLeft());
+            }
+            require(!before.isEmpty());
+        });
+        dragThemeStrip(dragBounds, forward[0]);
+        settle();
+        mark("theme-unified-scrolled");
+        main(() -> {
+            ViewGroup strip = holder[0];
+            require(top() == page && strip.isAttachedToWindow() && expected[0].equals(selectedPickerId.invoke(null)));
+            for (int i = 0; i < strip.getChildCount(); i++) {
+                View child = strip.getChildAt(i);
+                if (previewType.isInstance(child)) after.put((int) positionOf.invoke(strip, child), child.getLeft());
+            }
+            if (after.isEmpty() || before.equals(after)) throw new ProbeFailure("Horizontal drag did not move the theme cards");
+        });
+        sync("snapshot", "theme-unified-scrolled");
+    }
+
+    private static void collectThemeStrips(View view, Class<?> stripType, Class<?> cardType, Set<View> found) {
+        if (!view.isShown()) return;
+        if (cardType.isInstance(view) && stripType.isInstance(view.getParent())) {
+            found.add((View) view.getParent());
+        } else if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectThemeStrips(group.getChildAt(i), stripType, cardType, found);
+            }
+        }
+    }
+
+    private void dragThemeStrip(Rect bounds, boolean forward) throws Exception {
+        int left = bounds.left + dp(28), right = bounds.right - dp(28);
+        require(right - left >= dp(96));
+        dragWindow(forward ? right : left, bounds.centerY(), forward ? left : right, bounds.centerY(), 420);
+    }
+
+    // Run only from the disposable stress AVD. The host rejects this UID's
+    // non-loopback IPv4 and IPv6 traffic before instrumentation starts.
+    private void stressRadioRequests() throws Exception {
+        if (baseline) {
+            stressRadio(true, 1);
+            stressRadio(false, 2);
+            stressRadio(true, 3);
+            stressRadio(false, 4);
+            return;
+        }
+        main(this::checkOffline);
+        RadioProbe probe = new RadioProbe();
+        probe.cycle(1, true);
+        probe.cycle(3, false);
+        main(this::checkOffline);
+    }
+
+    private final class RadioProbe {
+        private final Object cm;
+        private final Map<?, ?> callbacks;
+        private final java.lang.reflect.Constructor<?> request;
+        private final java.lang.reflect.Method stats, send, cancel;
+        private static final int LOGIN = 9, QUEUED = 3, RUNNING = 5; // bit 0 is the native lease
+
+        RadioProbe() throws Exception {
+            String pkg = "org.telegram.tgnet.";
+            Class<?> connections = type(pkg + "ConnectionsManager");
+            cm = connections.getMethod("getInstance", int.class).invoke(null, 0);
+            callbacks = (Map<?, ?>) field(cm, "requestCallbacks");
+            stats = connections.getDeclaredMethod("native_getTransportStats", int.class, int.class);
+            stats.setAccessible(true);
+            request = type(pkg + "TLRPC$TL_help_getConfig").getConstructor();
+            send = connections.getMethod("sendRequest", type(pkg + "TLObject"),
+                    type(pkg + "RequestDelegate"), int.class);
+            cancel = connections.getMethod("cancelRequest", int.class, boolean.class, Runnable.class);
+        }
+
+        // [online, type, socket starts, Java admissions, live leases, token bits,
+        //  queued, running, waiting for login, reconnect timers]. Count background
+        // work separately. Never assume an empty account has no bootstrap RPCs.
+        private long[] read(int token) throws Exception {
+            long[] sample = (long[]) stats.invoke(null, 0, token);
+            if (sample == null || sample.length != 10) throw new ProbeFailure("No tgnet snapshot");
+            return sample;
+        }
+
+        private void log(String phase, long[] s) {
+            mark("tgnet-" + phase + "-online-" + s[0] + "-type-" + s[1] + "-starts-" + s[2]
+                    + "-admitted-" + s[3] + "-live-" + s[4] + "-token-bits-" + s[5]
+                    + "-queued-" + s[6] + "-running-" + s[7] + "-login-" + s[8]
+                    + "-timers-" + s[9] + "-callbacks-" + callbacks.size());
+        }
+
+        private long[] awaitState(int token, int state, boolean online) throws Exception {
+            long deadline = SystemClock.uptimeMillis() + 6_000;
+            long[] sample;
+            do {
+                sample = read(token);
+                if (sample[0] == (online ? 1 : 0) && sample[5] == state
+                        && (token == 0 || callbacks.containsKey(token) == (state != 0))) return sample;
+                SystemClock.sleep(100);
+            } while (SystemClock.uptimeMillis() < deadline);
+            log("timeout", sample);
+            throw new ProbeFailure("tgnet did not reach token state " + state + ", online=" + online);
+        }
+
+        private void retire(int token, boolean online, String phase) throws Exception {
+            CountDownLatch done = new CountDownLatch(1);
+            cancel.invoke(cm, token, false, (Runnable) done::countDown);
+            if (!done.await(5, TimeUnit.SECONDS)) throw new ProbeFailure("No cancellation callback at " + phase);
+            log(phase, awaitState(token, 0, online));
+        }
+
+        private void observe(int token, int state, long[] before, boolean online, int index) throws Exception {
+            stressRadio(online, index);
+            long[] first = awaitState(token, state, online);
+            log("start-" + index, first);
+            long start = SystemClock.uptimeMillis();
+            long lastType = first[1];
+            int changes = 0;
+            long[] s;
+            do {
+                SystemClock.sleep(250);
+                s = read(token);
+                if (s[1] != lastType) { changes++; lastType = s[1]; }
+                if (s[0] != (online ? 1 : 0) || (s[5] != state && !(state == QUEUED && s[5] == RUNNING))
+                        || !callbacks.containsKey(token)) {
+                    log("lost-" + index, s);
+                    throw new ProbeFailure("tgnet dropped fixture or network at transition " + index);
+                }
+                if (!online && (s[2] != first[2] || s[9] != 0)) {
+                    log("offline-retry-" + index, s);
+                    throw new ProbeFailure("tgnet started or scheduled a socket offline");
+                }
+            } while (SystemClock.uptimeMillis() - start < (online ? 4_250 : 1_750));
+            log("end-" + index, s);
+            long elapsed = SystemClock.uptimeMillis() - start;
+            // First connect plus 1s, 2s, 4s backoff on this logged-out DC.
+            // Allow an immediate attempt when Android changes default networks.
+            long budget = 1 + (elapsed + 999) / 1000 + changes;
+            if (online && (s[2] <= before[2] || s[2] - first[2] > budget
+                    || first[2] - before[2] > 8)) {
+                throw new ProbeFailure("Missing reconnect or retry burst at " + index);
+            }
+        }
+
+        void cycle(int index, boolean cancelLoginFirst) throws Exception {
+            long[] before = awaitState(0, 0, false);
+            log("before-" + index, before);
+            int login = 0, active = 0;
+            try {
+                login = (int) send.invoke(cm, request.newInstance(), null, 0);
+                active = (int) send.invoke(cm, request.newInstance(), null, 8); // RequestFlagWithoutLogin
+                require(login > 0 && active > 0 && login != active);
+                log("wait-" + index, awaitState(login, LOGIN, false));
+                long[] queued = awaitState(active, QUEUED, false);
+                log("queued-" + index, queued);
+                require(queued[2] == before[2] && queued[3] >= before[3] + 2 && queued[4] >= 2);
+                observe(active, QUEUED, queued, true, index);
+                awaitState(login, LOGIN, true);
+                int first = cancelLoginFirst ? login : active;
+                int second = cancelLoginFirst ? active : login;
+                retire(first, true, "online-cancel-" + index);
+                observe(second, cancelLoginFirst ? QUEUED : LOGIN, read(second), false, index + 1);
+                retire(second, false, "offline-cancel-" + index);
+                awaitState(first, 0, false);
+            } finally {
+                if (login > 0 && callbacks.containsKey(login)) cancel.invoke(cm, login, false, null);
+                if (active > 0 && callbacks.containsKey(active)) cancel.invoke(cm, active, false, null);
+            }
+        }
+    }
+
+    private void stressRadio(boolean online, int index) throws Exception {
+        String target = online ? "online" : "offline";
+        sync(target, target + "-" + index);
+        Class<?> loader = type(MESSENGER + "ApplicationLoader");
+        Class<?> connections = type("org.telegram.tgnet.ConnectionsManager");
+        Object cm = connections.getMethod("getInstance", int.class).invoke(null, 0);
+        long deadline = SystemClock.uptimeMillis() + 22_000;
+        do {
+            boolean active = (boolean) loader.getMethod("isNetworkOnline").invoke(null);
+            int state = (int) connections.getMethod("getConnectionState").invoke(cm);
+            if (active == online) {
+                mark("connectivity-" + target + "-" + index + "-state-" + state);
+                return;
+            }
+            SystemClock.sleep(400);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new ProbeFailure("Connectivity did not become " + target);
+    }
+
+    private void runStress() throws Exception {
+        mark("avd-start");
+        prepareFixtures();
+        apply(qaStyle);
+        generateMedia();
+        main(() -> { checkOffline(); seedHistory(false); seedHistory(true); });
+        settle();
+        main(() -> mark("display-hz-" + activity.getDisplay().getRefreshRate()));
+        sync("memory", "before");
+        stressChat();
+        mark("avd-settings");
+        Object center = screen(PREFS + "RustControlCenterEntry", null, null);
+        settle();
+        sync("snapshot", "settings-initial");
+        stressScroll(center, "settings");
+        stressClose(center);
+        stressThemes();
+        withOfflineSelf(this::stressProfile);
+        main(this::checkOffline);
+        stressRadioRequests();
+        settle();
+        main(() -> require(top() == settings));
+        sync("snapshot", "settings-returned");
+        sync("memory", "after");
+        if (!baseline) {
+            checkIndependent("media", () -> mark("media-" + MediaTransferProbe.run(this, activity)));
+            checkIndependent("plugins", () -> mark("avd-plugins-" +
+                    type("me.s0nd3r.rustgram.plugins.PluginProbe").getMethod("run").invoke(null)));
+            checkIndependent("ios", this::stressIosTheme);
+            checkIndependent("profile", this::stressProfileCustomization);
+            checkIndependent("palette", () -> PaletteProbe.run(this, this::mark));
+            checkIndependent("icons", () -> mark("avd-icons-" +
+                    type("me.s0nd3r.rustgram.plugins.PluginProbe").getMethod("icons").invoke(null)));
+            if (scenarioFailure != null) throw scenarioFailure;
+        }
+    }
+
+    private AssertionError scenarioFailure;
+
+    private void checkIndependent(String name, Step step) throws Exception {
+        main(this::checkOffline);
+        mark("checking-" + name);
+        try {
+            step.run();
+            mark("passed-" + name);
+        } catch (Exception | AssertionError error) {
+            Throwable cause = appFailure(error);
+            if (cause instanceof VirtualMachineError) throw (VirtualMachineError) cause;
+            java.io.StringWriter trace = new java.io.StringWriter();
+            cause.printStackTrace(new PrintWriter(trace));
+            Bundle failure = new Bundle();
+            failure.putString("failed", name);
+            failure.putString("trace", trace.toString().substring(0, Math.min(4096, trace.getBuffer().length())));
+            sendStatus(1, failure);
+            AssertionError described = new AssertionError(name + " failed at " + stage, cause);
+            if (scenarioFailure == null) scenarioFailure = described;
+            else scenarioFailure.addSuppressed(described);
+        }
+        main(this::checkOffline);
+    }
+
+    private int profileTap;
+
+    private void tapProfileControl(View target, View excluded) throws Exception {
+        int[] xy = new int[2];
+        main(() -> {
+            checkFixtureIdentity();
+            Rect visible = new Rect();
+            require(target.isShown() && target.isEnabled() && target.isClickable()
+                    && target.isAttachedToWindow() && target.getLocalVisibleRect(visible));
+            target.getLocationOnScreen(xy);
+            // A single-line TextView can use a very large scrolling layout for centered text.
+            xy[0] += visible.centerX() - target.getScrollX();
+            xy[1] += visible.centerY() - target.getScrollY();
+            require(xy[0] >= 0 && xy[0] < target.getRootView().getWidth());
+            if (excluded != null) {
+                int[] pos = new int[2];
+                excluded.getLocationOnScreen(pos);
+                require(!new Rect(pos[0], pos[1], pos[0] + excluded.getWidth(), pos[1] + excluded.getHeight())
+                        .contains(xy[0], xy[1]));
+            }
+        });
+        sync("tap", "profile-control-" + (++profileTap), xy[0], xy[1]);
+        SystemClock.sleep(120);
+        main(() -> require(top() == settings));
+    }
+
+    private ViewGroup profilePickerRoot() throws Exception {
+        Dialog sheet = (Dialog) base.getMethod("getVisibleDialog").invoke(settings);
+        require(sheet != null && sheet.isShowing() && top() == settings);
+        android.widget.ScrollView scroll = (android.widget.ScrollView) fieldFrom(type(UI + "ActionBar.BottomSheet"), sheet, "customView");
+        require(scroll.isShown() && scroll.getChildCount() == 1);
+        return (ViewGroup) scroll.getChildAt(0);
+    }
+
+    private void verifyProfileStyle(CharSequence text, android.graphics.Typeface expected) {
+        require(text instanceof android.text.Spanned && text.toString().contains("Ада"));
+        android.text.Spanned styled = (android.text.Spanned) text;
+        android.text.TextPaint paint = new android.text.TextPaint();
+        for (android.text.style.MetricAffectingSpan span : styled.getSpans(0, styled.length(), android.text.style.MetricAffectingSpan.class)) {
+            span.updateDrawState(paint);
+        }
+        require(expected != null && expected != android.graphics.Typeface.DEFAULT_BOLD && paint.getTypeface() == expected
+                && paint.getColor() == 0xfff48444 && paint.hasGlyph("Ж"));
+    }
+
+    private void stressProfileCustomization() throws Exception {
+        mark("avd-profile-gestures");
+        Class<?> cache;
+        try {
+            cache = type("me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager");
+            cache.getMethod("prepareAccount", int.class);
+            type(UI + "Cells.ThemePreviewMessagesCell").getField("TYPE_COSMETICS");
+        } catch (NoSuchMethodException | NoSuchFieldException | ClassNotFoundException olderClient) {
+            throw new ProbeFailure("Missing profile controls or R8 probe rules: " + olderClient);
+        }
+        // Preserve the absence of each key too. Do not publish, open a bot, or change a real identity.
+        Map<String, String> original = new HashMap<>();
+        for (String key : new String[]{"RG_NickFont", "RG_NickColor1", "RG_NickColor2", "RG_MyAvatarShape", "RG_BannerEffect"}) {
+            String scoped = key + "_v1_u800100";
+            original.put(scoped, config.getString(scoped, null));
+        }
+        View[] controls = new View[4]; // Display name, subtitle, avatar hit area and separate camera.
+        View[] choice = new View[4];   // Font/shape, color, Apply and message preview.
+        CharSequence[] header = new CharSequence[2];
+        Step[] restoreAvatar = new Step[1];
+        Object first = localUser.getClass().getField("first_name").get(localUser);
+        try {
+            withOfflineSelf(() -> {
+                main(() -> {
+                    checkFixtureIdentity();
+                    require(top() == settings && base.getMethod("getVisibleDialog").invoke(settings) == null);
+                    controls[0] = (View) field(settings, "titleView");
+                    controls[1] = (View) field(settings, "subtitleView");
+                    controls[2] = (View) field(settings, "avatarTouchView");
+                    controls[3] = (View) field(settings, "cameraButton");
+                    header[0] = ((TextView) controls[0]).getText();
+                    header[1] = ((TextView) controls[1]).getText();
+                    restoreAvatar[0] = bindAvatar(field(settings, "avatarView"));
+                    set(localUser, "first_name", "Ада");
+                    cache.getMethod("prepareAccount", int.class).invoke(null, 0);
+                    settings.getClass().getMethod("setInfo").invoke(settings);
+                });
+                settle();
+                sync("snapshot", "profile-controls");
+                mark("avd-profile-name-hit");
+                tapProfileControl(controls[0], controls[1]);
+                settle();
+                main(() -> {
+                    ViewGroup root = profilePickerRoot();
+                    choice[3] = find(root, type(UI + "Cells.ThemePreviewMessagesCell"));
+                    require(choice[3] != null && choice[3].isShown());
+                    int groups = 0;
+                    for (int i = 0; i < root.getChildCount(); i++) {
+                        if (root.getChildAt(i) instanceof android.widget.HorizontalScrollView scroll) {
+                            ViewGroup row = (ViewGroup) scroll.getChildAt(0);
+                            require(groups < 2 && row.getChildCount() > 1);
+                            choice[groups++] = row.getChildAt(1);
+                        }
+                    }
+                    require(groups == 2 && "Geologica".contentEquals(((TextView) choice[0]).getText()));
+                    choice[2] = root.getChildAt(root.getChildCount() - 1);
+                });
+                tapProfileControl(choice[0], null);
+                tapProfileControl(choice[1], null);
+                settle();
+                main(() -> {
+                    require(choice[0].isSelected() && choice[1].isSelected());
+                    View[] cells = (View[]) choice[3].getClass().getMethod("getCells").invoke(choice[3]);
+                    android.text.Layout layout = (android.text.Layout) fieldFrom(type(UI + "Cells.ChatMessageCell"), cells[1], "nameLayout");
+                    require(layout != null && cells[1].isShown());
+                    verifyProfileStyle(layout.getText(), ((TextView) choice[0]).getTypeface());
+                    require(java.util.Objects.equals(original.get("RG_NickFont_v1_u800100"), config.getString("RG_NickFont_v1_u800100", null)));
+                });
+                sync("snapshot", "profile-name-preview");
+                tapProfileControl(choice[2], null);
+                settle();
+                main(() -> {
+                    require("geologica".equals(config.getString("RG_NickFont_v1_u800100", null)));
+                    require("#F48444".equals(config.getString("RG_NickColor1_v1_u800100", null)));
+                    verifyProfileStyle(((TextView) controls[0]).getText(), ((TextView) choice[0]).getTypeface());
+                });
+                mark("avd-profile-avatar-hit");
+                tapProfileControl(controls[2], controls[3]);
+                settle();
+                main(() -> {
+                    ViewGroup root = profilePickerRoot();
+                    int count = 0;
+                    for (int i = 0; i < root.getChildCount(); i++) {
+                        if (root.getChildAt(i) instanceof LinearLayout row) count += row.getChildCount();
+                    }
+                    require(count == 12);
+                    choice[0] = ((ViewGroup) root.getChildAt(0)).getChildAt(3);
+                    require(!choice[0].isSelected() && choice[0].getContentDescription() != null);
+                    choice[2] = root.getChildAt(root.getChildCount() - 1);
+                });
+                tapProfileControl(choice[0], null);
+                settle();
+                main(() -> require(choice[0].isSelected()));
+                sync("snapshot", "profile-avatar-picker");
+                tapProfileControl(choice[2], null);
+                settle();
+                main(() -> {
+                    require(top() == settings && base.getMethod("getVisibleDialog").invoke(settings) == null);
+                    Object data = cache.getMethod("getSelfCosmetics", int.class).invoke(null, 0);
+                    require("hexagon".equals(data.getClass().getMethod("getAvatarShape").invoke(data)));
+                    require("geologica".equals(data.getClass().getMethod("getFont").invoke(data)));
+                    require("hexagon".equals(config.getString("RG_MyAvatarShape_v1_u800100", null)));
+                    checkFixtureIdentity();
+                });
+                sync("snapshot", "profile-style-applied");
+            });
+        } finally {
+            SharedPreferences.Editor restore = config.edit();
+            original.forEach(restore::putString);
+            boolean restored = restore.commit();
+            main(() -> {
+                checkOffline();
+                Dialog dialog = (Dialog) base.getMethod("getVisibleDialog").invoke(settings);
+                if (dialog != null && dialog.isShowing()) dialog.dismiss();
+                set(localUser, "first_name", first);
+                cache.getMethod("prepareAccount", int.class).invoke(null, 0);
+                if (restoreAvatar[0] != null) restoreAvatar[0].run();
+                if (header[0] != null) ((TextView) controls[0]).setText(header[0]);
+                if (header[1] != null) ((TextView) controls[1]).setText(header[1]);
+            });
+            require(restored);
+            original.forEach((key, value) -> require(java.util.Objects.equals(value, config.getString(key, null))));
+            mark("avd-profile-gestures-restored");
+        }
+    }
+
+    // Use real files, the Android JNI bridge and the bundled Telegram pattern. No account or network is required.
+    private void stressIosTheme() throws Exception {
+        mark("ios-import");
+        final Class<?> bridge = type("me.s0nd3r.rustgram.core.RustIosThemeBridge");
+        final Class<?> colors = type(UI + "ActionBar.Theme");
+        final Class<?> info = type(UI + "ActionBar.Theme$ThemeInfo");
+        final String slug = "fqv01SQemVIBAAAApND8LDRUhRU";
+        final int[] stops = {0xff223344, 0xff567890, 0xff678901, 0xffabcdef};
+        final File source = File.createTempFile("avd-", ".tgios-theme", getTargetContext().getCacheDir());
+        final String[] inputs = {
+            "{\"chat\":[",
+            "{\"basedOn\":\"classic\",\"chat\":{\"defaultWallpaper\":\"#332211-ccbbaa 0\"}}",
+            "name: AVD Amber\nbasedOn: nightTinted\ndark: true\nchat:\n  defaultWallpaper: " + slug +
+            " 223344 -64 567890 678901 abcdef 270 motion\n  message:\n    outgoing:\n      bubble:\n" +
+            "        withWp:\n          bgList:\n            0: c0112233\n            1: 223344\n            2: 334455\n            3: 445566\n"
+        };
+        Object parsed = null;
+        try {
+            for (int i = 0; i < inputs.length; i++) {
+                try (FileOutputStream stream = new FileOutputStream(source)) {
+                    stream.write(inputs[i].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                File output = (File) bridge.getMethod("convertIfIosTheme", File.class, String.class)
+                        .invoke(null, source, source.getName());
+                if (i == 0) {
+                    if (output != null) throw new ProbeFailure("Truncated iOS theme accepted");
+                    continue;
+                }
+                if (output == null || !output.isFile() || !output.getName().endsWith(".attheme")) {
+                    throw new ProbeFailure("iOS conversion failed for input " + i);
+                }
+                parsed = colors.getMethod("fillThemeValues", File.class, String.class, type(TL + "TL_theme"))
+                        .invoke(null, output, "AVD Amber.attheme", null);
+                if (parsed == null) throw new ProbeFailure("Android did not parse converted theme " + i);
+                if (i == 1) {
+                    android.util.SparseIntArray values = (android.util.SparseIntArray) field(parsed, "preparedColors");
+                    String[] names = {"wallpaper", "wallpaper_gradient_to1", "wallpaper_gradient_rotation"};
+                    int[] expected = {0xff332211, 0xffccbbaa, 180};
+                    for (int j = 0; j < names.length; j++) {
+                        int key = colors.getField("key_chat_" + names[j]).getInt(null);
+                        if (values.get(key, -1) != expected[j]) throw new ProbeFailure("Lost JSON " + names[j]);
+                    }
+                    Object rendered = colors.getMethod("createBackgroundDrawable", info, android.util.SparseIntArray.class,
+                            String.class, int.class, boolean.class).invoke(null, parsed, values, null, 0, true);
+                    android.graphics.drawable.Drawable gradient = (android.graphics.drawable.Drawable) field(rendered, "wallpaper");
+                    Bitmap sample = Bitmap.createBitmap(48, 96, Bitmap.Config.ARGB_8888);
+                    try {
+                        gradient.setBounds(0, 0, 48, 96);
+                        gradient.draw(new android.graphics.Canvas(sample));
+                        int top = android.graphics.Color.red(sample.getPixel(24, 3));
+                        int bottom = android.graphics.Color.red(sample.getPixel(24, 92));
+                        int left = android.graphics.Color.red(sample.getPixel(3, 48));
+                        int right = android.graphics.Color.red(sample.getPixel(44, 48));
+                        if (bottom - top < 110 || Math.abs(left - right) > 8) {
+                            throw new ProbeFailure("Wrong orientation of the rendered iOS gradient " + top + "/" + bottom);
+                        }
+                    } finally {
+                        sample.recycle();
+                    }
+                }
+            }
+        } finally {
+            source.delete();
+        }
+        final Object prepared = parsed;
+        require(slug.equals(field(prepared, "slug")) && (boolean) field(prepared, "isMotion") &&
+                (int) field(prepared, "patternIntensity") == -64 && (int) field(prepared, "patternBgGradientRotation") == 270);
+        for (int i = 0; i < stops.length; i++) {
+            String key = i == 0 ? "patternBgColor" : "patternBgGradientColor" + i;
+            if ((int) field(prepared, key) != stops[i]) throw new ProbeFailure("Wrong WLS " + key);
+        }
+        mark("ios-wallpaper");
+        CountDownLatch loaded = new CountDownLatch(1);
+        main(() -> {
+            Class<?> request = type("me.s0nd3r.rustgram.core.RustThemeRequest");
+            Object owner = request.getConstructor(int.class).newInstance(0);
+            request.getMethod("prepareWallpaper", info, Runnable.class).invoke(owner, prepared, (Runnable) loaded::countDown);
+        });
+        if (!loaded.await(15, TimeUnit.SECONDS)) throw new ProbeFailure("Bundled pattern timed out");
+        try {
+            main(() -> colors.getMethod("applyThemePreview", info).invoke(null, prepared));
+            boolean[] ready = new boolean[1];
+            long deadline = SystemClock.uptimeMillis() + 20000;
+            do {
+                main(() -> ready[0] = colors.getField("wallpaperLoadTask").get(null) == null);
+                if (ready[0]) break;
+                SystemClock.sleep(50);
+            } while (SystemClock.uptimeMillis() < deadline);
+            if (!ready[0]) throw new ProbeFailure("Preview wallpaper timed out");
+            mark("ios-chat");
+            Bundle args = new Bundle();
+            args.putLong("user_id", ADA);
+            Object chat = screen(UI + "ChatActivity", Bundle.class, args);
+            try {
+                require(awaitHistory(chat));
+                settle();
+                main(() -> {
+                    require(colors.getMethod("getActiveTheme").invoke(null) == prepared);
+                    require((boolean) colors.getMethod("isCurrentThemeDark").invoke(null));
+                    require((boolean) colors.getMethod("isWallpaperMotion").invoke(null));
+                    require((boolean) colors.getMethod("isPatternWallpaper").invoke(null));
+                    // Static bgList stops are reversed for Android's bubble shader.
+                    int[] expected = {0xff445566, 0xff334455, 0xff223344, 0xc0112233};
+                    for (int i = 0; i < expected.length; i++) {
+                        String key = "key_chat_outBubble" + (i == 0 ? "" : "Gradient" + i);
+                        int value = (int) colors.getMethod("getColor", int.class).invoke(null, colors.getField(key).getInt(null));
+                        if (value != expected[i]) throw new ProbeFailure(key + " was " + Integer.toHexString(value));
+                    }
+                    Object wallpaper = colors.getMethod("getCachedWallpaperNonBlocking").invoke(null);
+                    Object content = field(chat, "contentView");
+                    if (wallpaper == null || wallpaper != content.getClass().getMethod("getBackgroundImage").invoke(content)) {
+                        throw new ProbeFailure("Chat did not display the imported wallpaper");
+                    }
+                    if (wallpaper instanceof android.graphics.drawable.BitmapDrawable) {
+                        // Lite mode renders the gradient and mask into one bitmap before displaying it.
+                        Bitmap bitmap = ((android.graphics.drawable.BitmapDrawable) wallpaper).getBitmap();
+                        int sample = bitmap.getPixel(0, 0);
+                        boolean varied = false;
+                        for (int i = 1; i < 16; i++) {
+                            varied |= sample != bitmap.getPixel(i * bitmap.getWidth() / 16, i * bitmap.getHeight() / 16);
+                        }
+                        if (!varied) throw new ProbeFailure("Flat lite-mode wallpaper");
+                    } else {
+                        Class<?> motion = type("org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable");
+                        require(motion.isInstance(wallpaper));
+                        require(java.util.Arrays.equals(stops, (int[]) motion.getMethod("getColors").invoke(wallpaper)));
+                        require((int) motion.getMethod("getIntensity").invoke(wallpaper) == -64);
+                        Bitmap pattern = (Bitmap) motion.getMethod("getPatternBitmap").invoke(wallpaper);
+                        if (pattern == null || pattern.isRecycled()) throw new ProbeFailure("Missing bundled pattern");
+                    }
+                });
+                sync("snapshot", "ios-theme-chat");
+            } finally {
+                stressClose(chat);
+            }
+        } finally {
+            main(() -> colors.getMethod("applyPreviousTheme").invoke(null));
+            settle();
+        }
+        mark("ios-import-ok");
+    }
+
+    private Object photoDoc;
+    private Object themeDoc;
+
+    private byte[] imageBytes(Bitmap bitmap, Bitmap.CompressFormat format) throws Exception {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        require(bitmap.compress(format, 90, bytes));
+        bitmap.recycle();
+        return bytes.toByteArray();
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Object cacheDoc(int id, byte[] data, String mime, String filename) throws Exception {
+        Object doc = type(TL + "TL_document").getConstructor().newInstance();
+        set(doc, "id", 680000L + id);
+        set(doc, "date", (int) (System.currentTimeMillis() / 1000));
+        set(doc, "file_reference", new byte[0]);
+        set(doc, "dc_id", 2);
+        set(doc, "size", (long) data.length);
+        set(doc, "mime_type", mime);
+        set(doc, "flags", 1);
+        Object thumb = type(TL + "TL_photoCachedSize").getConstructor().newInstance();
+        set(thumb, "type", "m");
+        set(thumb, "w", 128);
+        set(thumb, "h", 128);
+        byte[] preview = mime.equals("image/webp") ? data : fixturePreview;
+        set(thumb, "bytes", preview);
+        set(thumb, "size", preview.length);
+        ((List) doc.getClass().getField("thumbs").get(doc)).add(thumb);
+        List attrs = (List) doc.getClass().getField("attributes").get(doc);
+        Object name = type(TL + "TL_documentAttributeFilename").getConstructor().newInstance();
+        set(name, "file_name", filename);
+        attrs.add(name);
+        if (mime.equals("image/webp")) {
+            Object info = type(TL + "TL_documentAttributeSticker").getConstructor().newInstance();
+            set(info, "alt", "⭐");
+            set(info, "stickerset", type(TL + "TL_inputStickerSetEmpty").getConstructor().newInstance());
+            attrs.add(info);
+        }
+        if (mime.startsWith("image/")) {
+            Object dims = type(TL + "TL_documentAttributeImageSize").getConstructor().newInstance();
+            set(dims, "w", 128);
+            set(dims, "h", 128);
+            attrs.add(dims);
+        }
+        Class<?> loader = type(MESSENGER + "FileLoader");
+        Object instance = loader.getMethod("getInstance", int.class).invoke(null, 0);
+        for (java.lang.reflect.Method method : loader.getMethods()) {
+            if (method.getName().equals("getPathToAttach") && method.getParameterCount() == 2
+                    && method.getParameterTypes()[1] == boolean.class && method.getParameterTypes()[0].isInstance(doc)) {
+                for (boolean force : new boolean[]{false, true}) {
+                    File target = (File) method.invoke(instance, doc, force);
+                    if (!target.isAbsolute()) continue;
+                    File parent = target.getParentFile();
+                    require(parent.isDirectory() || parent.mkdirs());
+                    try (FileOutputStream file = new FileOutputStream(target)) { file.write(data); }
+                }
+                return doc;
+            }
+        }
+        throw new ProbeFailure("Missing FileLoader.getPathToAttach");
+    }
+
+    private void generateMedia() throws Exception {
+        mark("avd-media-cache");
+        Bitmap banner = Bitmap.createBitmap(1080, 620, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(banner);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 1080, 620,
+                new int[]{0xff172764, 0xff006b9c, 0xff33b991}, null, android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawPaint(p);
+        p.setShader(null);
+        p.setColor(0x27ffffff);
+        for (int i = 0; i < 4; i++) canvas.drawCircle(900 - i * 200, i * 153, 200, p);
+        fixturePreview = imageBytes(Bitmap.createScaledBitmap(banner, 128, 128, true), Bitmap.CompressFormat.JPEG);
+        try (FileOutputStream file = new FileOutputStream(new File(output, "banner.jpg"))) {
+            file.write(imageBytes(banner, Bitmap.CompressFormat.JPEG));
+        }
+        for (int i = 0; i < stickerDocs.length; i++) {
+            Bitmap sticker = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(sticker);
+            p.setColor(Color.HSVToColor(new float[]{i * 64f, .73f, .98f}));
+            c.drawCircle(64, 64, 59, p);
+            p.setColor(Color.WHITE);
+            p.setTextSize(77);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(new String[]{"★", "✿", "♥", "✦", "☀"}[i], 64, 90, p);
+            stickerDocs[i] = cacheDoc(i, imageBytes(sticker, Bitmap.CompressFormat.WEBP_LOSSLESS), "image/webp", "star" + i + ".webp");
+        }
+        photoDoc = cacheDoc(8, fixturePreview, "image/jpeg", "Lake.jpg");
+        themeDoc = cacheDoc(9, ("chat_wallpaper=-1098545\nchat_outBubble=-4663564\nchat_inBubble=-1\n"
+                + "actionBarDefault=-14647082\n").getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "application/x-tgtheme-android", "Lake.attheme");
+    }
+
+    private void addMedia(Object message, int j) throws Exception {
+        if (j != 2 && j != 4 && j != 5) return;
+        Object media = type(TL + "TL_messageMediaDocument").getConstructor().newInstance();
+        set(media, "document", j == 2 ? photoDoc : j == 4 ? stickerDocs[1] : themeDoc);
+        set(media, "flags", 1);
+        set(message, "flags", message.getClass().getField("flags").getInt(message) | (1 << 9));
+        set(message, "media", media);
+        set(message, "message", "");
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void stressProfile() throws Exception {
+        mark("avd-profile-fixture");
+        main(() -> {
+            Class<?> controller = type(MESSENGER + "MessagesController");
+            set(localUser, "self", true);
+            controller.getMethod("putUser", type(TL + "User"), boolean.class)
+                    .invoke(controller.getMethod("getInstance", int.class).invoke(null, 0), localUser, false);
+            Class<?> appearance = type(APPEARANCE);
+            Object cfg = appearance.getField("INSTANCE").get(null);
+            appearance.getMethod("setProfileDesign", int.class).invoke(cfg, 1);
+            appearance.getMethod("setDisablePremiumStatuses", boolean.class).invoke(cfg, false);
+            appearance.getMethod("setProfileBannerMode", int.class).invoke(cfg, 1);
+            appearance.getMethod("setBannerLocalCachePath", String.class).invoke(cfg, new File(output, "banner.jpg").getAbsolutePath());
+            appearance.getMethod("setShowOtherBannersEnabled", boolean.class).invoke(cfg, true);
+            appearance.getMethod("setBannerParticleEffect", String.class).invoke(cfg, "snow");
+            try {
+                Class<?> cache = type("me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager");
+                cache.getMethod("prepareAccount", int.class).invoke(null, 0);
+            } catch (NoSuchMethodException | ClassNotFoundException olderClient) { mark("legacy-profile-cache"); }
+        });
+        Bundle args = new Bundle();
+        args.putLong("user_id", 800100L);
+        Object page = screen(UI + "ProfileActivity", Bundle.class, args);
+        settle();
+        main(() -> {
+            Class<?> stars = type(UI + "Stars.StarsController");
+            Object list = stars.getMethod("getProfileGiftsList", long.class, boolean.class)
+                    .invoke(stars.getMethod("getInstance", int.class).invoke(null, 0), 800100L, true);
+            List saved = (List) list.getClass().getField("gifts").get(list);
+            set(list, "endReached", true);
+            saved.clear();
+            for (int i = 0; i < stickerDocs.length; i++) {
+                Object row = type(STARS + "TL_savedStarGift").getConstructor().newInstance();
+                set(row, "pinned_to_top", true);
+                set(row, "unsaved", false);
+                Object gift = type(STARS + "TL_starGiftUnique").getConstructor().newInstance();
+                set(gift, "id", 99000L + i);
+                set(gift, "slug", "Lake-" + i);
+                set(gift, "title", "Lake");
+                set(gift, "sticker", stickerDocs[i]);
+                Object colors = type(STARS + "starGiftAttributeBackdrop").getConstructor().newInstance();
+                set(colors, "center_color", 0x64afb6);
+                set(colors, "edge_color", 0x135061);
+                set(colors, "text_color", 0xffffff);
+                set(colors, "pattern_color", 0x4ea3c1);
+                ((List) gift.getClass().getField("attributes").get(gift)).add(colors);
+                set(row, "gift", gift);
+                saved.add(row);
+            }
+            mark("profile-fixture-" + saved.size());
+            Object gifts = field(page, "giftsView");
+            type(UI + "Stars.ProfileGiftsView").getMethod("update").invoke(gifts);
+            require((boolean) field(page, "rustBannerVisible"));
+            mark("profile-gifts-" + gifts.getClass().getSimpleName());
+        });
+        settle();
+        sync("snapshot", "profile-nft");
+        if (!baseline) main(() -> {
+            Object layer = field(page, "giftsView");
+            List<?> bubbles = (List<?>) field(layer, "gifts");
+            int drawn = 0;
+            for (Object bubble : bubbles) {
+                if (((Number) field(bubble, "drawAlpha")).floatValue() > .05f
+                        && !((android.graphics.RectF) field(bubble, "bounds")).isEmpty()) drawn++;
+            }
+            mark("profile-nft-drawn-" + drawn + "-of-" + bubbles.size());
+            require(drawn > 0 && bubbles.size() == stickerDocs.length);
+        });
+        stressScroll(page, "profile");
+        stressClose(page);
+    }
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        baseline = args != null && "1".equals(args.getString("baseline"));
+        stress = args != null && "1".equals(args.getString("stress"));
+        iosLangFixture = args != null && "1".equals(args.getString("iosLang"));
+        iosThemeFixture = args != null && "1".equals(args.getString("iosTheme"));
         restartPhase = args == null ? null : args.getString("restart");
         try {
             if (args != null && args.containsKey("qaLane")) {
@@ -139,6 +1173,12 @@ public final class StyleProbe extends Instrumentation {
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
             mark("offline-identity-guard");
             main(this::checkOffline);
+            if (stress) {
+                runStress();
+                result.putString("probe", "stress-passed");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             if (restartPhase != null) {
                 checkRestart(app);
                 main(this::checkOffline);
@@ -155,7 +1195,7 @@ public final class StyleProbe extends Instrumentation {
                     runPaletteScreens();
                     // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
                     if (android.os.Build.VERSION.SDK_INT >= 36) {
-                        for (int style : new int[]{3, 2, 1}) {
+                        for (int style : new int[]{3, 2, 1, 0}) {
                             apply(style);
                             contactScreens(style);
                         }
@@ -184,7 +1224,7 @@ public final class StyleProbe extends Instrumentation {
         } catch (Throwable failure) {
             if (failureStage != null) stage = failureStage;
             recordFailure(stage, failure);
-            if (qaLane > 0) result.putString("failureStack", android.util.Log.getStackTraceString(failure));
+            if (qaLane > 0 || stress) result.putString("failureStack", android.util.Log.getStackTraceString(failure));
             failure = appFailure(failure);
             result.putString("probe", (qaLane > 0 && !stage.startsWith(qaPrefix()) ? qaPrefix() : "")
                     + stage + "-" + failure.getClass().getSimpleName()
@@ -332,6 +1372,416 @@ public final class StyleProbe extends Instrumentation {
             bindHeader();
         });
         settle();
+        if (iosLangFixture) {
+            iosLangFixture = false;
+            runIosLangFixture();
+        }
+        if (iosThemeFixture) {
+            iosThemeFixture = false;
+            mark("ios-theme-runtime");
+            new IosThemeProbe(this, activity, settings, output).run();
+            main(this::bindHeader);
+        }
+    }
+
+    // Invoked only by explicitly opted-in, firewalled CI builds. The fixture uses
+    // the production JNI/cache/dialog paths and never starts a language request.
+    private void runIosLangFixture() throws Exception {
+        mark("ios-lang-runtime");
+        JSONObject report = new JSONObject();
+        report.put("passed", false);
+        report.put("source", "https://translations.telegram.org/aestheticfonts/ios/settings/Settings.Title");
+        report.put("sourceKey", "Settings.Title");
+        report.put("sourceValue", "𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️");
+        report.put("fixtureType", "offline-production-jni-cache-dialog");
+        Class<?> localeClass = type(MESSENGER + "LocaleController");
+        Class<?> infoClass = type(MESSENGER + "LocaleController$LocaleInfo");
+        Class<?> bridge = type("me.s0nd3r.rustgram.core.RustIosLangBridge");
+        Class<?> preparedClass = type(bridge.getName() + "$Prepared");
+        Class<?> localizationClass = type("org.telegram.utils.localization.Localization");
+        Object locale = localeClass.getMethod("getInstance").invoke(null);
+        Object originalInfo = localeClass.getMethod("getCurrentLocaleInfo").invoke(locale);
+        Object originalOverride = field(locale, "languageOverride");
+        Locale originalDefault = Locale.getDefault();
+        SharedPreferences mainPrefs = (SharedPreferences) type(MESSENGER + "MessagesController")
+                .getMethod("getGlobalMainSettings").invoke(null);
+        SharedPreferences languagePrefs = getTargetContext().getSharedPreferences("langconfig", Context.MODE_PRIVATE);
+        Map<String, ?> mainBefore = new HashMap<>(mainPrefs.getAll());
+        Map<String, ?> languageBefore = new HashMap<>(languagePrefs.getAll());
+        Map<?, ?> dictBefore = new HashMap<>((Map<?, ?>) field(locale, "languagesDict"));
+        List<Object> staged = new ArrayList<>();
+        List<Dialog> dialogs = new ArrayList<>();
+        List<Object> pages = new ArrayList<>();
+        Throwable failure = null;
+        try {
+            main(this::checkOffline);
+            String hardware = android.os.Build.HARDWARE;
+            require("ranchu".equals(hardware) || "goldfish".equals(hardware));
+            Method ensureNative = bridge.getDeclaredMethod("ensureNative");
+            ensureNative.setAccessible(true);
+            ensureNative.invoke(null);
+            checkIosLangFormats(bridge, report);
+
+            Method prepare = bridge.getDeclaredMethod("prepare", type(TL + "TL_langPackLanguage"),
+                    List.class, String.class, int.class);
+            prepare.setAccessible(true);
+            Method byName = localizationClass.getMethod("getByResName", String.class);
+            List<Object> strings = new ArrayList<>();
+            strings.add(iosLangString("Settings.Title", "𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️"));
+            String decorated = "  Отмена ꒰ᐢ. .ᐢ꒱ﾉﾞ 👩🏽‍💻 \\n\n\t  ";
+            strings.add(iosLangString("Common.Cancel", decorated));
+            strings.add(iosLangString("Conversation.InputTextPlaceholder", "Написати (づ｡◕‿‿◕｡)づ ✨"));
+            strings.add(iosLangString("DialogList.Title", "Чати 💬"));
+            strings.add(iosLangString("Presence.online", "у мережі 🌿"));
+            // This is intentionally incompatible with Android's argument-free OK.
+            strings.add(iosLangString("Common.OK", "%d broken"));
+            Object plural = type(TL + "TL_langPackStringPluralized").getConstructor().newInstance();
+            set(plural, "key", "MediaPicker.Timer.Seconds");
+            set(plural, "flags", 31);
+            String[] categories = {"zero", "one", "two", "few", "many", "other"};
+            for (String category : categories) set(plural, category + "_value", "%d · " + category + " 👋");
+            strings.add(plural);
+            JSONArray fallbackBases = new JSONArray();
+            Object selected = null;
+            Object selectedLanguage = null;
+            for (String language : new String[] {"ru", "uk", "en"}) {
+                Object metadata = iosLangMetadata("rustgram-ci-ios-" + language);
+                Object prepared = prepare.invoke(null, metadata, strings, language, 0);
+                require(prepared != null);
+                staged.add(prepared);
+                Object values = field(prepared, "localization");
+                require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(byName.invoke(values, "Settings")));
+                require(decorated.equals(byName.invoke(values, "Cancel")));
+                require("Написати (づ｡◕‿‿◕｡)づ ✨".equals(byName.invoke(values, "TypeMessage")));
+                Object bundled = iosLangBundled(language);
+                for (String key : new String[] {"PrivacySettings", "OK"}) {
+                    String expected = (String) byName.invoke(bundled, key);
+                    require(expected != null && expected.equals(byName.invoke(values, key)));
+                }
+                require(language.equals(field(field(prepared, "localeInfo"), "baseLangCode")));
+                fallbackBases.put(language);
+                if ("en".equals(language)) { selected = prepared; selectedLanguage = metadata; }
+            }
+            report.put("baseFallbacks", fallbackBases);
+            final Object installed = selected;
+            final Object metadata = selectedLanguage;
+            Object info = field(installed, "localeInfo");
+            String localeKey = (String) infoClass.getMethod("getKey").invoke(info);
+            require(!dictBefore.containsKey(localeKey));
+            File cache = new File((String) field(info, "pathToFile"));
+            require(cache.isFile());
+            report.put("convertedCount", field(installed, "convertedCount"));
+
+            // The request is constructed without start(), so cancellation exercises
+            // staged ownership without creating MTProto traffic.
+            Object cancelledPrepared = staged.get(0);
+            File cancelledCache = new File((String) field(field(cancelledPrepared, "localeInfo"), "pathToFile"));
+            Object cancelledRequest = iosLangRequest(bridge, cancelledPrepared);
+            final int[] applied = {0};
+            final Dialog[] cancelDialog = new Dialog[1];
+            main(() -> {
+                cancelDialog[0] = iosLangDialog(iosLangMetadata("rustgram-ci-ios-cancel"), () -> applied[0]++);
+                dialogs.add(cancelDialog[0]);
+                cancelDialog[0].setOnDismissListener(dialog -> iosLangCancel(cancelledRequest));
+                require(iosLangHasText(cancelDialog[0].getWindow().getDecorView(), "iOS"));
+            });
+            settle();
+            iosLangScreenshot("ios-lang-dialog");
+            report.put("dialogIosLabel", true);
+            main(() -> {
+                View cancel = (View) cancelDialog[0].getClass().getMethod("getButton", int.class)
+                        .invoke(cancelDialog[0], DialogInterface.BUTTON_NEGATIVE);
+                require(cancel != null && cancel.performClick());
+            });
+            awaitIosLangDeleted(cancelledCache);
+            require(applied[0] == 0 && localeClass.getMethod("getCurrentLocaleInfo").invoke(locale) == originalInfo);
+            report.put("cancelCleanup", true);
+
+            Object applyRequest = iosLangRequest(bridge, installed);
+            final Dialog[] applyDialog = new Dialog[1];
+            main(() -> {
+                applyDialog[0] = iosLangDialog(metadata, () -> {
+                    try { preparedClass.getMethod("apply", int.class).invoke(installed, 0); }
+                    catch (Exception error) { throw new RuntimeException(error); }
+                });
+                dialogs.add(applyDialog[0]);
+                applyDialog[0].setOnDismissListener(dialog -> iosLangCancel(applyRequest));
+                View apply = (View) applyDialog[0].getClass().getMethod("getButton", int.class)
+                        .invoke(applyDialog[0], DialogInterface.BUTTON_POSITIVE);
+                require(apply != null && apply.performClick());
+            });
+            settle();
+            require(localeClass.getMethod("getCurrentLocaleInfo").invoke(locale) == info && cache.isFile());
+            require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(localeClass.getMethod("getString", String.class).invoke(null, "Settings")));
+            require(decorated.equals(localeClass.getMethod("getString", String.class).invoke(null, "Cancel")));
+            require("Чати 💬".equals(localeClass.getMethod("getString", String.class).invoke(null, "Chats")));
+            require("у мережі 🌿".equals(localeClass.getMethod("getString", String.class).invoke(null, "Online")));
+            report.put("applied", true);
+            Object convertedValues = field(installed, "localization");
+            for (String category : categories) {
+                String value = (String) byName.invoke(convertedValues, "Seconds_" + category);
+                require(("%d · " + category + " 👋").equals(value));
+                require(("7 · " + category + " 👋").equals(String.format(Locale.ROOT, value, 7)));
+            }
+            Method pluralString = localeClass.getMethod("formatPluralString", String.class, int.class, Object[].class);
+            for (int count : new int[] {0, 1, 2, 7, 21, 100}) {
+                String value = (String) pluralString.invoke(null, "Seconds", count, new Object[0]);
+                require(value.startsWith(count + " · ") && value.endsWith(" 👋"));
+            }
+            report.put("plurals", categories.length);
+            main(() -> {
+                Object preview = type(UI + "SettingsActivity").getConstructor().newInstance();
+                pages.add(preview);
+                present(preview);
+                Object originalSettings = settings;
+                try { settings = preview; bindHeader(); }
+                finally { settings = originalSettings; }
+            });
+            settle();
+            main(() -> require(iosLangHasText((View) base.getMethod("getFragmentView").invoke(top()),
+                    "𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️")));
+            iosLangScreenshot("ios-lang-settings");
+            report.put("settingsScreenshot", "ios-lang-settings.png");
+            main(() -> base.getMethod("finishFragment", boolean.class).invoke(pages.remove(0), false));
+            settle();
+
+            // applyLanguage's file path dispatch is the production restart/reload
+            // route for .ioslang.json. XML getLocaleFileStrings is intentionally bypassed.
+            Method reload = localeClass.getMethod("applyLanguage", infoClass, boolean.class, boolean.class, int.class);
+            main(() -> reload.invoke(locale, info, false, false, 0));
+            require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(localeClass.getMethod("getString", String.class).invoke(null, "Settings")));
+            require(decorated.equals(localeClass.getMethod("getString", String.class).invoke(null, "Cancel")));
+            report.put("cacheReload", true);
+            Method cacheReader = localeClass.getDeclaredMethod("getConvertedIosFileStrings", File.class);
+            cacheReader.setAccessible(true);
+            byte[] validCache = java.nio.file.Files.readAllBytes(cache.toPath());
+            JSONObject altered = new JSONObject(new String(validCache, java.nio.charset.StandardCharsets.UTF_8));
+            altered.getJSONObject("strings").put("OK", "%d invalid").put("UnknownRustgramProbeKey", "discard");
+            java.nio.file.Files.write(cache.toPath(), altered.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Map<?, ?> checked = (Map<?, ?>) cacheReader.invoke(null, cache);
+            require(!checked.containsKey("OK") && !checked.containsKey("UnknownRustgramProbeKey"));
+            require(decorated.equals(checked.get("Cancel")));
+            java.nio.file.Files.write(cache.toPath(), "{\"version\":1,\"strings\":{\"Settings\":\"a\",\"Settings\":\"b\"}}"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            require(((Map<?, ?>) cacheReader.invoke(null, cache)).isEmpty());
+            java.nio.file.Files.write(cache.toPath(), validCache);
+            report.put("cacheValidation", true);
+        } catch (Throwable error) {
+            failure = error;
+            report.put("failure", android.util.Log.getStackTraceString(error));
+        } finally {
+            try {
+                main(() -> {
+                    for (Dialog dialog : dialogs) if (dialog.isShowing()) dialog.dismiss();
+                    for (int i = pages.size() - 1; i >= 0; i--)
+                        base.getMethod("finishFragment", boolean.class).invoke(pages.get(i), false);
+                    localeClass.getMethod("applyLanguage", infoClass, boolean.class, boolean.class, int.class)
+                            .invoke(locale, originalInfo, false, false, 0);
+                    privateSet(locale, "languageOverride", originalOverride);
+                    Locale.setDefault(originalDefault);
+                    for (Object prepared : staged) {
+                        Object info = field(prepared, "localeInfo");
+                        String key = (String) infoClass.getMethod("getKey").invoke(info);
+                        if (((Map<?, ?>) field(locale, "languagesDict")).containsKey(key)) {
+                            require((Boolean) localeClass.getMethod("deleteLanguage", infoClass, int.class).invoke(locale, info, 0));
+                        }
+                        Method discard = preparedClass.getDeclaredMethod("discard");
+                        discard.setAccessible(true);
+                        discard.invoke(prepared);
+                    }
+                    restoreIosLangPreference(mainPrefs, mainBefore, "language");
+                    for (String key : new String[] {"locales", "remote", "unofficial"})
+                        restoreIosLangPreference(languagePrefs, languageBefore, key);
+                    checkOffline();
+                });
+                settle();
+                main(this::bindHeader);
+                for (Object prepared : staged)
+                    awaitIosLangDeleted(new File((String) field(field(prepared, "localeInfo"), "pathToFile")));
+                require(localeClass.getMethod("getCurrentLocaleInfo").invoke(locale) == originalInfo);
+                require(originalDefault.equals(Locale.getDefault()));
+                require(dictBefore.equals(field(locale, "languagesDict")));
+                require(java.util.Objects.equals(originalOverride, field(locale, "languageOverride")));
+                report.put("restored", true);
+            } catch (Throwable restoreFailure) {
+                report.put("restoreFailure", android.util.Log.getStackTraceString(restoreFailure));
+                if (failure == null) failure = restoreFailure; else failure.addSuppressed(restoreFailure);
+            }
+            report.put("passed", failure == null);
+            try (PrintWriter writer = new PrintWriter(new File(output, "ios-lang-runtime.json"), "UTF-8")) {
+                writer.print(report.toString(2));
+            }
+        }
+        if (failure instanceof Exception) throw (Exception) failure;
+        if (failure instanceof Error) throw (Error) failure;
+        if (failure != null) throw new RuntimeException(failure);
+        mark("ios-lang-runtime-passed-restored");
+    }
+
+    private Object iosLangString(String key, String value) throws Exception {
+        Object item = type(TL + "TL_langPackString").getConstructor().newInstance();
+        set(item, "key", key);
+        set(item, "value", value);
+        return item;
+    }
+
+    private Object iosLangMetadata(String code) throws Exception {
+        Object language = type(TL + "TL_langPackLanguage").getConstructor().newInstance();
+        set(language, "lang_code", code);
+        set(language, "plural_code", "");
+        set(language, "base_lang_code", "");
+        set(language, "name", "Aesthetic fonts (CI fixture)");
+        set(language, "native_name", "Aesthetic fonts (CI fixture)");
+        set(language, "strings_count", 7);
+        set(language, "translated_count", 7);
+        set(language, "translations_url", "https://translations.telegram.org/aestheticfonts/ios/");
+        return language;
+    }
+
+    private Object iosLangBundled(String language) throws Exception {
+        Class<?> builderClass = type("org.telegram.utils.localization.Localization$Builder");
+        Object builder = builderClass.getConstructor().newInstance();
+        Class<?> utils = type("org.telegram.localization.LocalizationUtils");
+        String asset = (String) utils.getMethod("getLocalizationAsset", Locale.class).invoke(null, new Locale(language));
+        require(asset != null);
+        builderClass.getMethod("addResLocalizationIfAbsent", Context.class, String.class).invoke(builder, getTargetContext(), asset);
+        builderClass.getMethod("addResLocalizationIfAbsent", Context.class, String.class).invoke(builder, getTargetContext(), "localization_en.bin");
+        return builderClass.getMethod("build").invoke(builder);
+    }
+
+    private Object iosLangRequest(Class<?> bridge, Object prepared) throws Exception {
+        Class<?> requestClass = type(bridge.getName() + "$Request");
+        java.lang.reflect.Constructor<?> constructor = requestClass.getDeclaredConstructor(int.class, String.class,
+                type(bridge.getName() + "$Callback"));
+        constructor.setAccessible(true);
+        Object request = constructor.newInstance(0, "rustgram-ci-ios", null);
+        privateSet(request, "prepared", prepared);
+        return request;
+    }
+
+    private static void iosLangCancel(Object request) {
+        try { request.getClass().getMethod("cancel").invoke(request); }
+        catch (Exception error) { throw new RuntimeException(error); }
+    }
+
+    private Dialog iosLangDialog(Object language, Runnable apply) throws Exception {
+        Object builder = type(UI + "Components.AlertsCreator").getMethod("createLanguageAlert",
+                type(UI + "LaunchActivity"), type(TL + "TL_langPackLanguage"), boolean.class, Runnable.class)
+                .invoke(null, activity, language, true, apply);
+        require(builder != null);
+        return (Dialog) builder.getClass().getMethod("show").invoke(builder);
+    }
+
+    private static boolean iosLangHasText(View view, String text) throws Exception {
+        if (view instanceof TextView && ((TextView) view).getText().toString().contains(text)) return true;
+        // Telegram's SimpleTextView and AnimatedTextView draw text directly on
+        // Canvas. Their public accessors expose the actual localized title.
+        if (!(view instanceof TextView)) {
+            try {
+                Object value = view.getClass().getMethod("getText").invoke(view);
+                if (value instanceof CharSequence && value.toString().contains(text)) return true;
+            } catch (NoSuchMethodException ignored) { }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                if (iosLangHasText(group.getChildAt(i), text)) return true;
+        }
+        return false;
+    }
+
+    private void iosLangScreenshot(String name) throws Exception {
+        Bitmap image = getUiAutomation().takeScreenshot();
+        require(image != null);
+        try (FileOutputStream stream = new FileOutputStream(new File(output, name + ".png"))) {
+            checkScreenshot(image);
+            require(image.compress(Bitmap.CompressFormat.PNG, 100, stream));
+        } finally { image.recycle(); }
+    }
+
+    private static void awaitIosLangDeleted(File file) {
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        while (file.exists() || new File(file + ".bak").exists() || new File(file + ".new").exists()) {
+            if (SystemClock.uptimeMillis() >= deadline) throw new ProbeFailure("staged language cache remains");
+            SystemClock.sleep(25);
+        }
+    }
+
+    private static void restoreIosLangPreference(SharedPreferences preferences, Map<String, ?> before, String key) {
+        SharedPreferences.Editor editor = preferences.edit();
+        if (before.containsKey(key)) editor.putString(key, (String) before.get(key)); else editor.remove(key);
+        require(editor.commit());
+    }
+
+    private void checkIosLangFormats(Class<?> bridge, JSONObject report) throws Exception {
+        Method convert = bridge.getDeclaredMethod("nativeConvert", String.class, String.class);
+        convert.setAccessible(true);
+        JSONObject source = new JSONObject(), templates = new JSONObject();
+        Map<String, Character> conversions = new LinkedHashMap<>();
+        String directives = "@sSdiuoxXfFeEgGaAcC", flags = "-+ #0,(";
+        int candidates = 0;
+        for (int c = 0; c < directives.length(); c++) {
+            char conversion = directives.charAt(c);
+            String expected = "@sS".indexOf(conversion) >= 0 ? "%s"
+                    : "diuoxX".indexOf(conversion) >= 0 ? "%d"
+                    : "aA".indexOf(conversion) >= 0 ? "%a"
+                    : "cC".indexOf(conversion) >= 0 ? "%c" : "%f";
+            for (int mask = 0; mask < 1 << flags.length(); mask++) {
+                StringBuilder selectedFlags = new StringBuilder();
+                for (int bit = 0; bit < flags.length(); bit++) if ((mask & 1 << bit) != 0) selectedFlags.append(flags.charAt(bit));
+                for (String width : new String[] {"", "12"}) for (String precision : new String[] {"", ".3"}) {
+                    String key = "Probe" + candidates++;
+                    source.put(key, "before %" + selectedFlags + width + precision + conversion + " after");
+                    templates.put(key, expected);
+                    conversions.put(key, conversion);
+                }
+            }
+        }
+        Object nativeResult = convert.invoke(null, source.toString(), templates.toString());
+        require(nativeResult instanceof String);
+        JSONObject converted = new JSONObject((String) nativeResult);
+        int checks = 0;
+        Set<Character> accepted = new HashSet<>();
+        for (Map.Entry<String, Character> entry : conversions.entrySet()) {
+            if (!converted.has(entry.getKey())) continue;
+            char conversion = entry.getValue();
+            Object[] values;
+            if ("@sS".indexOf(conversion) >= 0) values = new Object[] {"Кирилиця 👩🏽‍💻 (╯°□°）╯︵ ┻━┻"};
+            else if ("diuoxX".indexOf(conversion) >= 0) values = new Object[] {(byte) -7, (short) -7, -7, -7L, new java.math.BigInteger("-7")};
+            else if ("cC".indexOf(conversion) >= 0) values = new Object[] {'Ж', (byte) 65, (short) 65, 65};
+            else if ("aA".indexOf(conversion) >= 0) values = new Object[] {-1.25f, -1.25d};
+            else values = new Object[] {-1.25f, -1.25d, new java.math.BigDecimal("-1.25")};
+            for (Object value : values) {
+                String.format(Locale.ROOT, converted.getString(entry.getKey()), value);
+                checks++;
+            }
+            accepted.add(conversion);
+        }
+        require(accepted.size() == directives.length());
+        JSONObject explicitSource = new JSONObject(), explicitTemplates = new JSONObject();
+        explicitSource.put("Reordered", "%2$@ / %1$@");
+        explicitTemplates.put("Reordered", "%1$s %2$s");
+        explicitSource.put("Mixed", "%@ %ld %.2f %%");
+        explicitTemplates.put("Mixed", "%s %d %f %%");
+        explicitSource.put("Unicode", "  𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 👩🏽‍💻 (づ｡◕‿‿◕｡)づ \\n  ");
+        explicitTemplates.put("Unicode", "plain");
+        JSONObject explicit = new JSONObject((String) convert.invoke(null, explicitSource.toString(), explicitTemplates.toString()));
+        require("B / A".equals(String.format(Locale.ROOT, explicit.getString("Reordered"), "A", "B")));
+        require("Ж 7 1.25 %".equals(String.format(Locale.ROOT, explicit.getString("Mixed"), "Ж", 7L, 1.25d)));
+        require(explicitSource.getString("Unicode").equals(explicit.getString("Unicode")));
+        String[] invalid = {"%", "%p", "%n", "%*s", "%0$s", "%33$s", "%1$s %s", "%<s", "%#s",
+                "%--12s", "%+ 12d", "%-012d", "%0d", "%.3d", "%1025s", "%.65f", "%llf", "%l@", "%2$s", "%s %s", "%d"};
+        JSONObject rejectedSource = new JSONObject(), rejectedTemplates = new JSONObject();
+        for (int i = 0; i < invalid.length; i++) {
+            rejectedSource.put("Rejected" + i, invalid[i]);
+            rejectedTemplates.put("Rejected" + i, "%s");
+        }
+        require(new JSONObject((String) convert.invoke(null, rejectedSource.toString(), rejectedTemplates.toString())).length() == 0);
+        report.put("formatterCandidates", candidates);
+        report.put("formatterAccepted", converted.length());
+        report.put("formatterRuntimeChecks", checks + 2);
+        report.put("formatterRejected", invalid.length);
+        report.put("unicodePreserved", true);
     }
 
     // One deterministic, observational lane per disposable, firewalled emulator.
@@ -452,14 +1902,14 @@ public final class StyleProbe extends Instrumentation {
         settle();
         HashSet<Integer> captured = new HashSet<>();
         Map<String, Rect> ios = new LinkedHashMap<>();
-        for (int style : new int[]{2, 3, 1, 3, 2}) {
+        for (int style : new int[]{2, 3, 1, 0, 3, 2}) {
             apply(style);
             String name = style + "-cells-draft" + (captured.add(style) ? "" : "-return");
             mark(name + "-check");
             main(() -> {
                 require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
                         .getMethod("getFieldText").invoke(editor)));
-                if (style != 1) checkBounds(ios);
+                if (style == 2 || style == 3) checkBounds(ios);
                 else require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
             });
             capture(name, settings);
@@ -468,7 +1918,7 @@ public final class StyleProbe extends Instrumentation {
             content.removeView(cells);
             type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
         });
-        for (int style : new int[]{1, 3, 2}) {
+        for (int style : new int[]{0, 1, 3, 2}) {
             apply(style);
             capture(style + "-settings", settings);
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
@@ -649,10 +2099,10 @@ public final class StyleProbe extends Instrumentation {
 
     private void runLiveScreens() throws Exception {
         attempt("history", () -> main(() -> seedHistory(false)));
-        for (int id : new int[]{1, 3, 2}) {
+        for (int id : new int[]{0, 1, 3, 2}) {
             apply(id);
-            selectPalette(id);
-            if (id != 2) {
+            if (id != 0) selectPalette(id);
+            if (id == 1 || id == 3) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
                     attempt(id + "-palette-" + key, () -> main(() -> {
@@ -717,11 +2167,13 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
-            for (int id : new int[]{1, 3, 2}) {
+            for (int id : new int[]{0, 1, 3, 2}) {
                 apply(id);
                 // Verify restoration before any explicit selection could hide a lost palette.
-                checkPalette(id);
-                selectPalette(id);
+                if (id != 0) {
+                    checkPalette(id);
+                    selectPalette(id);
+                }
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
@@ -833,6 +2285,7 @@ public final class StyleProbe extends Instrumentation {
         boolean[] restoreRequired = new boolean[1];
         SharedPreferences auth = getTargetContext().getSharedPreferences("userconfing", Context.MODE_PRIVATE);
         Object persistedUser = auth.getAll().get("user");
+        if (stress) require(persistedUser == null);
         Throwable scenarioFailure = null;
         try {
             main(() -> {
@@ -862,6 +2315,12 @@ public final class StyleProbe extends Instrumentation {
                         }
                     }
                     checkOffline();
+                    // Profile visits schedule saveConfig(true) when the app goes idle. Only the
+                    // fresh, air-gapped stress AVD has a synthetic self and no saved account.
+                    if (stress && restoreRequired[0] && persistedUser == null && auth.contains("user")) {
+                        auth.edit().remove("user").apply();
+                        mark("profile-cleared-ephemeral-self");
+                    }
                     require(java.util.Objects.equals(persistedUser, auth.getAll().get("user")));
                 });
             } catch (Exception | AssertionError cleanupFailure) {
@@ -1057,11 +2516,12 @@ public final class StyleProbe extends Instrumentation {
                             + "-lite-power-save-" + litePowerSave + "-system-power-save-" + systemPowerSave);
                     if (blur >= 0) require(((stored & blurFlags) == blurFlags) == (blur == 1));
                     boolean expected = supported && (effectiveMask & blurFlag) != 0;
+                    boolean expectedEngineLiquid = style != 3 && liquid;
                     require(effective == expected);
                     require(liquid == ((effectiveMask & liquidFlag) != 0));
-                    require(engineBlur == effective && engineLiquid == liquid);
+                    require(engineBlur == effective && engineLiquid == expectedEngineLiquid);
                     if (blur == 0) require(!effective && !liquid);
-                    if (blur == 1 && (!effective || !liquid)) {
+                    if (blur == 1 && (!effective || (style != 3 && !liquid))) {
                         String reason = !supported ? "unsupported-api" : litePowerSave || systemPowerSave ? "power-saving" : "effective-mask-excludes-blur";
                         mark(name + "-fallback-" + reason);
                         if (supported && !litePowerSave && !systemPowerSave) throw new ProbeFailure("requested-blur-on-unexpectedly-disabled");
@@ -1353,12 +2813,12 @@ public final class StyleProbe extends Instrumentation {
         int now = (int) (System.currentTimeMillis() / 1000) - 60;
         Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
         String[] more = {"Eva", "Felix", "Grace", "Hugo", "Iris", "Jonas", "Kai", "Lena", "Marco", "Nora", "Owen", "Pia"};
-        for (int i = extra ? NAMES.length : 0; i < NAMES.length + (extra ? more.length : 0); i++) {
+        for (int i = extra ? NAMES.length : 0; i < NAMES.length + (extra ? (stress ? 60 : more.length) : 0); i++) {
             long uid = ADA + i;
             if (extra) {
                 Object user = type(TL + "TL_user").getConstructor().newInstance();
                 set(user, "id", uid);
-                set(user, "first_name", more[i - NAMES.length]);
+                set(user, "first_name", more[(i - NAMES.length) % more.length] + (stress ? " " + i : ""));
                 set(user, "last_name", "River");
                 controller.getMethod("putUser", type(TL + "User"), boolean.class).invoke(mc, user, true);
             }
@@ -1381,6 +2841,7 @@ public final class StyleProbe extends Instrumentation {
                 set(message, "peer_id", peer);
                 set(message, "date", now - i * 3600 - (texts.length - 1 - j) * 30);
                 set(message, "message", texts[j]);
+                if (stress && i == 0) addMedia(message, j);
                 // API 31's ARM64 translator aborts in ML Kit's FPCR writer. Exercise
                 // the normal persisted-language popup path there; API 36 stays uncached.
                 if (android.os.Build.VERSION.SDK_INT == 31) set(message, "originalLanguage", texts[j].startsWith("Буду ждать") ? "ru" : "en");
@@ -1401,7 +2862,7 @@ public final class StyleProbe extends Instrumentation {
     private void modal(int id, boolean sheet) throws Exception {
         String name = id + (sheet ? "-bottom-sheet" : "-dialog");
         CharSequence[] entries = {"View profile", "Mute notifications", "Archive chat"};
-        if (id != 2) {
+        if (id == 1 || id == 3) {
             View[] host = new View[1];
             try {
                 main(() -> {
@@ -1808,22 +3269,21 @@ public final class StyleProbe extends Instrumentation {
                 });
                 require(effects.edit().putBoolean("local_premium", false).commit());
                 main(notify);
-                int nativeId = ++incomingId, adsGramId = ++incomingId;
-                main(() -> { injectIncoming(nativeId); injectIncoming(adsGramId); });
+                int nativeId = ++incomingId, secondPlacementId = ++incomingId;
+                main(() -> { injectIncoming(nativeId); injectIncoming(secondPlacementId); });
                 settle();
                 main(() -> {
                     android.util.SparseArray<?>[] dict = (android.util.SparseArray<?>[]) type(UI + "ChatActivity").getField("messagesDict").get(chat);
-                    Object nativeAd = dict[0].get(nativeId), adsGram = dict[0].get(adsGramId);
-                    require(nativeAd != null && adsGram != null);
+                    Object nativeAd = dict[0].get(nativeId), secondPlacement = dict[0].get(secondPlacementId);
+                    require(nativeAd != null && secondPlacement != null);
                     decorated.add(nativeAd);
-                    decorated.add(adsGram);
+                    decorated.add(secondPlacement);
                     // Explicit placement metadata on two synthetic incoming rows;
                     // use production cache lookup and localPremiumChanged removal.
                     wrapper.getField("sponsoredId").set(nativeAd, new byte[]{1, 2, 3});
-                    wrapper.getField("sponsoredId").set(adsGram, new byte[]{4, 5, 6});
-                    wrapper.getField("isAdsGram").setBoolean(adsGram, true);
+                    wrapper.getField("sponsoredId").set(secondPlacement, new byte[]{4, 5, 6});
                     wrapper.getField("forceUpdate").setBoolean(nativeAd, true);
-                    wrapper.getField("forceUpdate").setBoolean(adsGram, true);
+                    wrapper.getField("forceUpdate").setBoolean(secondPlacement, true);
                     privateSet(chat, "sponsoredMessagesAdded", true);
                     Object info = type(MESSENGER + "MessagesController$SponsoredMessagesInfo").getConstructor(controller).newInstance(mc);
                     type(MESSENGER + "MessagesController$SponsoredMessagesInfo").getField("messages").set(info, new ArrayList<>(decorated));
@@ -1836,9 +3296,9 @@ public final class StyleProbe extends Instrumentation {
                 settle();
                 main(() -> {
                     assertVisibleSponsored(chat, nativeId);
-                    assertVisibleSponsored(chat, adsGramId);
+                    assertVisibleSponsored(chat, secondPlacementId);
                 });
-                mark(style + "-local-premium-explicit-placement-fixture-not-AdsGram-request-callback-coverage");
+                mark(style + "-local-premium-explicit-placement-fixture-not-network-request-callback-coverage");
                 capture(style + "-local-premium-off", chat);
                 require(effects.edit().putBoolean("local_premium", true).commit());
                 main(notify);
@@ -1846,10 +3306,9 @@ public final class StyleProbe extends Instrumentation {
                 main(() -> {
                     require((Boolean) controller.getMethod("isSponsoredDisabled").invoke(mc));
                     require(controller.getMethod("getSponsoredMessages", long.class).invoke(mc, ADA) == null);
-                    require(controller.getMethod("getSponsoredMessagesForADSgram", long.class).invoke(mc, ADA) == null);
                     android.util.SparseArray<?>[] dict = (android.util.SparseArray<?>[]) type(UI + "ChatActivity").getField("messagesDict").get(chat);
-                    require(dict[0].get(nativeId) == null && dict[0].get(adsGramId) == null);
-                    require(!visibleMessage(chat, nativeId) && !visibleMessage(chat, adsGramId));
+                    require(dict[0].get(nativeId) == null && dict[0].get(secondPlacementId) == null);
+                    require(!visibleMessage(chat, nativeId) && !visibleMessage(chat, secondPlacementId));
                     List<?> messages = (List<?>) type(UI + "ChatActivity").getField("messages").get(chat);
                     require(!messages.contains(decorated.get(0)) && !messages.contains(decorated.get(1)));
                     require(messages.containsAll(ordinaryRows));
@@ -1897,7 +3356,6 @@ public final class StyleProbe extends Instrumentation {
             main(() -> {
                 for (Object row : decorated) {
                     wrapper.getField("sponsoredId").set(row, null);
-                    wrapper.getField("isAdsGram").setBoolean(row, false);
                 }
                 if (prior == null) sparse.getMethod("remove", long.class).invoke(cache, ADA);
                 else sparse.getMethod("put", long.class, Object.class).invoke(cache, ADA, prior);
@@ -2144,8 +3602,9 @@ public final class StyleProbe extends Instrumentation {
         var recording = node.getClass().getMethod("isRecordingCanvas", Canvas.class);
         ViewGroup[] pager = new ViewGroup[1];
         FrameLayout[] wrapper = new FrameLayout[1];
-        View[] bar = new View[1];
-        Rect source = new Rect(), target = new Rect(), strip = new Rect();
+        ViewGroup[] bar = new ViewGroup[1];
+        View[] capsule = new View[1];
+        Rect host = new Rect(), source = new Rect(), target = new Rect(), strip = new Rect();
         int[] stateIndex = {0}, draws = new int[2], records = new int[2];
         View[] pattern = new View[1];
         // A transparent witness observes the pager's own draw pass. The actual stimulus
@@ -2162,14 +3621,24 @@ public final class StyleProbe extends Instrumentation {
         main(() -> {
             pager[0] = (ViewGroup) pagerField.get(page);
             Object nav = navigation.get(page);
-            bar[0] = (View) nav.getClass().getMethod("getView").invoke(nav);
+            bar[0] = (ViewGroup) nav.getClass().getMethod("getView").invoke(nav);
+            require(bar[0].getChildCount() == 1);
+            capsule[0] = bar[0].getChildAt(0);
             ViewGroup parent = (ViewGroup) pager[0].getParent();
             require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
             source.set(screenBounds(pager[0]));
-            target.set(screenBounds(bar[0]));
-            if (!(source.contains(target) && Math.abs(target.height() - dp(64)) <= 1 && target.width() >= dp(240)))
+            host.set(screenBounds(bar[0]));
+            target.set(screenBounds(capsule[0]));
+            int gap = host.bottom - target.bottom;
+            if (!(capsule[0].isShown() && source.contains(target) && host.contains(target)
+                    && target.height() >= dp(54) - 1 && target.width() >= dp(240)
+                    && target.top == host.top && target.left - host.left == bar[0].getPaddingLeft()
+                    && host.right - target.right == bar[0].getPaddingRight()
+                    && Math.min(bar[0].getPaddingLeft(), bar[0].getPaddingRight()) >= dp(16) - 1
+                    && gap == bar[0].getPaddingBottom() && gap >= dp(12) - 1))
                 throw new ProbeFailure("blur-geometry source=" + source.toShortString() + " target=" + target.toShortString()
-                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(64)
+                        + " host=" + host.toShortString() + " bottomInset=" + gap
+                        + " contained=" + source.contains(target) + " height=" + target.height() + " minimumHeight=" + dp(54)
                         + " width=" + target.width() + " minimumWidth=" + dp(240)
                         + " density=" + activity.getResources().getDisplayMetrics().density);
             View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
@@ -2213,7 +3682,8 @@ public final class StyleProbe extends Instrumentation {
                 settle();
                 main(() -> require(top() == page && capturing.getBoolean(page) && pagerField.get(page) == pager[0]
                         && strip.equals(screenBounds(pattern[0])) && source.equals(screenBounds(pager[0]))
-                        && target.equals(screenBounds(bar[0])) && draws[index] > 0));
+                        && host.equals(screenBounds(bar[0])) && bar[0].getChildAt(0) == capsule[0]
+                        && target.equals(screenBounds(capsule[0])) && draws[index] > 0));
                 mark("blur-page-" + index + "-draws-" + draws[index] + "-strip-records-" + records[index]);
                 sampleBackdrop(target, state, samples[state]);
             }
@@ -2249,8 +3719,7 @@ public final class StyleProbe extends Instrumentation {
             }
             Bitmap pixels = crop.getConfig() == Bitmap.Config.HARDWARE ? crop.copy(Bitmap.Config.ARGB_8888, false) : crop;
             try {
-                // The centered icon + spacer + label take at most 55 of 64 dp. Sample
-                // the bottom margin, away from top badges, divider and system insets.
+                // Sample the capsule's lower padding, inside the clip and above the safe inset.
                 for (int i = 0; i < samples.length; i++) {
                     int x = pixels.getWidth() / 2 + (i % 2 == 0 ? -1 : 1) * dp(i < 4 ? 80 : 5);
                     int y = i < 2 ? dp(12) : pixels.getHeight() - dp(3);
@@ -2483,7 +3952,7 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             if (qaLane > 0) observeQaPage(id + "-" + name, page[0]);
             else capture(id + "-" + name, page[0]);
-            if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
+            if (name.equals("appearance") && (id == 1 || id == 3)) composePicker(id, page[0]);
             if (name.equals("appearance-nested")) {
                 attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));
                 attempt("3-appearance-messages", () -> screen(id, "appearance-messages", PREFS + "MessagesAndProfilesPreferencesEntry", null, page[0]));
@@ -2748,9 +4217,17 @@ public final class StyleProbe extends Instrumentation {
         return fieldFrom(target.getClass(), target, name);
     }
     private static Object fieldFrom(Class<?> cls, Object target, String name) throws Exception {
-        Field field = cls.getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
+        Class<?> current = cls;
+        while (current != null) {
+            try {
+                Field field = current.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(target);
+            } catch (NoSuchFieldException missing) {
+                current = current.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(cls.getName() + "." + name);
     }
     private static void privateSet(Object target, String name, Object value) throws Exception {
         Field field = target.getClass().getDeclaredField(name);

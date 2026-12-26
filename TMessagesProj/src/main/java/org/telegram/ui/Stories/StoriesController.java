@@ -90,8 +90,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 public class StoriesController {
 
@@ -2104,7 +2102,6 @@ public class StoriesController {
             try {
                 ApplicationLoader.applicationContext.startService(intent);
             } catch (Throwable e) {
-                FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
                 FileLog.e(e);
             }
         }
@@ -2725,9 +2722,6 @@ public class StoriesController {
 
     @Nullable
     private StoriesList getStoriesList(long dialogId, int type, int albumId, boolean createIfNotExist) {
-        if (type == StoriesList.TYPE_ARCHIVE && CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories()) {
-            return null;
-        }
         if (type == StoriesList.TYPE_ALBUMS && albumId > 0) {
             HashMap<Integer, StoriesList> map = storiesAlbumsLists.get(dialogId);
             if (map == null) {

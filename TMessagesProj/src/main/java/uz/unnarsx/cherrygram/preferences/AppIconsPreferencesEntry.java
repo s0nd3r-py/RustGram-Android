@@ -20,9 +20,13 @@ import static org.telegram.ui.Components.LayoutHelper.MATCH_PARENT;
 import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -36,6 +40,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
 
@@ -44,7 +49,9 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
@@ -57,24 +64,28 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
+import me.s0nd3r.rustgram.core.RustCustomIconManager;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
 
 public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
+    private static final int REQ_PICK_CUSTOM_ICON = 7915;
+
     private final Rect pagerBounds = new Rect();
+    private List<LauncherIcon> icons = new ArrayList<>();
     private IconPickerSelection<LauncherIcon> selection;
+    private boolean rtl;
     private LinearLayout root;
     private ViewPager pager;
     private ImageButton previous, next;
     private TextView position;
-    private static final int REQ_PICK_CUSTOM_ICON = 7915;
     private ButtonWithCounterView apply;
     private TextView customIconBtn;
+    private Bitmap customIcon;
+    private boolean busy;
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("app_icon_preferences_screen");
         return getString(R.string.AppIcon);
     }
 
@@ -83,17 +94,34 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         return DeeplinkHelper.DeepLinksRepo.CG_App_Icon;
     }
 
+    private LauncherIcon iconAtPage(int page) {
+        int count = icons.size();
+        int idx = rtl ? count - 1 - page : page;
+        return icons.get(Math.max(0, Math.min(count - 1, idx)));
+    }
+
+    private int currentIndex() {
+        int idx = icons.indexOf(selection.preview());
+        return idx >= 0 ? idx : 0;
+    }
+
+    private int pageForIndex(int index) {
+        int count = icons.size();
+        int clamped = Math.max(0, Math.min(count - 1, index));
+        return rtl ? count - 1 - clamped : clamped;
+    }
+
     @Override
     public View createView(Context context) {
         View view = super.createView(context);
         listView.setVisibility(View.GONE);
-        List<LauncherIcon> icons = Build.VERSION.SDK_INT < 27
+        icons = Build.VERSION.SDK_INT < 27
                 ? new ArrayList<>(Arrays.asList(LauncherIcon.CHERRY, LauncherIcon.PREMIUM, LauncherIcon.TURBO))
                 : new ArrayList<>(Arrays.asList(LauncherIcon.values()));
         // Keep the legacy alias resolvable for existing selections, but omit the last Nox option.
         icons.remove(LauncherIcon.NOX);
-        boolean rtl = LocaleController.isRTL;
-        selection = new IconPickerSelection<>(icons, rtl, LauncherIconController.getCurrentIcon(),
+        rtl = LocaleController.isRTL;
+        selection = new IconPickerSelection<>(icons, LauncherIconController.getCurrentIcon(),
                 selection == null ? null : selection.preview());
 
         root = new LinearLayout(context);
@@ -138,7 +166,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
             @NonNull
             @Override
             public Object instantiateItem(@NonNull ViewGroup container, int page) {
-                IconPage item = new IconPage(context, selection.iconAtPage(page));
+                IconPage item = new IconPage(context, iconAtPage(page));
                 container.addView(item);
                 return item;
             }
@@ -153,7 +181,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
                 return item == view;
             }
         });
-        pager.setCurrentItem(selection.pageFor(selection.index()), false);
+        pager.setCurrentItem(pageForIndex(currentIndex()), false);
         root.addView(pager, LayoutHelper.createLinear(MATCH_PARENT, 0, 1f));
 
         LinearLayout controls = new LinearLayout(context) {
@@ -191,37 +219,48 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         controls.addView(apply, LayoutHelper.createLinear(MATCH_PARENT, 48));
 
         customIconBtn = new TextView(context);
-        customIconBtn.setText(me.s0nd3r.rustgram.core.RustCustomIconManager.hasCustomIconFile()
-                ? "Своя иконка (PNG) · Ярлык / Обновить"
-                : "Загрузить свою иконку (PNG)");
         customIconBtn.setGravity(Gravity.CENTER);
         customIconBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
         customIconBtn.setTypeface(AndroidUtilities.bold());
-        customIconBtn.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText));
-        customIconBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
-                dp(12),
-                androidx.core.graphics.ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), 20),
-                androidx.core.graphics.ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), 40)
-        ));
         customIconBtn.setOnClickListener(v -> openCustomIconActions());
         controls.addView(customIconBtn, LayoutHelper.createLinear(MATCH_PARENT, 44, 0, 8, 0, 0));
 
         pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
             @Override
             public void onPageSelected(int page) {
-                selection.setPage(page);
+                selection.select(iconAtPage(page));
                 updateControls();
             }
 
             @Override
             public void onPageScrollStateChanged(int state) {
                 selection.setScrolling(state != ViewPager.SCROLL_STATE_IDLE);
-                apply.setEnabled(selection.canApply());
+                final boolean canApply = selection.canApply() && !busy;
+        apply.setEnabled(canApply);
+        apply.setAlpha(canApply ? 1f : 0.45f);
             }
         });
         updateColors();
         updateControls();
+        loadCustomIconAsync();
         return view;
+    }
+
+    private void loadCustomIconAsync() {
+        Utilities.globalQueue.postRunnable(() -> {
+            Bitmap loaded = RustCustomIconManager.loadBitmap(256);
+            AndroidUtilities.runOnUIThread(() -> {
+                customIcon = loaded;
+                updateCustomButtonLabel();
+            });
+        });
+    }
+
+    private void updateCustomButtonLabel() {
+        if (customIconBtn == null) return;
+        customIconBtn.setText(customIcon != null
+                ? getString(R.string.RG_CompactReplaceIcon)
+                : getString(R.string.RG_CompactChooseIcon));
     }
 
     private ImageButton navigationButton(Context context, int direction, int label) {
@@ -232,13 +271,13 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         button.setOnClickListener(v -> {
             boolean animate = SharedConfig.animationsEnabled()
                     && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
-            pager.setCurrentItem(selection.pageFor(selection.index() + direction), animate);
+            pager.setCurrentItem(pageForIndex(currentIndex() + direction), animate);
         });
         return button;
     }
 
     private void updateControls() {
-        int index = selection.index();
+        int index = currentIndex();
         int count = pager.getAdapter().getCount();
         previous.setEnabled(index > 0);
         previous.setAlpha(previous.isEnabled() ? 1f : .35f);
@@ -250,18 +289,20 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         String current = selection.preview() == selection.active() ? ", " + getString(R.string.AP_AppIcon_Current_Desc) : "";
         pager.setContentDescription(name + ", " + progress + current);
         apply.setContentDescription(getString(R.string.Apply) + ", " + name);
-        apply.setEnabled(selection.canApply());
+        final boolean canApply = selection.canApply() && !busy;
+        apply.setEnabled(canApply);
+        apply.setAlpha(canApply ? 1f : 0.45f);
     }
 
     private void applySelection() {
-        if (!selection.canApply()) return;
+        if (!selection.canApply() || busy) return;
         boolean changed = selection.apply(LauncherIconController::trySetIcon);
         updateControls();
         for (int i = 0; i < pager.getChildCount(); i++) {
             ((IconPage) pager.getChildAt(i)).updateCheck();
         }
         if (changed) {
-            me.s0nd3r.rustgram.core.RustCustomIconManager.setCustomIconActive(false);
+            RustCustomIconManager.setCustomIconActive(false);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin,
                     Bulletin.TYPE_APP_ICON, selection.active());
         } else {
@@ -270,34 +311,43 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void openCustomIconActions() {
-        if (getParentActivity() == null) return;
-        if (!me.s0nd3r.rustgram.core.RustCustomIconManager.hasCustomIconFile()) {
+        if (busy || getParentActivity() == null) return;
+        if (customIcon == null) {
             pickCustomIconPng();
             return;
         }
         CharSequence[] items = new CharSequence[]{
-                "Выбрать другой PNG",
-                "Создать ярлык на главном экране",
-                "Сбросить свою иконку"
+                getString(R.string.RG_CompactReplaceIcon),
+                getString(R.string.AddShortcut),
+                getString(R.string.RG_CompactRemoveIcon)
         };
-        new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                .setTitle("Своя иконка приложения")
+        new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.RG_CompactCustomIcon))
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
                         pickCustomIconPng();
-                    } else if (which == 1) {
-                        boolean ok = me.s0nd3r.rustgram.core.RustCustomIconManager.requestPinShortcut(getParentActivity(), "RustGram");
-                        if (ok) {
-                            BulletinFactory.of(this).createSuccessBulletin("Запрос на создание ярлыка отправлен").show();
-                        } else {
-                            BulletinFactory.of(this).createErrorBulletin("Лаунчер не поддерживает закрепление ярлыков").show();
+                    } else if (which == 1 && customIcon != null) {
+                        boolean ok = RustCustomIconManager.requestPinShortcut(
+                                getParentActivity(), getString(R.string.CG_AppName), customIcon);
+                        if (!ok) {
+                            BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_CompactPinUnavailable)).show();
                         }
                     } else if (which == 2) {
-                        me.s0nd3r.rustgram.core.RustCustomIconManager.clearCustomIcon();
-                        if (customIconBtn != null) {
-                            customIconBtn.setText("Загрузить свою иконку (PNG)");
-                        }
-                        BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Своя иконка удалена").show();
+                        busy = true;
+                        updateControls();
+                        Utilities.globalQueue.postRunnable(() -> {
+                            boolean ok = RustCustomIconManager.clearCustomIcon();
+                            Bitmap reloaded = ok ? null : RustCustomIconManager.loadBitmap(256);
+                            AndroidUtilities.runOnUIThread(() -> {
+                                busy = false;
+                                customIcon = reloaded;
+                                updateCustomButtonLabel();
+                                updateControls();
+                                if (!ok) {
+                                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
+                                }
+                            });
+                        });
                     }
                 })
                 .setNegativeButton(getString(R.string.Cancel), null)
@@ -305,35 +355,39 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void pickCustomIconPng() {
-        if (getParentActivity() == null) return;
+        if (busy || getParentActivity() == null) return;
         try {
-            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("image/*");
             startActivityForResult(intent, REQ_PICK_CUSTOM_ICON);
         } catch (Throwable ignored) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
         }
     }
 
     @Override
-    public void onActivityResultFragment(int requestCode, int resultCode, android.content.Intent data) {
-        if (requestCode != REQ_PICK_CUSTOM_ICON || resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQ_PICK_CUSTOM_ICON || resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             return;
         }
-        final android.net.Uri uri = data.getData();
+        final Uri uri = data.getData();
         final Context ctx = getContext();
-        if (ctx == null) return;
-        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
-            final boolean ok = me.s0nd3r.rustgram.core.RustCustomIconManager.importFromUri(ctx, uri);
+        if (ctx == null || busy) return;
+        busy = true;
+        updateControls();
+        Utilities.globalQueue.postRunnable(() -> {
+            final boolean ok = RustCustomIconManager.importFromUri(ctx, uri);
+            final Bitmap loaded = ok ? RustCustomIconManager.loadBitmap(256) : customIcon;
             AndroidUtilities.runOnUIThread(() -> {
+                busy = false;
+                customIcon = loaded;
+                updateCustomButtonLabel();
+                updateControls();
                 if (ok) {
-                    if (customIconBtn != null) {
-                        customIconBtn.setText("Своя иконка (PNG) · Ярлык / Обновить");
-                    }
-                    BulletinFactory.of(this).createSuccessBulletin("Иконка сохранена! Создайте ярлык для главного экрана.").show();
                     openCustomIconActions();
                 } else {
-                    BulletinFactory.of(this).createErrorBulletin("Не удалось прочитать изображение").show();
+                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
                 }
             });
         });
@@ -364,10 +418,17 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
 
     private void updateColors() {
         position.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        int blue = getThemedColor(Theme.key_windowBackgroundWhiteBlueText);
         for (ImageButton button : new ImageButton[]{previous, next}) {
-            button.setColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), PorterDuff.Mode.SRC_IN);
+            button.setColorFilter(blue, PorterDuff.Mode.SRC_IN);
             button.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)));
         }
+        customIconBtn.setTextColor(blue);
+        customIconBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                dp(12),
+                ColorUtils.setAlphaComponent(blue, 20),
+                ColorUtils.setAlphaComponent(blue, 40)
+        ));
         apply.updateColors();
         for (int i = 0; i < pager.getChildCount(); i++) {
             ((IconPage) pager.getChildAt(i)).updateColors();

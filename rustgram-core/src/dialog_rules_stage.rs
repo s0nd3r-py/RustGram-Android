@@ -137,6 +137,17 @@ fn parse_snapshots(
                 end_never.checked_add(index.checked_mul(8)?)?,
             )?);
         }
+        // Membership is evaluated once per dialog for every filter. Keep the
+        // snapshot compact, then sort larger exception lists so the hot loop
+        // can use binary search instead of rescanning a Vec. Short lists stay
+        // unsorted because their linear scan avoids sort and branch overhead.
+        // Sorting preserves contains() semantics, including duplicate IDs.
+        if never_show.len() > 8 {
+            never_show.sort_unstable();
+        }
+        if always_show.len() > 8 {
+            always_show.sort_unstable();
+        }
         filters.push(FilterSnapshot {
             flags,
             never_show,
@@ -151,11 +162,20 @@ fn parse_snapshots(
 }
 
 #[inline]
+fn contains_exception(ids: &[i64], effective_id: i64) -> bool {
+    if ids.len() > 8 {
+        ids.binary_search(&effective_id).is_ok()
+    } else {
+        ids.contains(&effective_id)
+    }
+}
+
+#[inline]
 fn includes_dialog(dialog: &DialogSnapshot, filter: &FilterSnapshot) -> bool {
-    if filter.never_show.contains(&dialog.effective_id) {
+    if contains_exception(&filter.never_show, dialog.effective_id) {
         return false;
     }
-    if filter.always_show.contains(&dialog.effective_id) {
+    if contains_exception(&filter.always_show, dialog.effective_id) {
         return true;
     }
     if dialog.folder_id != 0 && filter.flags & FLAG_EXCLUDE_ARCHIVED != 0 {
@@ -560,5 +580,33 @@ mod tests {
             .filter_map(|(d, included)| (included != 0).then_some(d.effective_id))
             .collect();
         assert_eq!(stable_ids, [42, 43, 42]);
+    }
+
+    #[test]
+    fn exception_membership_sorts_once_and_keeps_unsorted_input_semantics() {
+        let input = pack(
+            &[],
+            &[(
+                FLAG_CONTACTS,
+                vec![30, 10, 20, 10, 60, 50, 70, 80, 90],
+                vec![40, 5, 40, 25, 15, 35, 45, 55, 65],
+            )],
+        );
+        let (_, filters) = parse_snapshots(&input, 0, 1).expect("valid snapshot");
+        assert_eq!(filters[0].never_show, [10, 10, 20, 30, 50, 60, 70, 80, 90]);
+        assert_eq!(filters[0].always_show, [5, 15, 25, 35, 40, 40, 45, 55, 65]);
+        let contact = DialogSnapshot {
+            effective_id: 25,
+            folder_id: 0,
+            muted: false,
+            mentions: 0,
+            unread: 0,
+            unread_mark: false,
+            kind: KIND_CONTACT,
+            collapsed: false,
+        };
+        assert!(includes_dialog(&contact, &filters[0]));
+        let excluded = DialogSnapshot { effective_id: 20, ..contact };
+        assert!(!includes_dialog(&excluded, &filters[0]));
     }
 }

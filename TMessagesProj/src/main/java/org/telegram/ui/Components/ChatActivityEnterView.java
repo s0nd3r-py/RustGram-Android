@@ -5507,7 +5507,6 @@ public class ChatActivityEnterView extends FrameLayout implements
             final int reqId = BoostRepository.loadGiftOptions(currentAccount, null, loadedOptions -> {
                 progressDialog.dismiss();
                 loadedOptions = BoostRepository.filterGiftOptions(loadedOptions, 1);
-                loadedOptions = BoostRepository.filterGiftOptionsByBilling(loadedOptions);
                 new GiftSheet(getContext(), currentAccount, user.id, loadedOptions, null).setBirthday(birthday).show();
             });
             progressDialog.setOnCancelListener(di -> {
@@ -7637,7 +7636,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             // Keep the single-line corners as replies and additional lines grow the island.
             boolean material = InterfaceStyle.isMaterial();
             float radius = Math.min(body.height() / 2f, dp(material ? MaterialExpressiveTokens.FIELD : 14));
-            int color = Theme.getColor(Theme.key_chat_messagePanelBackground, provider);
+            int color = Theme.getColor(Theme.key_chat_messageInputBackground, provider);
             // Follow the keyboard's own animation, including interactive dismissal.
             float progress = insets == null ? 0f : Math.max(0f, Math.min(1f, insets.getAnimatedKeyboardVisibility()));
             int accent = Theme.getColor(material && recording ? Theme.key_chat_recordedVoiceDot : Theme.key_chat_messagePanelCursor, provider);
@@ -9263,15 +9262,20 @@ public class ChatActivityEnterView extends FrameLayout implements
                     isReplacing = false;
                 }
 
-                if (me.s0nd3r.rustgram.features.RustControlCenterConfig.getEnableTextMacros()
-                        && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
-                        && !isReplacing && editable.length() >= 2) {
-                    String expanded = me.s0nd3r.rustgram.features.RustControlCenterConfig.expandTextMacroIfMatched(editable.toString());
-                    if (expanded != null && !expanded.equals(editable.toString())) {
+                if (!isReplacing && innerTextChange == 0 && !ignoreTextChange && prevText == null
+                        && editable.length() >= 2 && Selection.getSelectionStart(editable) == editable.length()
+                        && Selection.getSelectionEnd(editable) == editable.length()) {
+                    me.s0nd3r.rustgram.features.RustControlCenterConfig.Macro macro =
+                            me.s0nd3r.rustgram.features.RustControlCenterConfig.findTextMacro(editable);
+                    if (macro != null) {
                         isReplacing = true;
-                        editable.replace(0, editable.length(), expanded);
-                        Selection.setSelection(editable, editable.length());
-                        isReplacing = false;
+                        try {
+                            int start = editable.length() - macro.getTrigger().length();
+                            editable.replace(start, editable.length(), macro.getReplacement());
+                            Selection.setSelection(editable, editable.length());
+                        } finally {
+                            isReplacing = false;
+                        }
                         return;
                     }
                 }
@@ -12490,7 +12494,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 TLRPC.Chat chat = parentFragment.getCurrentChat();
                 TLRPC.User user = parentFragment.getCurrentUser();
                 if (user != null || ChatObject.isChannel(chat) && chat.megagroup || !ChatObject.isChannel(chat)) {
-                    MessagesController.getNotificationsSettings(currentAccount).edit().putBoolean("silent_" + dialog_id, !notify).commit();
+                    MessagesController.getNotificationsSettings(currentAccount).edit().putBoolean("silent_" + dialog_id, !notify).apply();
                 }
             }
             if (stickersExpanded) {
@@ -15919,6 +15923,13 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @Override
     public void updateColors() {
+        if (messageEditText != null) {
+            final int wantLeft = InterfaceStyle.isModern() ? dp(14) : 0;
+            if (messageEditText.getPaddingLeft() != wantLeft) {
+                messageEditText.setPadding(wantLeft, messageEditText.getPaddingTop(),
+                        messageEditText.getPaddingRight(), messageEditText.getPaddingBottom());
+            }
+        }
         updateColorsExtra();
         checkIosIconVibrant(); // [INPUT-ICON-VIBRANT]
         if (dictation != null) { // [DICTATION]
@@ -16574,7 +16585,6 @@ public class ChatActivityEnterView extends FrameLayout implements
         final boolean visible =
             !MessagesController.getInstance(currentAccount).premiumPurchaseBlocked() &&
             getParentFragment() != null && user != null &&
-            !BuildVars.IS_BILLING_UNAVAILABLE &&
             (!UserObject.isUserSelf(user) || myUserInfo != null && myUserInfo.display_gifts_button) &&
             !UserObject.isBot(user) &&
             !MessagesController.isSupportUser(user) &&

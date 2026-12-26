@@ -56,9 +56,18 @@ public class FoldersPreviewCell extends FrameLayout {
     private final FrameLayout preview;
 
     private final RectF rect = new RectF();
+    private final RectF counterBounds = new RectF();
+    private final Path frameClipPath = new Path();
+    private final Path tabClipPath = new Path();
+    private final Path counterPath = new Path();
+    private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint outlinePaint2 = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Drawable[] cachedIcons = new Drawable[7];
+    private final int[] cachedIconResIds = new int[7];
+    private final int[] cachedIconColors = new int[7];
+    private final boolean[] cachedIconHasFilter = new boolean[7];
 
     private float hideAllChatsProgress;
     private float iconProgress = 0f, titleProgress = 0f;
@@ -122,8 +131,8 @@ public class FoldersPreviewCell extends FrameLayout {
 
                 canvas.save();
 
-                Path frameClip = new Path();
-                frameClip.addRoundRect(
+                frameClipPath.rewind();
+                frameClipPath.addRoundRect(
                         frameLeft + stroke,
                         frameTop + stroke,
                         frameRight - stroke,
@@ -132,7 +141,7 @@ public class FoldersPreviewCell extends FrameLayout {
                         dp(50),
                         Path.Direction.CW
                 );
-                canvas.clipPath(frameClip);
+                canvas.clipPath(frameClipPath);
 
                 if (CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) {
                     outlinePaint2.setStyle(Paint.Style.STROKE);
@@ -142,9 +151,9 @@ public class FoldersPreviewCell extends FrameLayout {
 
                 float startY = h - dp(4) - dpf2(4.5f) - stroke;
 
-                @SuppressLint("DrawAllocation") Path tab = new Path();
-                tab.addRect(0, startY + dp(4), getMeasuredWidth(), startY + dp(10), Path.Direction.CCW);
-                canvas.clipPath(tab, Region.Op.DIFFERENCE);
+                tabClipPath.rewind();
+                tabClipPath.addRect(0, startY + dp(4), getMeasuredWidth(), startY + dp(10), Path.Direction.CCW);
+                canvas.clipPath(tabClipPath, Region.Op.DIFFERENCE);
 
                 textPaint.setTypeface(AndroidUtilities.bold());
 
@@ -164,8 +173,21 @@ public class FoldersPreviewCell extends FrameLayout {
                         textPaint.setTextScaleX(titleProgress);
                     }
 
-                    Drawable icon = ContextCompat.getDrawable(context, FolderIconHelper.getTabIcon(i == 0 ? allChatsTabIcon : filters[i][1])).mutate();
-                    icon.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(0x00, i == 0 ? textPaint.getColor() : color, iconProgress), PorterDuff.Mode.MULTIPLY));
+                    int iconRes = FolderIconHelper.getTabIcon(i == 0 ? allChatsTabIcon : filters[i][1]);
+                    Drawable icon = cachedIcons[i];
+                    if (icon == null || cachedIconResIds[i] != iconRes) {
+                        cachedIconResIds[i] = iconRes;
+                        Drawable raw = ContextCompat.getDrawable(context, iconRes);
+                        icon = raw != null ? raw.mutate() : null;
+                        cachedIcons[i] = icon;
+                        cachedIconHasFilter[i] = false;
+                    }
+                    int iconFilterColor = ColorUtils.blendARGB(0x00, i == 0 ? textPaint.getColor() : color, iconProgress);
+                    if (icon != null && (!cachedIconHasFilter[i] || cachedIconColors[i] != iconFilterColor)) {
+                        cachedIconHasFilter[i] = true;
+                        cachedIconColors[i] = iconFilterColor;
+                        icon.setColorFilter(new PorterDuffColorFilter(iconFilterColor, PorterDuff.Mode.MULTIPLY));
+                    }
 
                     float sw = textPaint.measureText(name) + dp(30 + 4) * iconProgress + (i == 0 ? dpf2(24) * counterProgress : 1) + 14 * (1 - iconProgress) * titleProgress - dp(4) * iconProgress * (1 - titleProgress) * counterProgress;
                     float itemGap = dp(10);
@@ -186,8 +208,8 @@ public class FoldersPreviewCell extends FrameLayout {
                         int iconSizeHalf = dp(13);
                         icon.setBounds((int) (iconOffset), (int) (centerY - iconSizeHalf), (int) (dpf2(26) * iconProgress * hideAllChatsProgress + iconOffset), (int) (centerY + iconSizeHalf));
 
-                        Paint.FontMetrics fm = textPaint.getFontMetrics();
-                        float textY = centerY - (fm.ascent + fm.descent) / 2;
+                        textPaint.getFontMetrics(fontMetrics);
+                        float textY = centerY - (fontMetrics.ascent + fontMetrics.descent) / 2;
                         canvas.drawText(name, startX + dp(30 * iconProgress) + dpf2(10) + 7f * (1 - iconProgress) * titleProgress, textY, textPaint);
 
                         textPaint.setTextSize(dp(14 * hideAllChatsProgress * counterProgress));
@@ -196,19 +218,18 @@ public class FoldersPreviewCell extends FrameLayout {
                         float counterX = startX + sw - dpf2(15.5f) + dpf2(12) - dp(1) * (1 - titleProgress);
                         float circleCenterX = counterX + dpf2(4);
 
-                        Path path = new Path();
-                        textPaint.getTextPath("7", 0, 1, 0, 0, path);
+                        counterPath.rewind();
+                        textPaint.getTextPath("7", 0, 1, 0, 0, counterPath);
 
-                        RectF bounds = new RectF();
-                        path.computeBounds(bounds, true);
+                        counterPath.computeBounds(counterBounds, true);
 
-                        float offsetX = circleCenterX - bounds.centerX();
-                        float offsetY = centerY - bounds.centerY();
+                        float offsetX = circleCenterX - counterBounds.centerX();
+                        float offsetY = centerY - counterBounds.centerY();
 
-                        path.offset(offsetX, offsetY);
+                        counterPath.offset(offsetX, offsetY);
 
                         canvas.save();
-                        canvas.clipPath(path, Region.Op.DIFFERENCE);
+                        canvas.clipPath(counterPath, Region.Op.DIFFERENCE);
 
                         textPaint.setColor(ColorUtils.blendARGB(0x00, Theme.getColor(Theme.key_windowBackgroundWhiteValueText), counterProgress * hideAllChatsProgress));
                         canvas.drawCircle(circleCenterX, centerY, dp(10 * counterProgress * hideAllChatsProgress), textPaint);
@@ -216,8 +237,8 @@ public class FoldersPreviewCell extends FrameLayout {
                         startX += itemGap + sw + dpf2(22);
                     } else {
                         icon.setBounds((int) startX, (int) (centerY - dp(13)), (int) startX + dp(26 * iconProgress), (int) (centerY + dp(13)));
-                        Paint.FontMetrics fm = textPaint.getFontMetrics();
-                        canvas.drawText(name, startX + dp(30) * iconProgress, centerY - (fm.ascent + fm.descent) / 2, textPaint);
+                        textPaint.getFontMetrics(fontMetrics);
+                        canvas.drawText(name, startX + dp(30) * iconProgress, centerY - (fontMetrics.ascent + fontMetrics.descent) / 2, textPaint);
                         startX += itemGap + sw + dpf2(5);
                     }
                     icon.draw(canvas);

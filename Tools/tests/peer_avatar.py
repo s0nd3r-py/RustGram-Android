@@ -44,6 +44,7 @@ public class PeerAvatarTest {
     static class TLObject {}
     static class TLRPC {
         static class User extends TLObject {
+            ChatPhoto photo = new ChatPhoto();
             long id, access_hash, fromMessageDialogId;
             int fromMessageId;
         }
@@ -53,7 +54,10 @@ public class PeerAvatarTest {
             ChatPhoto photo = new ChatPhoto();
         }
         static class TL_channel extends Chat {}
+        static class UserFull { Photo profile_photo, personal_photo, fallback_photo; }
+        static class VideoSize { String type; }
         static class ChatPhoto {
+            boolean has_video, personal;
             long photo_id = 7401;
             int dc_id = 4;
             byte[] stripped_thumb = {1, 2, 3};
@@ -70,7 +74,7 @@ public class PeerAvatarTest {
         static class TL_photoPathSize extends PhotoSize {}
         static class TL_photoSizeEmpty extends PhotoSize {}
         static class TL_photoCachedSize extends PhotoSize {}
-        static class Photo { long id, access_hash; byte[] file_reference; }
+        static class Photo { ArrayList<VideoSize> video_sizes = new ArrayList<>(); long id, access_hash; byte[] file_reference; }
         static class Document extends Photo { int dc_id; }
         static class StickerSet extends Photo {
             int thumb_dc_id, thumb_version; String short_name;
@@ -80,9 +84,12 @@ public class PeerAvatarTest {
         static class TL_inputStickerSetID extends InputStickerSet {}
         static class TL_inputStickerSetShortName extends InputStickerSet {}
         static class InputPeer {
-            long channel_id, chat_id, access_hash;
+            long user_id, channel_id, chat_id, access_hash;
             InputPeer peer; int msg_id;
         }
+        static class TL_inputPeerSelf extends InputPeer {}
+        static class TL_inputPeerUser extends InputPeer {}
+        static class TL_inputPeerUserFromMessage extends InputPeer {}
         static class TL_inputPeerChat extends InputPeer {}
         static class TL_inputPeerChannel extends InputPeer {}
         static class TL_inputPeerChannelFromMessage extends InputPeer {}
@@ -95,13 +102,28 @@ public class PeerAvatarTest {
         static long getPeerDialogId(long id) { return id; }
         __DIALOGS__
     }
-    static class UserConfig { static int selectedAccount = 0; }
+    static class UserConfig {
+        static int selectedAccount = 0;
+        static UserConfig getInstance(int account) {
+            if (account != 2) throw new AssertionError("self from wrong account");
+            return new UserConfig();
+        }
+        long getClientUserId() { return 108; }
+    }
     static class FileLoader {
         static final int IMAGE_TYPE_LOTTIE = 1, IMAGE_TYPE_ANIMATION = 2;
+        static TLRPC.VideoSize getClosestVideoSizeWithSize(ArrayList<TLRPC.VideoSize> sizes, int target) { return sizes.get(0); }
         __SIZES__
     }
     static class MessagesController {
         static final TLRPC.InputPeer source = new TLRPC.TL_inputPeerChat();
+        static TLRPC.User known;
+        static TLRPC.Chat channel;
+        static TLRPC.UserFull full;
+        TLRPC.User getUser(long id) { return known != null && known.id == id ? known : null; }
+        TLRPC.Chat getChat(long id) { return channel != null && channel.id == id ? channel : null; }
+        TLRPC.UserFull getUserFull(long id) { return full; }
+        boolean isPremiumUser(TLRPC.User user) { return true; }
         static int lookups;
         static MessagesController getInstance(int account) {
             if (account != 2) throw new AssertionError("resolved sender on the wrong account");
@@ -125,8 +147,8 @@ public class PeerAvatarTest {
         TLRPC.InputPeer photoPeer;
         TLRPC.InputStickerSet stickerSet;
         String getKey(Object parent, Object full, boolean url) { return location.volume_id + "_" + location.local_id; }
-        static ImageLocation getForUser(int account, TLRPC.User user, int type) {
-            throw new AssertionError("chat routed as a user");
+        static ImageLocation getForPhoto(TLRPC.VideoSize size, TLRPC.Photo photo) {
+            ImageLocation result = new ImageLocation(); result.photoId = photo.id; return result;
         }
         __LOCATIONS__
     }
@@ -184,6 +206,8 @@ public class PeerAvatarTest {
         String currentImageKey, currentMediaKey, uniqKeyPrefix;
         ImageLocation currentImageLocation;
         boolean canceledLoading, currentIsAvatar, avatarLoadFailed, currentKeyQuality, needsQualityThumb;
+        long currentAvatarUserId;
+        long avatarUserId(Object... args) { return 0L; }
         TLRPC.Document qulityThumbDocument;
         Object currentParentObject, preloadReceivers;
         Drawable currentImageDrawable, currentMediaDrawable, currentThumbDrawable, staticThumbDrawable;
@@ -196,12 +220,13 @@ public class PeerAvatarTest {
         void invalidate() {}
         Drawable placeholder;
         void setImage(ImageLocation media, String mf, ImageLocation main, String f, ImageLocation small,
-                      String sf, Drawable preview, long size, String ext, Object parent, int cache, boolean avatar) {
+                      String sf, Drawable preview, long size, String ext, Object parent, int cache, boolean avatar, long avatarUserId) {
             if (main == null || !avatar) throw new AssertionError("avatar load missing");
             placeholder = preview;
         }
         void avatar(TLObject object, Drawable avatarDrawable, BitmapDrawable strippedBitmap, ImageLocation videoLocation) {
             Object parentObject = object; boolean hasStripped = strippedBitmap != null, big = false;
+            long avatarUserId = object instanceof TLRPC.User ? ((TLRPC.User) object).id : 0L;
             __AVATAR__
         }
         __RECEIVER__
@@ -209,6 +234,7 @@ public class PeerAvatarTest {
             String imageFilter="24_24", mediaFilter=null;
             ImageLocation mediaLocation=null, thumbLocation=null;
             Object parentObject=new Object(); Drawable thumb=null; boolean avatarIntent=false;
+            long explicitAvatarUserId = 0L;
             __KEYS__
             currentImageKey=imageKey; currentMediaKey=mediaKey; currentImageLocation=imageLocation;
             loadImage();
@@ -324,6 +350,31 @@ public class PeerAvatarTest {
         if (cell.placeholder != fallback) throw new AssertionError("video avatar has no fallback before first frame");
         cell.avatar(sender, fallback, new BitmapDrawable(), null);
         if (cell.placeholder != fallback) throw new AssertionError("failed stripped decode hid avatar fallback");
+        TLRPC.User user = new TLRPC.User(); user.id = 108;
+        user.photo.photo_small = new TLRPC.FileLocation(); user.photo.photo_small.dc_id = 0;
+        ImageLocation self = ImageLocation.getForUser(2, user, ImageLocation.TYPE_SMALL);
+        if (!(self.photoPeer instanceof TLRPC.TL_inputPeerSelf) || self.dc_id != 4)
+            throw new AssertionError("self photo without hash or legacy location DC");
+        user.id = 109; user.fromMessageDialogId = user.id; user.fromMessageId = 5;
+        if (ImageLocation.getForUser(2, user, ImageLocation.TYPE_SMALL) != null)
+            throw new AssertionError("recursive user context");
+        user.fromMessageDialogId = -93;
+        if (!(ImageLocation.getForUser(2, user, ImageLocation.TYPE_SMALL).photoPeer instanceof TLRPC.TL_inputPeerUserFromMessage))
+            throw new AssertionError("lost valid user context");
+        TLRPC.User known = MessagesController.known = new TLRPC.User(); known.id = user.id; known.access_hash = 404;
+        if (ImageLocation.getForUser(2, user, ImageLocation.TYPE_SMALL).photoPeer.access_hash != 404)
+            throw new AssertionError("ignored resolved user");
+        TLRPC.Chat channel = MessagesController.channel = new TLRPC.TL_channel(); channel.access_hash = 405;
+        if (ImageLocation.getForChat(2, sender, ImageLocation.TYPE_BIG).photoPeer.access_hash != 405)
+            throw new AssertionError("ignored resolved channel");
+        user.photo.has_video = true;
+        TLRPC.Photo stale = (MessagesController.full = new TLRPC.UserFull()).profile_photo = new TLRPC.Photo();
+        stale.id = 900; stale.video_sizes.add(new TLRPC.VideoSize());
+        if (ImageLocation.getForUser(2, user, ImageLocation.TYPE_VIDEO_BIG) != null)
+            throw new AssertionError("previous avatar shown for new photo");
+        stale.id = user.photo.photo_id;
+        if (ImageLocation.getForUser(2, user, ImageLocation.TYPE_VIDEO_BIG).photoId != stale.id)
+            throw new AssertionError("video avatar lost");
         stickerTab();
         rebind();
         System.out.println("Peer avatars, sticker tabs and image rebinds passed");
@@ -334,6 +385,7 @@ public class PeerAvatarTest {
 constants = locations[locations.index("public static final int TYPE_BIG"):locations.index("public static ImageLocation getForUserOrChat(")]
 methods = [method(locations, signature) for signature in (
     "public static ImageLocation getForUserOrChat(int currentAccount,",
+    "public static ImageLocation getForUser(int currentAccount,",
     "public static ImageLocation getForChat(int currentAccount,",
     "public static ImageLocation getForStickerSet(",
     "private static ImageLocation getForPhoto(TLRPC.FileLocation",

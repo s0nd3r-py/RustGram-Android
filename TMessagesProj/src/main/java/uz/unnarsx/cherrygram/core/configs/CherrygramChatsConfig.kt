@@ -16,26 +16,12 @@ package uz.unnarsx.cherrygram.core.configs
 
 import android.app.Activity
 import android.content.SharedPreferences
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.messenger.KotlinFragmentsManager
-import org.telegram.messenger.MessageObject
-import org.telegram.messenger.SharedConfig
-import org.telegram.messenger.UserConfig
-import uz.unnarsx.cherrygram.Extra
-import uz.unnarsx.cherrygram.core.CherrygramLogger
-import uz.unnarsx.cherrygram.core.helpers.MessageLoader
-import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.preferences.boolean
 import uz.unnarsx.cherrygram.preferences.int
 
-object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
-    context = SupervisorJob() + Dispatchers.Default
-) {
+object CherrygramChatsConfig {
 
     private val sharedPreferences: SharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
 
@@ -153,25 +139,4 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     var copyMessageIdShortcut by sharedPreferences.boolean("RG_CopyMsgIdShortcut", true)
     var replaceEditedWithIcon by sharedPreferences.boolean("RG_ReplaceEditedWithIcon", false)
     /** Misc finish */
-
-    fun init() {
-        val account = UserConfig.selectedAccount
-        if (!UserConfig.getInstance(account).isClientActivated) return
-
-        launch(Dispatchers.IO) {
-            MessageLoader.loadMessageByLink(account, DonatesManager.decodeBase64Array(Extra.TG_BLOCKED_URL), object : MessageLoader.Callback {
-                override fun onLoaded(message: MessageObject?) {
-                    if (message == null) return
-                    launch(Dispatchers.IO) {
-                        KotlinFragmentsManager.iooewwfueuewu121(message)
-                    }
-                }
-
-                override fun onError(error: String?) {
-                    CherrygramLogger.e({ "MessageLoader: $error" }, true)
-                }
-            })
-        }
-    }
-    
 }

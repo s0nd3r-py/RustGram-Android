@@ -224,7 +224,6 @@ public class CGSettingsSearch {
         row("oomHandler", "OOM Handler", null);
         if (!CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) row("toastRpcErrors", "Toast all RPC errors", "Misc");
         row("oldTimeStyle", "Default time style in chats", "Misc");
-        if (CherrygramCoreConfig.isDevBuild()) row("safeStars", "Use SafeStars", "Misc");
         if (CherrygramCoreConfig.isDevBuild()) row("safeSurf", "Use SafeSurf", "Misc");
         row("performanceClass", "Force performance class", "Misc");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) row("fixCalls", "Fix calls notification", "Misc");
@@ -238,8 +237,12 @@ public class CGSettingsSearch {
         row("hideVideoTimestamp", "Hide video timestamp", R.string.CP_Header_Record);
 
         screen(DeepLinksRepo.CG_Privacy, R.string.SettingsPrivacySecurity, R.drawable.settings_privacy_solar_filled);
+        row("hideArchivedStories", R.string.RG_CompactHideArchivedStories, R.string.FilterChats);
         row("hideArchive", R.string.SP_HideArchive, R.string.FilterChats);
         row("passcodeLock", R.string.Passcode, R.string.FilterChats);
+        row("lockChats", R.string.RG_CompactLockChats, R.string.Passcode);
+        row("lockSecretChats", R.string.RG_CompactLockSecret, R.string.Passcode);
+        row("lockArchivedChats", R.string.RG_CompactLockArchive, R.string.Passcode);
         row("lockedChats", R.string.SP_LockedChats, R.string.FilterChats);
         row("askPasscodeToDelete", R.string.SP_AskPinBeforeDelete, R.string.FilterChats);
         row("useSystemPin", R.string.SP_AllowUseSystemPasscode, R.string.FilterChats);
@@ -255,7 +258,18 @@ public class CGSettingsSearch {
         screen("rg_plugins", R.string.RG_Plugins_Title, R.drawable.settings_customize_filled_solar);
         screen("rg_bot_studio", R.string.RG_BotStudio_Title, R.drawable.msg_bot);
         screen("rg_chat_effects", R.string.RG_ChatEffects, R.drawable.msg_premium_liststar);
-        screen("rg_banner_and_activity", R.string.RG_BannerAndActivity, R.drawable.msg_openprofile);
+        screen("rg_banner_and_activity", R.string.RG_CosmeticsProfile, R.drawable.msg_openprofile);
+        row("editProfile", R.string.RG_CosmeticsEdit, null);
+        row("profileColors", R.string.RG_CosmeticsColors, null);
+        row("myAvatarShape", R.string.RG_AvatarShape, null);
+        row("displayName", R.string.RG_CosmeticsName, null);
+        row("bannerParticles", R.string.RG_CosmeticsParticles, null);
+        row("showOtherBanners", R.string.RG_Banner_ShowOthers, null);
+        row("sharePresence", R.string.RG_Presence_Share, null);
+        row("shareVoice", R.string.RG_Presence_ShareVoice, R.string.RG_Presence_Header);
+        row("shareGames", R.string.RG_Presence_ShareGames, R.string.RG_Presence_Header);
+        row("shareMusic", R.string.RG_Presence_ShareMusic, R.string.RG_Presence_Header);
+        row("petRealtimeSync", R.string.RG_ClawdPet_RealtimeSync, null);
         row("bannerMode", R.string.RG_BannerAndActivity, null);
     }
 

@@ -21,7 +21,6 @@ import org.telegram.messenger.AccountInstance
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.UserConfig
-import uz.unnarsx.cherrygram.Extra.VERIF_LOG
 import uz.unnarsx.cherrygram.chats.gemini.GeminiButtonsLayout
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.donates.DonatesManager.verifiedUserIdsMarketplace

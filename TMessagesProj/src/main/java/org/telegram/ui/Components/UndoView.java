@@ -1722,7 +1722,7 @@ public class UndoView extends FrameLayout implements Theme.Colorable {
             int newSeconds = timeLeft > 0 ? (int) Math.ceil(timeLeft / 1000.0f) : 0;
             if (prevSeconds != newSeconds) {
                 prevSeconds = newSeconds;
-                timeLeftString = String.format("%d", Math.max(1, newSeconds));
+                timeLeftString = Integer.toString(Math.max(1, newSeconds));
                 if (timeLayout != null) {
                     timeLayoutOut = timeLayout;
                     timeReplaceProgress = 0;

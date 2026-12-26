@@ -20,6 +20,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 
 import org.json.JSONArray;
+import me.s0nd3r.rustgram.plugins.PluginHost;
 import org.json.JSONObject;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
@@ -48,13 +49,13 @@ import org.telegram.ui.Components.VideoPlayer;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
-import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.util.ArrayList;
@@ -78,7 +79,6 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramDebugConfig;
 import uz.unnarsx.cherrygram.core.helpers.ErrorDatabaseHelper;
 
-import javax.net.ssl.SSLException;
 public class ConnectionsManager extends BaseController {
 
     public final static int ConnectionTypeGeneric = 1;
@@ -120,7 +120,10 @@ public class ConnectionsManager extends BaseController {
     public final static byte USE_IPV6_ONLY = 1;
     public final static byte USE_IPV4_IPV6_RANDOM = 2;
 
-    private static long lastDnsRequestTime;
+    // Both arrays are confined to stageQueue. An offline or test account must
+    // not prevent another account from fetching its own DC configuration.
+    private static final long[] lastDnsRequestTimes = new long[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final DnsConfigTask[] dnsConfigTasks = new DnsConfigTask[UserConfig.MAX_ACCOUNT_COUNT];
 
     public final static int DEFAULT_DATACENTER_ID = Integer.MAX_VALUE;
 
@@ -130,8 +133,6 @@ public class ConnectionsManager extends BaseController {
     private int connectionState;
     private AtomicInteger lastRequestToken = new AtomicInteger(1);
     private int appResumeCount;
-
-    private static AsyncTask currentTask;
 
     private static HashMap<String, ResolveHostByNameTask> resolvingHostnameTasks = new HashMap<>();
 
@@ -191,7 +192,7 @@ public class ConnectionsManager extends BaseController {
         }
     }
 
-    private static HashMap<String, ResolvedDomain> dnsCache = new HashMap<>();
+    private static final android.util.LruCache<String, ResolvedDomain> dnsCache = new android.util.LruCache<>(128);
 
     private static int lastClassGuid = 1;
     
@@ -442,29 +443,22 @@ public class ConnectionsManager extends BaseController {
     }
 
     private void sendRequestInternal(TLObject object, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken, RequestCallbacks callbacks) {
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("send request " + object + " with token = " + requestToken);
-        }
         NativeByteBuffer buffer = null;
         boolean objectReleased = false;
-        boolean submitted = false;
+        boolean handedOff = false;
+        RequestDelegateInternal completion = null;
         try {
             synchronized (requestCallbacks) {
                 if (requestCallbacks.get(requestToken) != callbacks || callbacks.cancelled || !isCurrentRequest(callbacks)) {
                     return;
                 }
             }
-            buffer = new NativeByteBuffer(object.getObjectSize());
-            object.serializeToStream(buffer);
-            objectReleased = true;
-            object.freeResources();
-
             long startRequestTime = 0;
             if (BuildVars.DEBUG_PRIVATE_VERSION && BuildVars.LOGS_ENABLED || (connectionType & ConnectionTypeDownload) != 0) {
                 startRequestTime = System.currentTimeMillis();
             }
             long finalStartRequestTime = startRequestTime;
-            RequestDelegateInternal completion = (response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId) -> {
+            completion = (response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId) -> {
                 TLObject resp = null;
                 try {
                     if (!isCurrentRequest(callbacks)) {
@@ -473,13 +467,11 @@ public class ConnectionsManager extends BaseController {
                     TLRPC.TL_error error = null;
                     int responseSize = 0;
                     if (response != 0) {
-                        try {
-                            NativeByteBuffer buff = NativeByteBuffer.wrap(response);
-                            buff.setDataSourceType(TLDataSourceType.NETWORK);
-                            buff.reused = true;
+                        try (NativeByteBuffer.Borrowed buff = NativeByteBuffer.borrow(response)) {
                             responseSize = buff.limit();
                             int magic = buff.readInt32(true);
                             resp = object.deserializeResponse(buff, magic, true);
+                            if (resp == null) throw new IllegalStateException("Empty RPC response");
                         } catch (Exception e) {
                             // Native has completed the RPC. Deliver a terminal error through
                             // the same stage queue and generation check as a server error.
@@ -488,22 +480,30 @@ public class ConnectionsManager extends BaseController {
                             error.code = -1001;
                             error.text = "RESPONSE_DECODE_FAILED";
                         }
-                    } else if (errorText != null) {
+                    } else {
                         error = new TLRPC.TL_error();
-                        error.code = errorCode;
-                        error.text = errorText;
+                        error.code = errorCode != 0 ? errorCode : -1001;
+                        error.text = errorText != null ? errorText : "RESPONSE_DECODE_FAILED";
                         if (BuildVars.LOGS_ENABLED && error.code != -2000) {
                             FileLog.e(object + " got error " + error.code + " " + error.text);
                         }
-                        if (CherrygramDebugConfig.INSTANCE.getShowRPCErrors() && !CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-                            ErrorDatabaseHelper.INSTANCE.showErrorToast(object, errorText);
+                        try {
+                            if (errorCode > 0 && CherrygramDebugConfig.INSTANCE.getShowRPCErrors() && !CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) {
+                                ErrorDatabaseHelper.INSTANCE.showErrorToast(object, error.text);
+                            }
+                        } catch (RuntimeException e) {
+                            FileLog.e(e);
                         }
                     }
-                    if ((connectionType & ConnectionTypeDownload) != 0 && VideoPlayer.activePlayers.isEmpty()) {
-                        long ping_time = native_getCurrentPingTime(currentAccount);
-                        final long size = responseSize;
-                        final long delta = Math.max(0, (System.currentTimeMillis() - finalStartRequestTime) - ping_time);
-                        DefaultBandwidthMeter.getSingletonInstance(ApplicationLoader.applicationContext).onTransfer(size, delta);
+                    if (resp != null && responseSize > 0 && (connectionType & ConnectionTypeDownload) != 0 && VideoPlayer.activePlayers.isEmpty()) {
+                        try {
+                            long ping_time = native_getCurrentPingTime(currentAccount);
+                            final long size = responseSize;
+                            final long delta = Math.max(0, (System.currentTimeMillis() - finalStartRequestTime) - ping_time);
+                            DefaultBandwidthMeter.getSingletonInstance(ApplicationLoader.applicationContext).onTransfer(size, delta);
+                        } catch (RuntimeException e) {
+                            FileLog.e(e);
+                        }
                     }
                     if (BuildVars.DEBUG_PRIVATE_VERSION && !getUserConfig().isClientActivated() && error != null && error.code == 400 && Objects.equals(error.text, "CONNECTION_NOT_INITED")) {
                         if (BuildVars.LOGS_ENABLED) {
@@ -522,8 +522,12 @@ public class ConnectionsManager extends BaseController {
                         resp.networkType = networkType;
                     }
                     if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("java received " + resp + (error != null ? " error = " + error : "") + " messageId = 0x" + Long.toHexString(requestMsgId));
-                        FileLog.dumpResponseAndRequest(currentAccount, object, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        try {
+                            FileLog.d("java received " + resp + (error != null ? " error = " + error : "") + " messageId = 0x" + Long.toHexString(requestMsgId));
+                            FileLog.dumpResponseAndRequest(currentAccount, object, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        } catch (RuntimeException e) {
+                            FileLog.e(e);
+                        }
                     }
                     final TLObject finalResponse = resp;
                     final TLRPC.TL_error finalError = error;
@@ -536,6 +540,11 @@ public class ConnectionsManager extends BaseController {
                                 synchronized (responseDelivery) {
                                     if (!isCurrentRequest(callbacks)) {
                                         return;
+                                    }
+                                    try {
+                                        PluginHost.request(currentAccount, object, true, finalError == null ? 0 : finalError.code);
+                                    } catch (RuntimeException e) {
+                                        FileLog.e(e);
                                     }
                                     if (onComplete != null) {
                                         onComplete.run(finalResponse, finalError);
@@ -573,6 +582,19 @@ public class ConnectionsManager extends BaseController {
                     }
                 }
             };
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("send request " + object + " with token = " + requestToken);
+            }
+            buffer = new NativeByteBuffer(object.getObjectSize());
+            object.serializeToStream(buffer);
+            try {
+                PluginHost.request(currentAccount, object, false, 0);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+            objectReleased = true;
+            object.freeResources();
+
             int downloadSize = 0;
             // Only FileLoadOperation opts in. Live call segments retain their existing scheduling.
             if ((flags & RequestFlagDownloadByteBudget) != 0 && (connectionType & 0xffff) == ConnectionTypeDownload) {
@@ -595,10 +617,29 @@ public class ConnectionsManager extends BaseController {
                 long address = buffer.detach();
                 buffer = null; // JNI consumes the detached buffer.
                 native_sendRequest(currentAccount, address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
-                submitted = true;
+                handedOff = true;
             }
         } catch (Exception e) {
             FileLog.e(e);
+            if (completion != null) {
+                // Pre-JNI failures need the same terminal handoff as native rejection.
+                // Claim only this live request, leaving a winning cancellation intact.
+                synchronized (requestCallbacks) {
+                    if (callbacks.terminal) {
+                        handedOff = true;
+                        return;
+                    }
+                    if (requestCallbacks.get(requestToken) != callbacks || (!callbacks.submitted && callbacks.cancelled) || !isCurrentRequest(callbacks)) {
+                        return;
+                    }
+                    callbacks.terminal = true;
+                }
+                String reason = callbacks.submitted ? "REQUEST_SUBMISSION_FAILED" : "REQUEST_SERIALIZATION_FAILED";
+                completion.run(0, -1002, reason, 0, 0, 0, datacenterId);
+                synchronized (requestCallbacks) {
+                    handedOff = callbacks.completionQueued;
+                }
+            }
         } finally {
             try {
                 try {
@@ -611,7 +652,7 @@ public class ConnectionsManager extends BaseController {
                     }
                 }
             } finally {
-                if (!submitted) {
+                if (!handedOff) {
                     finishRequest(requestToken, callbacks);
                 }
             }
@@ -873,7 +914,6 @@ public class ConnectionsManager extends BaseController {
             FileLog.d("selected ip strategy " + selectedStrategy);
         }
         boolean online = ApplicationLoader.isNetworkOnline();
-        me.s0nd3r.rustgram.core.RustEventDispatcher.notifyNetworkChanged(currentAccount, online);
         native_setIpStrategy(currentAccount, selectedStrategy);
         native_setNetworkAvailable(currentAccount, online, ApplicationLoader.getCurrentNetworkType(), CherrygramCoreConfig.INSTANCE.getSlowNetworkMode());
     }
@@ -932,6 +972,7 @@ public class ConnectionsManager extends BaseController {
     public static void setLangCode(String langCode) {
         langCode = langCode.replace('_', '-').toLowerCase();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!isInstanceCreated(a)) continue;
             native_setLangCode(a, langCode);
         }
     }
@@ -949,6 +990,7 @@ public class ConnectionsManager extends BaseController {
             pushString = SharedConfig.pushStringStatus = "__" + tag + "_GENERATING_SINCE_" + getInstance(0).getCurrentTime() + "__";
         }
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!isInstanceCreated(a)) continue;
             native_setRegId(a, pushString);
         }
     }
@@ -956,6 +998,7 @@ public class ConnectionsManager extends BaseController {
     public static void setSystemLangCode(String langCode) {
         langCode = langCode.replace('_', '-').toLowerCase();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!isInstanceCreated(a)) continue;
             native_setSystemLangCode(a, langCode);
         }
     }
@@ -1044,11 +1087,12 @@ public class ConnectionsManager extends BaseController {
     public static void onUnparsedMessageReceived(long address, final int currentAccount, long messageId) {
         try {
             final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
-            NativeByteBuffer buff = NativeByteBuffer.wrap(address);
-            buff.setDataSourceType(TLDataSourceType.NETWORK);
-            buff.reused = true;
-            int constructor = buff.readInt32(true);
-            final TLRPC.Updates message = TLRPC.Updates.TLdeserialize(buff, constructor, true);
+            final TLRPC.Updates message;
+            final int constructor;
+            try (NativeByteBuffer.Borrowed buff = NativeByteBuffer.borrow(address)) {
+                constructor = buff.readInt32(true);
+                message = TLRPC.Updates.TLdeserialize(buff, constructor, true);
+            }
             FileLog.dumpUnparsedMessage(message, messageId, currentAccount);
             if (message != null) {
                 if (BuildVars.LOGS_ENABLED) {
@@ -1117,33 +1161,27 @@ public class ConnectionsManager extends BaseController {
     }
 
     public static void onRequestNewServerIpAndPort(final int second, final int currentAccount) {
+        if (currentAccount < 0 || currentAccount >= dnsConfigTasks.length) {
+            return;
+        }
         Utilities.globalQueue.postRunnable(() -> {
-            boolean networkOnline = ApplicationLoader.isNetworkOnline();
+            if (!ApplicationLoader.isNetworkOnline()) {
+                return;
+            }
             Utilities.stageQueue.postRunnable(() -> {
-                FileLog.d("13. currentTask == " + currentTask);
-                if (currentTask != null || second == 0 && Math.abs(lastDnsRequestTime - System.currentTimeMillis()) < 10000 || !networkOnline) {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("don't start task, current task = " + currentTask + " next task = " + second + " time diff = " + Math.abs(lastDnsRequestTime - System.currentTimeMillis()) + " network = " + ApplicationLoader.isNetworkOnline());
-                    }
+                long now = SystemClock.elapsedRealtime();
+                long last = lastDnsRequestTimes[currentAccount];
+                if (dnsConfigTasks[currentAccount] != null || second == 0 && last != 0 && now - last < 10_000) {
                     return;
                 }
-                lastDnsRequestTime = System.currentTimeMillis();
-                if (second == 2) {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("start mozilla txt task");
-                    }
-                    MozillaDnsLoadTask task = new MozillaDnsLoadTask(currentAccount);
-                    task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR, null, null, null);
-                    FileLog.d("9. currentTask = mozilla");
-                    currentTask = task;
-                } else {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("start google txt task");
-                    }
-                    GoogleDnsLoadTask task = new GoogleDnsLoadTask(currentAccount);
-                    task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR, null, null, null);
-                    FileLog.d("11. currentTask = dnstxt");
-                    currentTask = task;
+                DnsConfigTask task = new DnsConfigTask(currentAccount, second == 2);
+                dnsConfigTasks[currentAccount] = task;
+                try {
+                    task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+                    lastDnsRequestTimes[currentAccount] = now;
+                } catch (RuntimeException e) {
+                    dnsConfigTasks[currentAccount] = null;
+                    FileLog.e(e, false);
                 }
             });
         });
@@ -1185,9 +1223,7 @@ public class ConnectionsManager extends BaseController {
     }
 
     public static void onUpdateConfig(long address, final int currentAccount) {
-        try {
-            NativeByteBuffer buff = NativeByteBuffer.wrap(address);
-            buff.reused = true;
+        try (NativeByteBuffer.Borrowed buff = NativeByteBuffer.borrow(address)) {
             final TLRPC.TL_config message = TLRPC.TL_config.TLdeserialize(buff, buff.readInt32(true), true);
             if (message != null) {
                 Utilities.stageQueue.postRunnable(() -> AccountInstance.getInstance(currentAccount).getMessagesController().updateConfig(message));
@@ -1282,6 +1318,8 @@ public class ConnectionsManager extends BaseController {
     public static native void native_receivedIntegrityCheckClassic(int currentAccount, int requestToken, String nonce, String token);
     public static native void native_receivedCaptchaResult(int currentAccount, int requestToken, int generation, String token);
     public static native boolean native_isGoodPrime(byte[] prime, int g);
+    // Off-main instrumentation only. Null when the actor cannot answer in time.
+    private static native long[] native_getTransportStats(int currentAccount, int requestToken);
 
 
     public static boolean testNativeTlScheme(NativeByteBuffer buffer, INativeTlTest test) {
@@ -1394,323 +1432,182 @@ public class ConnectionsManager extends BaseController {
         return USE_IPV4_ONLY;
     }
 
+    private static JSONArray readDnsAnswers(URLConnection connection) throws Exception {
+        long started = SystemClock.elapsedRealtime();
+        long timeout = (long) connection.getConnectTimeout() + connection.getReadTimeout();
+        try (InputStream input = connection.getInputStream()) {
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            byte[] chunk = new byte[4096];
+            int read;
+            while ((read = input.read(chunk)) != -1) {
+                if (read == 0 || body.size() + read > 256 * 1024 || SystemClock.elapsedRealtime() - started > timeout) {
+                    throw new IOException("Invalid or timed out DNS response");
+                }
+                body.write(chunk, 0, read);
+            }
+            return new JSONObject(body.toString("UTF-8")).optJSONArray("Answer");
+        }
+    }
+
     private static class ResolveHostByNameTask extends AsyncTask<Void, Void, ResolvedDomain> {
+        private final ArrayList<Long> addresses = new ArrayList<>();
+        private final String currentHostName;
 
-        private ArrayList<Long> addresses = new ArrayList<>();
-        private String currentHostName;
-
-        public ResolveHostByNameTask(String hostName) {
-            super();
+        ResolveHostByNameTask(String hostName) {
             currentHostName = hostName;
         }
 
-        public void addAddress(long address) {
-            if (addresses.contains(address)) {
-                return;
+        void addAddress(long address) {
+            if (!addresses.contains(address)) {
+                addresses.add(address);
             }
-            addresses.add(address);
         }
 
+        @Override
         protected ResolvedDomain doInBackground(Void... voids) {
-            boolean done = false;
             try {
-                URL downloadUrl = new URL("https://www.google.com/resolve?name=" + currentHostName + "&type=A");
-                URLConnection httpConnection = downloadUrl.openConnection();
-                httpConnection.addRequestProperty("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 10_0 like Mac OS X) AppleWebKit/602.1.38 (KHTML, like Gecko) Version/10.0 Mobile/14A5297c Safari/602.1");
-                httpConnection.addRequestProperty("Host", "dns.google.com");
-                httpConnection.setConnectTimeout(1000);
-                httpConnection.setReadTimeout(2000);
-                httpConnection.connect();
-
-                JSONObject jsonObject;
-                try (InputStream httpConnectionStream = httpConnection.getInputStream();ByteArrayOutputStream outbuf = new ByteArrayOutputStream()) {
-                    byte[] data = new byte[1024 * 32];
-                    while (true) {
-                        int read = httpConnectionStream.read(data);
-                        if (read > 0) {
-                            outbuf.write(data, 0, read);
-                        } else if (read == -1) {
-                            break;
-                        } else {
-                            break;
+                String host = android.net.Uri.encode(currentHostName);
+                URLConnection connection = new URL("https://www.google.com/resolve?name=" + host + "&type=A").openConnection();
+                connection.addRequestProperty("User-Agent", DNS_USER_AGENT);
+                connection.addRequestProperty("Host", "dns.google.com");
+                connection.setConnectTimeout(1000);
+                connection.setReadTimeout(2000);
+                JSONArray answers = readDnsAnswers(connection);
+                if (answers != null) {
+                    ArrayList<String> ips = new ArrayList<>();
+                    for (int i = 0; i < answers.length(); i++) {
+                        JSONObject record = answers.getJSONObject(i);
+                        // A CNAME often precedes the A record. Passing that name to
+                        // the native socket would turn a valid response into a retry.
+                        if (record.optInt("type") == 1) {
+                            String ip = record.optString("data").trim();
+                            if (android.util.Patterns.IP_ADDRESS.matcher(ip).matches()) {
+                                ips.add(ip);
+                            }
                         }
                     }
-                     jsonObject = new JSONObject(outbuf.toString("UTF-8"));
-                }
-                if (jsonObject.has("Answer")) {
-                    JSONArray array = jsonObject.getJSONArray("Answer");
-                    int len = array.length();
-                    if (len > 0) {
-                        ArrayList<String> addresses = new ArrayList<>(len);
-                        for (int a = 0; a < len; a++) {
-                            addresses.add(array.getJSONObject(a).getString("data"));
-                        }
-                        return new ResolvedDomain(addresses, SystemClock.elapsedRealtime());
+                    if (!ips.isEmpty()) {
+                        return new ResolvedDomain(ips, SystemClock.elapsedRealtime());
                     }
                 }
-                done = true;
-            } catch (Throwable e) {
+            } catch (Exception e) {
                 FileLog.e(e, false);
             }
-            if (!done) {
-                try {
-                    InetAddress address = InetAddress.getByName(currentHostName);
-                    ArrayList<String> addresses = new ArrayList<>(1);
-                    addresses.add(address.getHostAddress());
-                    return new ResolvedDomain(addresses, SystemClock.elapsedRealtime());
-                } catch (Exception e) {
-                    FileLog.e(e, false);
-                }
+            // An empty answer can also mean an IPv6-only or a local hostname.
+            try {
+                InetAddress address = InetAddress.getByName(currentHostName);
+                ArrayList<String> ips = new ArrayList<>(1);
+                ips.add(address.getHostAddress());
+                return new ResolvedDomain(ips, SystemClock.elapsedRealtime());
+            } catch (Exception e) {
+                FileLog.e(e, false);
+                return null;
             }
-            return null;
         }
 
         @Override
         protected void onPostExecute(final ResolvedDomain result) {
+            resolvingHostnameTasks.remove(currentHostName);
             if (result != null) {
                 dnsCache.put(currentHostName, result);
-                for (int a = 0, N = addresses.size(); a < N; a++) {
-                    native_onHostNameResolved(currentHostName, addresses.get(a), result.getAddress());
-                }
-            } else {
-                for (int a = 0, N = addresses.size(); a < N; a++) {
-                    native_onHostNameResolved(currentHostName, addresses.get(a), "");
-                }
             }
-            resolvingHostnameTasks.remove(currentHostName);
+            for (long address : addresses) {
+                native_onHostNameResolved(currentHostName, address, result == null ? "" : result.getAddress());
+            }
         }
     }
 
-    private static class GoogleDnsLoadTask extends AsyncTask<Void, Void, NativeByteBuffer> {
+    private static final String DNS_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 10_0 like Mac OS X) AppleWebKit/602.1.38 (KHTML, like Gecko) Version/10.0 Mobile/14A5297c Safari/602.1";
 
-        private int currentAccount;
+    private static class DnsConfigTask extends AsyncTask<Void, Void, byte[]> {
+        private final int currentAccount;
+        private final boolean fallbackOnly;
         private int responseDate;
 
-        public GoogleDnsLoadTask(int instance) {
-            super();
-            currentAccount = instance;
+        DnsConfigTask(int account, boolean fallbackOnly) {
+            currentAccount = account;
+            this.fallbackOnly = fallbackOnly;
         }
 
-        protected NativeByteBuffer doInBackground(Void... voids) {
-            ByteArrayOutputStream outbuf = null;
-            InputStream httpConnectionStream = null;
+        private byte[] loadConfig(String endpoint) {
             try {
                 String domain = native_isTestBackend(currentAccount) != 0 ? "tapv3.stel.com" : AccountInstance.getInstance(currentAccount).getMessagesController().dcDomainName;
                 int len = Utilities.random.nextInt(116) + 13;
-                final String characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-
+                String characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
                 StringBuilder padding = new StringBuilder(len);
-                for (int a = 0; a < len; a++) {
+                for (int i = 0; i < len; i++) {
                     padding.append(characters.charAt(Utilities.random.nextInt(characters.length())));
                 }
-                URL downloadUrl = new URL("https://dns.google.com/resolve?name=" + domain + "&type=ANY&random_padding=" + padding);
-                URLConnection httpConnection = downloadUrl.openConnection();
-                httpConnection.addRequestProperty("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 10_0 like Mac OS X) AppleWebKit/602.1.38 (KHTML, like Gecko) Version/10.0 Mobile/14A5297c Safari/602.1");
-                httpConnection.setConnectTimeout(5000);
-                httpConnection.setReadTimeout(5000);
-                httpConnection.connect();
-                httpConnectionStream = httpConnection.getInputStream();
-                responseDate = (int) (httpConnection.getDate() / 1000);
-
-                outbuf = new ByteArrayOutputStream();
-
-                byte[] data = new byte[1024 * 32];
-                while (true) {
-                    if (isCancelled()) {
-                        break;
-                    }
-                    int read = httpConnectionStream.read(data);
-                    if (read > 0) {
-                        outbuf.write(data, 0, read);
-                    } else if (read == -1) {
-                        break;
-                    } else {
-                        break;
+                URLConnection connection = new URL(endpoint + "?name=" + android.net.Uri.encode(domain) + "&type=TXT&random_padding=" + padding).openConnection();
+                connection.addRequestProperty("User-Agent", DNS_USER_AGENT);
+                connection.addRequestProperty("Accept", "application/dns-json");
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
+                JSONArray answers = readDnsAnswers(connection);
+                if (answers == null) {
+                    return null;
+                }
+                ArrayList<String> parts = new ArrayList<>();
+                for (int i = 0; i < answers.length(); i++) {
+                    JSONObject record = answers.getJSONObject(i);
+                    if (record.optInt("type") == 16) {
+                        parts.add(record.getString("data"));
                     }
                 }
-
-                JSONObject jsonObject = new JSONObject(new String(outbuf.toByteArray()));
-                JSONArray array = jsonObject.getJSONArray("Answer");
-                len = array.length();
-                ArrayList<String> arrayList = new ArrayList<>(len);
-                for (int a = 0; a < len; a++) {
-                    JSONObject object = array.getJSONObject(a);
-                    int type = object.getInt("type");
-                    if (type != 16) {
-                        continue;
-                    }
-                    arrayList.add(object.getString("data"));
+                Collections.sort(parts, (left, right) -> Integer.compare(right.length(), left.length()));
+                StringBuilder encoded = new StringBuilder();
+                for (String part : parts) {
+                    encoded.append(part.replace("\"", ""));
                 }
-                Collections.sort(arrayList, (o1, o2) -> {
-                    int l1 = o1.length();
-                    int l2 = o2.length();
-                    if (l1 > l2) {
-                        return -1;
-                    } else if (l1 < l2) {
-                        return 1;
-                    }
-                    return 0;
-                });
-                StringBuilder builder = new StringBuilder();
-                for (int a = 0; a < arrayList.size(); a++) {
-                    builder.append(arrayList.get(a).replace("\"", ""));
+                byte[] bytes = Base64.decode(encoded.toString(), Base64.DEFAULT);
+                if (bytes.length < 256) {
+                    return null;
                 }
-                byte[] bytes = Base64.decode(builder.toString(), Base64.DEFAULT);
-                NativeByteBuffer buffer = new NativeByteBuffer(bytes.length);
-                buffer.writeBytes(bytes);
-                return buffer;
-            } catch (Throwable e) {
-                FileLog.e(e, !(e instanceof SocketTimeoutException || e instanceof SSLException));
-            } finally {
-                try {
-                    if (httpConnectionStream != null) {
-                        httpConnectionStream.close();
-                    }
-                } catch (Throwable e) {
-                    FileLog.e(e);
-                }
-                try {
-                    if (outbuf != null) {
-                        outbuf.close();
-                    }
-                } catch (Exception ignore) {
-
-                }
-            }
-            return null;
-        }
-
-        @Override
-        protected void onPostExecute(final NativeByteBuffer result) {
-            Utilities.stageQueue.postRunnable(() -> {
-                FileLog.d("3. currentTask = null, result = " + result);
-                currentTask = null;
-                if (result != null) {
-                    native_applyDnsConfig(currentAccount, result.address, AccountInstance.getInstance(currentAccount).getUserConfig().getClientPhone(), responseDate);
-                } else {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("failed to get google result");
-                        FileLog.d("start mozilla task");
-                    }
-                    MozillaDnsLoadTask task = new MozillaDnsLoadTask(currentAccount);
-                    task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR, null, null, null);
-                    FileLog.d("4. currentTask = mozilla");
-                    currentTask = task;
-                }
-            });
-        }
-    }
-
-    private static class MozillaDnsLoadTask extends AsyncTask<Void, Void, NativeByteBuffer> {
-
-        private int currentAccount;
-        private int responseDate;
-
-        public MozillaDnsLoadTask(int instance) {
-            super();
-            currentAccount = instance;
-        }
-
-        protected NativeByteBuffer doInBackground(Void... voids) {
-            ByteArrayOutputStream outbuf = null;
-            InputStream httpConnectionStream = null;
-            try {
-                String domain = native_isTestBackend(currentAccount) != 0 ? "tapv3.stel.com" : AccountInstance.getInstance(currentAccount).getMessagesController().dcDomainName;
-                int len = Utilities.random.nextInt(116) + 13;
-                final String characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-
-                StringBuilder padding = new StringBuilder(len);
-                for (int a = 0; a < len; a++) {
-                    padding.append(characters.charAt(Utilities.random.nextInt(characters.length())));
-                }
-                URL downloadUrl = new URL("https://mozilla.cloudflare-dns.com/dns-query?name=" + domain + "&type=TXT&random_padding=" + padding);
-                URLConnection httpConnection = downloadUrl.openConnection();
-                httpConnection.addRequestProperty("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 10_0 like Mac OS X) AppleWebKit/602.1.38 (KHTML, like Gecko) Version/10.0 Mobile/14A5297c Safari/602.1");
-                httpConnection.addRequestProperty("accept", "application/dns-json");
-                httpConnection.setConnectTimeout(5000);
-                httpConnection.setReadTimeout(5000);
-                httpConnection.connect();
-                httpConnectionStream = httpConnection.getInputStream();
-                responseDate = (int) (httpConnection.getDate() / 1000);
-
-                outbuf = new ByteArrayOutputStream();
-
-                byte[] data = new byte[1024 * 32];
-                while (true) {
-                    if (isCancelled()) {
-                        break;
-                    }
-                    int read = httpConnectionStream.read(data);
-                    if (read > 0) {
-                        outbuf.write(data, 0, read);
-                    } else if (read == -1) {
-                        break;
-                    } else {
-                        break;
-                    }
-                }
-
-                JSONObject jsonObject = new JSONObject(new String(outbuf.toByteArray()));
-                JSONArray array = jsonObject.getJSONArray("Answer");
-                len = array.length();
-                ArrayList<String> arrayList = new ArrayList<>(len);
-                for (int a = 0; a < len; a++) {
-                    JSONObject object = array.getJSONObject(a);
-                    int type = object.getInt("type");
-                    if (type != 16) {
-                        continue;
-                    }
-                    arrayList.add(object.getString("data"));
-                }
-                Collections.sort(arrayList, (o1, o2) -> {
-                    int l1 = o1.length();
-                    int l2 = o2.length();
-                    if (l1 > l2) {
-                        return -1;
-                    } else if (l1 < l2) {
-                        return 1;
-                    }
-                    return 0;
-                });
-                StringBuilder builder = new StringBuilder();
-                for (int a = 0; a < arrayList.size(); a++) {
-                    builder.append(arrayList.get(a).replace("\"", ""));
-                }
-                byte[] bytes = Base64.decode(builder.toString(), Base64.DEFAULT);
-                NativeByteBuffer buffer = new NativeByteBuffer(bytes.length);
-                buffer.writeBytes(bytes);
-                return buffer;
-            } catch (Throwable e) {
+                responseDate = (int) (connection.getDate() / 1000);
+                return bytes;
+            } catch (Exception e) {
                 FileLog.e(e, false);
-            } finally {
-                try {
-                    if (httpConnectionStream != null) {
-                        httpConnectionStream.close();
-                    }
-                } catch (Throwable e) {
-                    FileLog.e(e);
-                }
-                try {
-                    if (outbuf != null) {
-                        outbuf.close();
-                    }
-                } catch (Exception ignore) {
-
-                }
+                return null;
             }
-            return null;
         }
 
         @Override
-        protected void onPostExecute(final NativeByteBuffer result) {
+        protected byte[] doInBackground(Void... voids) {
+            byte[] result = fallbackOnly ? null : loadConfig("https://dns.google.com/resolve");
+            if (result == null && !isCancelled()) {
+                result = loadConfig("https://mozilla.cloudflare-dns.com/dns-query");
+            }
+            return result;
+        }
+
+        @Override
+        protected void onCancelled(byte[] result) {
+            onPostExecute(null);
+        }
+
+        @Override
+        protected void onPostExecute(byte[] result) {
             Utilities.stageQueue.postRunnable(() -> {
-                FileLog.d("5. currentTask = null");
-                currentTask = null;
-                if (result != null) {
-                    native_applyDnsConfig(currentAccount, result.address, AccountInstance.getInstance(currentAccount).getUserConfig().getClientPhone(), responseDate);
-                } else {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("failed to get mozilla txt result");
+                if (dnsConfigTasks[currentAccount] != this) {
+                    return;
+                }
+                dnsConfigTasks[currentAccount] = null;
+                if (result == null) {
+                    return;
+                }
+                NativeByteBuffer buffer = null;
+                try {
+                    String phone = AccountInstance.getInstance(currentAccount).getUserConfig().getClientPhone();
+                    buffer = new NativeByteBuffer(result.length);
+                    buffer.writeBytes(result);
+                    long address = buffer.detach();
+                    buffer = null; // JNI owns the address, including rejected requests.
+                    native_applyDnsConfig(currentAccount, address, phone, responseDate);
+                } catch (Exception e) {
+                    FileLog.e(e, false);
+                } finally {
+                    if (buffer != null) {
+                        buffer.reuse();
                     }
                 }
             });

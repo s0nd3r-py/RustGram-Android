@@ -1266,9 +1266,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 for (int a = 0; a < arr.size(); a++) {
                     DelayedMessage obj = arr.get(a);
                     if (enc && obj.sendEncryptedRequest != null || !enc && obj.sendRequest != null) {
-                        obj.markAsError();
-                        arr.remove(a);
-                        a--;
+                        arr.remove(a--);
+                        if (enc || !sendRoundVideoWithoutFailedThumb(obj, location)) {
+                            obj.markAsError();
+                        }
                     }
                 }
                 if (arr.isEmpty()) {
@@ -1288,6 +1289,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     DelayedMessage message = arr.get(a);
                     if (message.type == 4) {
                         int index = message.messageObjects.indexOf(messageObject);
+                        if (index < 0) continue;
                         message.photoSize = (TLRPC.PhotoSize) message.extraHashMap.get(messageObject.messageOwner.attachPath + "_t");
                         if (message.extraHashMap.containsKey(messageObject.messageOwner.attachPath + "_ct")) {
                             message.coverPhotoSize = (TLRPC.PhotoSize) message.extraHashMap.get(messageObject.messageOwner.attachPath + "_ct");
@@ -1327,9 +1329,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             for (int b = 0; b < message.messageObjects.size(); b++) {
                                 MessageObject obj = message.messageObjects.get(b);
                                 if (obj == messageObject) {
-                                    message.obj.shouldRemoveVideoEditedInfo = true;
-                                    obj.messageOwner.params.remove("ve");
-                                    TLRPC.Document document = message.obj.getDocument();
+                                    obj.shouldRemoveVideoEditedInfo = true;
+                                    if (obj.messageOwner.params != null) obj.messageOwner.params.remove("ve");
+                                    TLRPC.Document document = obj.getDocument();
                                     if (document != null) {
                                         document.size = finalSize;
                                     }
@@ -1353,7 +1355,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             }
                         } else if (message.obj == messageObject) {
                             message.obj.shouldRemoveVideoEditedInfo = true;
-                            message.obj.messageOwner.params.remove("ve");
+                            if (message.obj.messageOwner.params != null) message.obj.messageOwner.params.remove("ve");
                             TLRPC.Document document = message.obj.getDocument();
                             if (document != null) {
                                 document.size = finalSize;
@@ -1384,29 +1386,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             }
             String finalPath = (String) args[1];
 
-            ArrayList<DelayedMessage> arr = delayedMessages.get(finalPath);
-            if (arr != null) {
-                for (int a = 0; a < arr.size(); a++) {
-                    DelayedMessage message = arr.get(a);
-                    if (message.type == 4) {
-                        for (int b = 0; b < message.messages.size(); b++) {
-                            if (message.messageObjects.get(b) == messageObject) {
-                                message.markAsError();
-                                arr.remove(a);
-                                a--;
-                                break;
-                            }
-                        }
-                    } else if (message.obj == messageObject) {
-                        message.markAsError();
-                        arr.remove(a);
-                        a--;
-                    }
-                }
-                if (arr.isEmpty()) {
-                    delayedMessages.remove(finalPath);
-                }
-            }
+            failVideoPreparation(messageObject, finalPath);
         } else if (id == NotificationCenter.httpFileDidLoad) {
             final String path = (String) args[0];
             ArrayList<DelayedMessage> arr = delayedMessages.get(path);
@@ -4466,25 +4446,32 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void sendMessage(SendMessageParams sendMessageParams) {
+        final String message = sendMessageParams.message;
+        if (message != null && !message.isEmpty() && message.length() <= 4096
+                && sendMessageParams.peer != 0 && !DialogObject.isEncryptedDialog(sendMessageParams.peer)
+                && sendMessageParams.retryMessageObject == null && sendMessageParams.richMessage == null
+                && sendMessageParams.document == null && sendMessageParams.photo == null
+                && sendMessageParams.game == null && sendMessageParams.invoice == null
+                && sendMessageParams.caption == null && sendMessageParams.replyMarkup == null
+                && sendMessageParams.payStars == 0 && sendMessageParams.stars == 0 && sendMessageParams.dice_stake == 0) {
+            boolean pending = me.s0nd3r.rustgram.plugins.PluginHost.send(currentAccount, sendMessageParams.peer, message, outcome -> {
+                if (outcome != null && outcome.getCancelled()) return;
+                // Preserve ranges and custom emoji identities until plugins can supply adjusted offsets.
+                if (outcome != null && outcome.getModified() && message.equals(sendMessageParams.message)
+                        && (sendMessageParams.entities == null || sendMessageParams.entities.isEmpty())) {
+                    sendMessageParams.message = outcome.getText();
+                }
+                sendAfterPlugins(sendMessageParams);
+            });
+            if (pending) return;
+        }
+        sendAfterPlugins(sendMessageParams);
+    }
+
+    private void sendAfterPlugins(SendMessageParams sendMessageParams) {
         final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                 sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
         String message = sendMessageParams.message;
-        if (message != null && !message.isEmpty()) {
-            me.s0nd3r.rustgram.core.RustPluginHookOutcome pluginOutcome = me.s0nd3r.rustgram.core.RustPluginController.onSendMessageHook(message);
-            if (pluginOutcome != null) {
-                if (pluginOutcome.getCancelled()) {
-                    return;
-                }
-                // Text-only hooks do not return updated entity offsets. Keep rich
-                // text and its custom-emoji document identities together until
-                // the hook protocol can describe those edits.
-                if (pluginOutcome.getModified()
-                        && (sendMessageParams.entities == null || sendMessageParams.entities.isEmpty())) {
-                    message = pluginOutcome.getText();
-                    sendMessageParams.message = message;
-                }
-            }
-        }
         String caption = sendMessageParams.caption;
         TLRPC.MessageMedia location = sendMessageParams.location;
         TLRPC.TL_photo photo = sendMessageParams.photo;
@@ -6635,6 +6622,31 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }
     }
 
+    private static String videoThumbLocation(DelayedMessage message) {
+        boolean sticker = message.obj != null && message.obj.videoEditedInfo != null && message.obj.videoEditedInfo.isSticker;
+        return FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + message.photoSize.location.volume_id
+                + "_" + message.photoSize.location.local_id + (sticker ? ".webp" : ".jpg");
+    }
+
+    private boolean sendRoundVideoWithoutFailedThumb(DelayedMessage message, String location) {
+        // Only the cache JPEG of an already uploaded, standalone video note is
+        // optional. The original, covers and encrypted media must still fail.
+        if (message.type != 1 || message.sendEncryptedRequest != null || message.isLivePhoto
+                || !(message.sendRequest instanceof TLRPC.TL_messages_sendMedia)
+                || message.obj == null || !MessageObject.isRoundVideoMessage(message.obj.messageOwner)
+                || message.coverPhotoSize != null || message.photoSize == null || message.photoSize.location == null
+                || location == null || !location.endsWith(".jpg") || !location.equals(videoThumbLocation(message))) {
+            return false;
+        }
+        TLRPC.InputMedia media = ((TLRPC.TL_messages_sendMedia) message.sendRequest).media;
+        if (!(media instanceof TLRPC.TL_inputMediaUploadedDocument) || media.file == null || media.thumb != null) {
+            return false;
+        }
+        media.flags &= ~4;
+        performSendMessageRequest(message.sendRequest, message.obj, message.originalPath, null, message.parentObject, null, message.scheduled);
+        return true;
+    }
+
     private void performSendDelayedMessage(final DelayedMessage message) {
         performSendDelayedMessage(message, -1);
     }
@@ -6729,6 +6741,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 TLRPC.Document document = message.obj.getDocument(); // TODO: paid media
                 if (location == null) {
                     location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + "." + (message.videoEditedInfo.isSticker ? "webm" : "mp4");
+                    message.obj.messageOwner.attachPath = location;
                 }
                 putToDelayedMessages(location, message);
                 if (!message.videoEditedInfo.alreadyScheduledConverting) {
@@ -6799,9 +6812,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         if (location == null) {
                             location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + ".mp4";
                         }
-                        FileLoader.CompletedUpload completed = getFileLoader().takeRecentCompletedUpload(location, false);
-                        if (completed != null && completed.inputFile != null) {
-                            media.file = completed.inputFile;
+                        TLRPC.InputFile completed = MessageObject.isRoundVideoDocument(document)
+                                && (message.obj.videoEditedInfo == null || !message.obj.videoEditedInfo.needConvert())
+                                ? getFileLoader().takeRoundVideoUpload(location, document.size) : null;
+                        if (completed != null) {
+                            media.file = completed;
                             if (media.thumb == null && message.photoSize != null && message.photoSize.location != null && (message.obj.videoEditedInfo == null || !message.obj.videoEditedInfo.isSticker)) {
                                 performSendDelayedMessage(message, index);
                             } else {
@@ -6902,11 +6917,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             }
                         }));
                     } else {
-                        String ext = "jpg";
-                        if (message.obj != null && message.obj.videoEditedInfo != null && message.obj.videoEditedInfo.isSticker) {
-                            ext = "webp";
+                        if (media.file != null && MessageObject.isRoundVideoMessage(message.obj.messageOwner)
+                                && (media.thumb != null || message.photoSize == null || message.photoSize.location == null)) {
+                            performSendMessageRequest(message.sendRequest, message.obj, message.originalPath, message, message.parentObject, null, message.scheduled);
+                            return;
                         }
-                        String location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + message.photoSize.location.volume_id + "_" + message.photoSize.location.local_id + "." + ext;
+                        String location = videoThumbLocation(message);
                         putToDelayedMessages(location, message);
                         getFileLoader().uploadFile(location, false, true, ConnectionsManager.FileTypePhoto);
                         putToUploadingMessages(message.obj);
@@ -7052,6 +7068,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         String location = messageObject.messageOwner.attachPath;
                         if (location == null) {
                             location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + ".mp4";
+                            messageObject.messageOwner.attachPath = location;
                         }
                         putToDelayedMessages(location, message);
                         message.extraHashMap.put(messageObject, location);
@@ -9216,6 +9233,35 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             }
         } else if (sentMessage.media instanceof TLRPC.TL_messageMediaPoll) {
             newMsg.media = sentMessage.media;
+        }
+    }
+
+    private void failVideoPreparation(MessageObject owner, String path) {
+        ArrayList<DelayedMessage> pending = delayedMessages.get(path);
+        if (pending == null) return;
+        boolean canceled = false;
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            DelayedMessage message = pending.get(i);
+            boolean matches = message.obj == owner;
+            if (message.type == 4) {
+                matches = false;
+                for (MessageObject item : message.messageObjects) {
+                    if (item == owner) {
+                        matches = true;
+                        break;
+                    }
+                }
+            }
+            if (!matches) continue;
+            // A growing upload has no final size after conversion fails. Remove its
+            // owner before cancelFileUpload can post the fileUploadFailed event.
+            pending.remove(i);
+            if (pending.isEmpty()) delayedMessages.remove(path);
+            if (!canceled) {
+                canceled = true;
+                getFileLoader().cancelFileUpload(path, DialogObject.isEncryptedDialog(owner.getDialogId()));
+            }
+            message.markAsError();
         }
     }
 
@@ -12058,37 +12104,45 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return createVideoThumbnailAtTime(filePath, time, null, false);
     }
 
+    /** Precise editor positions are in milliseconds. Ordinary thumbnail callers pass microseconds. */
     public static Bitmap createVideoThumbnailAtTime(String filePath, long time, int[] orientation, boolean precise) {
-        Bitmap bitmap = null;
         if (precise) {
-            AnimatedFileDrawable fileDrawable = new AnimatedFileDrawable(new File(filePath), true, 0, 0, null, null, null, 0, 0, true, null);
-            bitmap = fileDrawable.getFrameAtTime(time, precise);
-            if (orientation != null) {
-                orientation[0] = fileDrawable.getOrientation();
-            }
-            fileDrawable.recycle();
-            if (bitmap == null) {
-                return createVideoThumbnailAtTime(filePath, time, orientation, false);
-            }
-        } else {
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            AnimatedFileDrawable drawable = null;
             try {
-                retriever.setDataSource(filePath);
-                bitmap = retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_NEXT_SYNC);
-                if (bitmap == null) {
-                    bitmap = retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST);
+                drawable = new AnimatedFileDrawable(new File(filePath), true, 0, 0, null, null, null, 0, 0, true, null);
+                Bitmap frame = drawable.getFrameAtTime(time, true);
+                if (frame != null) {
+                    if (orientation != null && orientation.length != 0) orientation[0] = drawable.getOrientation();
+                    return frame;
                 }
-            } catch (Exception ignore) {
-                // Assume this is a corrupt video file.
+            } catch (RuntimeException ignored) {
+                // The platform decoder can still handle a file unsupported by the native decoder.
             } finally {
+                if (drawable != null) drawable.recycle();
+            }
+            time = TimeUnit.MILLISECONDS.toMicros(time);
+        }
+
+        // MediaMetadataRetriever applies rotation before returning the frame.
+        if (orientation != null && orientation.length != 0) orientation[0] = 0;
+        MediaMetadataRetriever retriever = null;
+        try {
+            retriever = new MediaMetadataRetriever();
+            retriever.setDataSource(filePath);
+            Bitmap frame = retriever.getFrameAtTime(time, precise ? MediaMetadataRetriever.OPTION_CLOSEST : MediaMetadataRetriever.OPTION_NEXT_SYNC);
+            if (frame != null) return frame;
+            return retriever.getFrameAtTime(time, precise ? MediaMetadataRetriever.OPTION_CLOSEST_SYNC : MediaMetadataRetriever.OPTION_CLOSEST);
+        } catch (RuntimeException ignored) {
+            return null;
+        } finally {
+            if (retriever != null) {
                 try {
                     retriever.release();
-                } catch (Throwable ex) {
+                } catch (Exception ignored) {
                     // Ignore failures while cleaning up.
                 }
             }
         }
-        return bitmap;
     }
 
     private static VideoEditedInfo createCompressionSettings(String videoPath, long videoOffset) {

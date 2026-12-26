@@ -3,7 +3,7 @@ use crate::net_core::{
     BackoffPolicy, CancelToken, ConnEvent, ConnectionStateFsm, PrioritizedItem,
     PriorityRequestQueue, ThrottledLogger, TimeoutConfig,
 };
-use crate::runtime::{emit_notification, tokio_runtime, TaskPriority};
+use crate::runtime::{block_on_network, emit_notification, TaskPriority};
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::Aes256;
 use dashmap::DashMap;
@@ -36,10 +36,166 @@ pub enum ConnectionStatus {
     Connected = 3,
 }
 
-struct PendingRpc {
-    dc_id: i32,
-    payload: Vec<u8>,
-    reply_tx: Arc<Mutex<Option<oneshot::Sender<RustResult<Vec<u8>>>>>>,
+const MAX_IN_FLIGHT: usize = 8;
+
+// Queue only admission tickets. The caller owns the payload and the socket
+// future, so cancelling a call cannot leave a detached RPC running.
+struct RpcDispatcher {
+    active: Mutex<usize>,
+    pending: PriorityRequestQueue<oneshot::Sender<RpcPermit>>,
+}
+
+struct RpcPermit(Option<Arc<RpcDispatcher>>);
+
+struct PendingTicket<'a> {
+    dispatcher: &'a RpcDispatcher,
+    id: u64,
+}
+
+impl Drop for PendingTicket<'_> {
+    fn drop(&mut self) {
+        self.dispatcher.pending.remove(self.id);
+    }
+}
+
+impl RpcDispatcher {
+    fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            pending: PriorityRequestQueue::new(MAX_PENDING_PER_LANE),
+        }
+    }
+
+    async fn acquire(
+        self: &Arc<Self>,
+        id: u64,
+        priority: TaskPriority,
+        deadline: Instant,
+        token: &CancelToken,
+    ) -> RustResult<RpcPermit> {
+        let rx = {
+            // Serialize enqueue with the last release to avoid lost wakeups.
+            let mut active = self.active.lock().map_err(|_| RustGramError::Network {
+                reason: "RPC dispatcher lock poisoned".into(),
+            })?;
+            if *active < MAX_IN_FLIGHT {
+                *active += 1;
+                return Ok(RpcPermit(Some(Arc::clone(self))));
+            }
+            let (tx, rx) = oneshot::channel();
+            self.pending.push(PrioritizedItem {
+                id,
+                priority,
+                deadline,
+                token: token.clone(),
+                payload: tx,
+            })?;
+            rx
+        };
+        let _ticket = PendingTicket { dispatcher: self, id };
+        rx.await.map_err(|_| RustGramError::Network {
+            reason: "Queued RPC expired or canceled".into(),
+        })
+    }
+}
+
+impl Drop for RpcPermit {
+    fn drop(&mut self) {
+        let Some(dispatcher) = self.0.take() else { return };
+        let mut active = dispatcher.active.lock().unwrap_or_else(|e| e.into_inner());
+        while let Some(ticket) = dispatcher.pending.pop() {
+            drop(active);
+            let next = RpcPermit(Some(Arc::clone(&dispatcher)));
+            match ticket.payload.send(next) {
+                Ok(()) => return, // Transfer this slot without changing the count.
+                Err(mut unused) => {
+                    // Receiver disappeared between dequeue and send. Disarm
+                    // the returned permit rather than locking recursively.
+                    unused.0.take();
+                    active = dispatcher.active.lock().unwrap_or_else(|e| e.into_inner());
+                }
+            }
+        }
+        *active -= 1;
+    }
+}
+
+struct NetworkState {
+    fsm: ConnectionStateFsm,
+    cancel: CancelToken,
+    available: Option<bool>,
+    transport: Option<i32>,
+    backoff: BackoffPolicy,
+    retry_at: Option<Instant>,
+    active: usize,
+    saw_success: bool,
+}
+
+impl NetworkState {
+    fn new() -> Self {
+        Self {
+            fsm: ConnectionStateFsm::new(),
+            cancel: CancelToken::new(),
+            available: None,
+            transport: None,
+            backoff: BackoffPolicy::new(
+                Duration::from_millis(250), Duration::from_secs(5), 2.0, 0.25,
+            ),
+            retry_at: None,
+            active: 0,
+            saw_success: false,
+        }
+    }
+
+    fn update(&mut self, available: bool, transport: Option<i32>) -> bool {
+        let switched = available && matches!((self.transport, transport), (Some(a), Some(b)) if a != b);
+        self.transport = transport.or(self.transport);
+        if self.available == Some(available) && !switched {
+            return false;
+        }
+        let initial = self.available.replace(available).is_none();
+        // The first Android snapshot can arrive after the first RPC started.
+        if initial && available && self.fsm.state() != crate::net_core::ConnState::Disconnected {
+            return false;
+        }
+        self.cancel.cancel();
+        self.cancel = CancelToken::new();
+        self.backoff.reset();
+        self.retry_at = None;
+        self.active = 0;
+        self.saw_success = false;
+        let event = if available { ConnEvent::NetworkAvailable } else { ConnEvent::NetworkDown };
+        self.fsm.apply(self.fsm.generation(), event);
+        true
+    }
+}
+
+// Keep the original generation even if cancellation races with a completed read.
+struct RpcAttempt<'a> {
+    state: &'a Mutex<NetworkState>,
+    generation: u64,
+    success: Option<bool>,
+}
+
+impl Drop for RpcAttempt<'_> {
+    fn drop(&mut self) {
+        let Ok(mut network) = self.state.lock() else { return };
+        if network.fsm.generation() != self.generation {
+            return;
+        }
+        network.active -= 1;
+        if self.success == Some(true) {
+            network.saw_success = true;
+            network.fsm.apply(self.generation, ConnEvent::TcpConnected);
+            network.fsm.apply(self.generation, ConnEvent::HandshakeCompleted);
+            network.backoff.reset();
+            network.retry_at = None;
+        } else if self.success == Some(false) && network.active == 0 && !network.saw_success {
+            // A single failing download must not invalidate healthy concurrent sockets.
+            network.fsm.apply(self.generation, ConnEvent::ConnectionLost);
+            network.retry_at = Some(Instant::now() + network.backoff.next_delay());
+        }
+    }
 }
 
 struct ReplayGuard {
@@ -493,10 +649,8 @@ pub struct MtprotoEngine {
     session_ids: DashMap<i32, i64>,
     seq_nos: DashMap<i32, AtomicI32>,
     replay_guards: DashMap<i32, Arc<Mutex<ReplayGuard>>>,
-    pending_queue: Arc<PriorityRequestQueue<PendingRpc>>,
-    fsm: Arc<Mutex<ConnectionStateFsm>>,
-    backoff: Arc<Mutex<BackoffPolicy>>,
-    gen_cancel: Mutex<CancelToken>,
+    dispatcher: Arc<RpcDispatcher>,
+    network: Mutex<NetworkState>,
     timeouts: TimeoutConfig,
     logger: Arc<ThrottledLogger>,
     next_request_id: AtomicU64,
@@ -536,10 +690,8 @@ impl MtprotoEngine {
             session_ids: DashMap::new(),
             seq_nos: DashMap::new(),
             replay_guards: DashMap::new(),
-            pending_queue: Arc::new(PriorityRequestQueue::new(MAX_PENDING_PER_LANE)),
-            fsm: Arc::new(Mutex::new(ConnectionStateFsm::new())),
-            backoff: Arc::new(Mutex::new(BackoffPolicy::default())),
-            gen_cancel: Mutex::new(CancelToken::new()),
+            dispatcher: Arc::new(RpcDispatcher::new()),
+            network: Mutex::new(NetworkState::new()),
             timeouts: TimeoutConfig::default(),
             logger: Arc::new(ThrottledLogger::new(Duration::from_secs(10))),
             next_request_id: AtomicU64::new(1),
@@ -547,24 +699,8 @@ impl MtprotoEngine {
         }
     }
 
-    fn current_cancel_token(&self) -> CancelToken {
-        self.gen_cancel
-            .lock()
-            .map(|t| t.clone())
-            .unwrap_or_else(|_| CancelToken::new())
-    }
-
-    fn rotate_cancel_token(&self) -> CancelToken {
-        let fresh = CancelToken::new();
-        if let Ok(mut guard) = self.gen_cancel.lock() {
-            guard.cancel();
-            *guard = fresh.clone();
-        }
-        fresh
-    }
-
     pub fn connection_status(&self) -> ConnectionStatus {
-        match self.fsm.lock().map(|f| f.as_status_code()).unwrap_or(1) {
+        match self.network.lock().map(|n| n.fsm.as_status_code()).unwrap_or(1) {
             3 => ConnectionStatus::Connected,
             2 => ConnectionStatus::WaitingForNetwork,
             _ => ConnectionStatus::Connecting,
@@ -616,136 +752,22 @@ impl MtprotoEngine {
         }
     }
 
-    fn apply_fsm(&self, event: ConnEvent) -> Option<(u64, i32)> {
-        let mut guard = self.fsm.lock().ok()?;
-        let gen = guard.generation();
-        let tr = guard.apply(gen, event)?;
-        Some((tr.generation, guard.as_status_code()))
+    pub fn on_network_changed(&self, has_network: bool) -> RustResult<()> {
+        self.set_network(has_network, None)
     }
 
-    pub fn on_network_changed(&self, has_network: bool) -> RustResult<()> {
-        // Cancel all in-flight sockets for the previous network immediately.
-        let gen_token = self.rotate_cancel_token();
-        if let Ok(mut bo) = self.backoff.lock() {
-            bo.reset();
-        }
-        if !has_network {
-            let _ = self.apply_fsm(ConnEvent::NetworkDown);
-            emit_notification(
-                self.account,
-                1002,
-                ConnectionStatus::WaitingForNetwork as i64,
-                0,
-                "net_down",
-            );
-            return Ok(());
-        }
-
-        let _ = self.apply_fsm(ConnEvent::NetworkAvailable);
-        emit_notification(
-            self.account,
-            1002,
-            ConnectionStatus::Connecting as i64,
-            0,
-            "net_reconnect",
-        );
-
-        // Drain live requests in priority order (Critical -> High -> Background).
-        // Interactive RPCs are replayed first; auth_keys/session_ids/salts stay untouched.
-        let pending = self.pending_queue.sweep_and_drain_live();
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let rt = tokio_runtime()?;
-        for item in pending {
-            if item.priority == TaskPriority::Background {
-                // Re-queue background items rather than storming sockets on reconnect.
-                let _ = self.pending_queue.push(item);
-                continue;
-            }
-            let dc_id = item.payload.dc_id;
-            let Some(ep) = self.endpoints.get(&dc_id) else {
-                send_reply(&item.payload.reply_tx, Err(RustGramError::Network {
-                    reason: format!("Unknown DC endpoint {dc_id}"),
-                }));
-                continue;
+    pub(crate) fn set_network(&self, online: bool, transport: Option<i32>) -> RustResult<()> {
+        let changed = self.network.lock().map_err(|_| RustGramError::Network {
+            reason: "Network state lock poisoned".into(),
+        })?.update(online, transport);
+        // Android already receives the authoritative state from the tgnet actor.
+        if changed && transport.is_none() {
+            let (status, tag) = if online {
+                (ConnectionStatus::Connecting, "net_reconnect")
+            } else {
+                (ConnectionStatus::WaitingForNetwork, "net_down")
             };
-            let Some(auth_key) = self.auth_keys.get(&dc_id).map(|k| k.clone()) else {
-                send_reply(&item.payload.reply_tx, Err(RustGramError::Crypto {
-                    reason: format!("Missing auth_key for DC {dc_id}"),
-                }));
-                continue;
-            };
-            let host = ep.host.clone();
-            let port = ep.port;
-            drop(ep);
-            let salt = self.salts.get(&dc_id).map(|s| *s).unwrap_or(0);
-            let session_id = self.session_ids.get(&dc_id).map(|s| *s).unwrap_or(1);
-            let msg_id = self.next_msg_id();
-            let seq_no = self
-                .seq_nos
-                .get(&dc_id)
-                .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
-                .unwrap_or(1);
-            let replay_guard = self.replay_guards.get(&dc_id).map(|g| Arc::clone(&g));
-            let timeouts = self.timeouts;
-            let account = self.account;
-            let fsm_ref = Arc::clone(&self.fsm);
-            let bo_ref = Arc::clone(&self.backoff);
-            let logger_ref = Arc::clone(&self.logger);
-            let req_token = item.token.child();
-            let net_token = gen_token.child();
-
-            rt.spawn(async move {
-                let remaining = item.deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() || req_token.is_cancelled() {
-                    send_reply(&item.payload.reply_tx, Err(RustGramError::Network {
-                        reason: "MTProto request expired before replay".into(),
-                    }));
-                    return;
-                }
-                let res = tokio::select! {
-                    biased;
-                    _ = net_token.cancelled() => Err(RustGramError::Network {
-                        reason: "Aborted replay due to network switch".into(),
-                    }),
-                    r = req_token.run_with_timeout(
-                        remaining,
-                        "MTProto replay",
-                        execute_mtproto_tcp(
-                            &host,
-                            port,
-                            &auth_key,
-                            salt,
-                            session_id,
-                            msg_id,
-                            seq_no,
-                            &item.payload.payload,
-                            timeouts,
-                            net_token.clone(),
-                            replay_guard,
-                        ),
-                    ) => r,
-                };
-                match &res {
-                    Ok(_) => {
-                        if let Ok(mut f) = fsm_ref.lock() {
-                            let g = f.generation();
-                            let _ = f.apply(g, ConnEvent::TcpConnected);
-                            let g2 = f.generation();
-                            let _ = f.apply(g2, ConnEvent::HandshakeCompleted);
-                        }
-                        if let Ok(mut b) = bo_ref.lock() {
-                            b.reset();
-                        }
-                        emit_notification(account, 1002, ConnectionStatus::Connected as i64, 0, "net_connected");
-                    }
-                    Err(e) => {
-                        logger_ref.warn("replay_err", &e.to_string());
-                    }
-                }
-                send_reply(&item.payload.reply_tx, res);
-            });
+            emit_notification(self.account, 1002, status as i64, 0, tag);
         }
         Ok(())
     }
@@ -756,157 +778,132 @@ impl MtprotoEngine {
         priority: TaskPriority,
         payload: Vec<u8>,
     ) -> RustResult<Vec<u8>> {
-        let rt = tokio_runtime()?;
-        let ep = self.endpoints.get(&dc_id).ok_or_else(|| RustGramError::Network {
-            reason: format!("Unknown DC endpoint {}", dc_id),
-        })?;
-        let auth_key = self
-            .auth_keys
-            .get(&dc_id)
-            .ok_or_else(|| RustGramError::Crypto {
-                reason: format!("Missing auth_key for DC {}", dc_id),
-            })?
-            .clone();
-        let host = ep.host.clone();
-        let port = ep.port;
-        drop(ep);
+        block_on_network(self.send_encrypted_request_async(
+            dc_id, priority, payload, &CancelToken::new(),
+        ))?
+    }
 
+    pub(crate) async fn send_encrypted_request_async(
+        &self,
+        dc_id: i32,
+        priority: TaskPriority,
+        payload: Vec<u8>,
+        request: &CancelToken,
+    ) -> RustResult<Vec<u8>> {
+        if !self.endpoints.contains_key(&dc_id) {
+            return Err(RustGramError::Network { reason: format!("Unknown DC endpoint {dc_id}") });
+        }
+        if !self.auth_keys.contains_key(&dc_id) {
+            return Err(RustGramError::Crypto { reason: format!("Missing auth_key for DC {dc_id}") });
+        }
+        let id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
+        let deadline = Instant::now() + self.timeouts.rpc;
+        let network_token = self.network_token()?;
+        // Queueing, backoff and socket I/O share one deadline. A network switch
+        // cancels the owner. Never blindly resend an already written RPC under
+        // a new message ID: its server-side outcome may be unknown.
+        let (_permit, mut attempt) = request
+            .run_with_timeout(self.timeouts.rpc, "RPC admission", async {
+                tokio::select! {
+                    biased;
+                    _ = network_token.cancelled() => Err(RustGramError::Network {
+                        reason: "Network changed while waiting for RPC".into(),
+                    }),
+                    result = async {
+                        let permit = self.dispatcher.acquire(id, priority, deadline, request).await?;
+                        let attempt = self.begin_rpc(&network_token).await?;
+                        Ok((permit, attempt))
+                    } => result,
+                }
+            })
+            .await?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || network_token.is_cancelled() {
+            return Err(RustGramError::Network { reason: "RPC expired before dispatch".into() });
+        }
+        let endpoint = self.endpoint(dc_id)?;
+        let auth_key = self.auth_keys.get(&dc_id).ok_or_else(|| RustGramError::Crypto {
+            reason: format!("Missing auth_key for DC {dc_id}"),
+        })?.clone();
         let salt = self.salts.get(&dc_id).map(|s| *s).unwrap_or(0);
         let session_id = self.session_ids.get(&dc_id).map(|s| *s).unwrap_or(1);
         let msg_id = self.next_msg_id();
-        let seq_no = self
-            .seq_nos
-            .get(&dc_id)
-            .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
+        let seq_no = self.seq_nos.get(&dc_id)
+            .map(|s| s.fetch_add(2, Ordering::SeqCst).wrapping_add(1))
             .unwrap_or(1);
         let replay_guard = self.replay_guards.get(&dc_id).map(|g| Arc::clone(&g));
-
-        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = oneshot::channel();
-        let reply_tx = Arc::new(Mutex::new(Some(tx)));
-        let req_token = CancelToken::new();
-        let deadline = Instant::now() + self.timeouts.rpc;
-        let gen_token = self.current_cancel_token();
-
-        self.pending_queue.push(PrioritizedItem {
-            id: request_id,
-            priority,
-            deadline,
-            token: req_token.clone(),
-            payload: PendingRpc {
-                dc_id,
-                payload: payload.clone(),
-                reply_tx: Arc::clone(&reply_tx),
-            },
-        })?;
-
-        let timeouts = self.timeouts;
-        let pending_ref = Arc::clone(&self.pending_queue);
-        let fsm_ref = Arc::clone(&self.fsm);
-        let bo_ref = Arc::clone(&self.backoff);
-        let logger_ref = Arc::clone(&self.logger);
-        let task_token = req_token.clone();
-
-        if let Ok(mut f) = fsm_ref.lock() {
-            let g = f.generation();
-            let _ = f.apply(g, ConnEvent::StartConnect);
+        let result = request.run_with_timeout(
+            remaining,
+            "MTProto request",
+            execute_mtproto_tcp(
+                &endpoint.host, endpoint.port, &auth_key, salt, session_id,
+                msg_id, seq_no, &payload, self.timeouts, network_token.clone(), replay_guard,
+            ),
+        ).await;
+        if network_token.is_cancelled() || request.is_cancelled() {
+            return Err(RustGramError::Network { reason: "RPC canceled".into() });
         }
-
-        let task = rt.spawn(async move {
-            let res = task_token
-                .run_with_timeout(
-                    timeouts.rpc,
-                    "MTProto request",
-                    execute_mtproto_tcp(
-                        &host,
-                        port,
-                        &auth_key,
-                        salt,
-                        session_id,
-                        msg_id,
-                        seq_no,
-                        &payload,
-                        timeouts,
-                        gen_token,
-                        replay_guard,
-                    ),
-                )
-                .await;
-
-            // Always remove from pending queue and deliver outcome immediately
-            // (fixes silent hang when Critical/High requests fail).
-            pending_ref.remove(request_id);
-            match &res {
-                Ok(_) => {
-                    if let Ok(mut f) = fsm_ref.lock() {
-                        let g = f.generation();
-                        let _ = f.apply(g, ConnEvent::TcpConnected);
-                        let g2 = f.generation();
-                        let _ = f.apply(g2, ConnEvent::HandshakeCompleted);
-                    }
-                    if let Ok(mut b) = bo_ref.lock() {
-                        b.reset();
-                    }
-                }
-                Err(e) => {
-                    logger_ref.warn("rpc_err", &e.to_string());
-                    if let Ok(mut f) = fsm_ref.lock() {
-                        let g = f.generation();
-                        let _ = f.apply(g, ConnEvent::ConnectionLost);
-                    }
-                    if let Ok(mut b) = bo_ref.lock() {
-                        let _ = b.next_delay();
-                    }
-                }
-            }
-            send_reply(&reply_tx, res);
-        });
-
-        let result = rt.block_on(async {
-            match tokio::time::timeout(self.timeouts.rpc, rx).await {
-                Ok(Ok(inner)) => inner,
-                Ok(Err(_)) => Err(RustGramError::Network {
-                    reason: "Request channel closed".to_string(),
-                }),
-                Err(_) => Err(RustGramError::Network {
-                    reason: "MTProto request timed out".to_string(),
-                }),
-            }
-        });
-        req_token.cancel();
-        task.abort();
-        self.pending_queue.remove(request_id);
+        attempt.success = Some(result.is_ok());
+        if let Err(error) = &result {
+            self.logger.warn("rpc_err", &error.to_string());
+        }
         result
     }
 
-    pub fn probe_dc_latency_ms(&self, dc_id: i32) -> RustResult<i64> {
-        let ep = self.endpoints.get(&dc_id).ok_or_else(|| RustGramError::Network {
-            reason: format!("Unknown DC {}", dc_id),
+    async fn begin_rpc(&self, token: &CancelToken) -> RustResult<RpcAttempt<'_>> {
+        loop {
+            let retry_at = {
+                let mut network = self.network.lock().map_err(|_| RustGramError::Network {
+                    reason: "Network state lock poisoned".into(),
+                })?;
+                if token.is_cancelled() {
+                    return Err(RustGramError::Network { reason: "Network changed before RPC".into() });
+                }
+                if let Some(at) = network.retry_at.filter(|at| *at > Instant::now()) {
+                    at
+                } else {
+                    let generation = network.fsm.generation();
+                    network.fsm.apply(generation, ConnEvent::StartConnect);
+                    if network.active == 0 {
+                        network.saw_success = false;
+                    }
+                    network.active += 1;
+                    return Ok(RpcAttempt {
+                        state: &self.network,
+                        generation: network.fsm.generation(),
+                        success: None,
+                    });
+                }
+            };
+            tokio::time::sleep_until(retry_at.into()).await;
+        }
+    }
+
+    fn network_token(&self) -> RustResult<CancelToken> {
+        let network = self.network.lock().map_err(|_| RustGramError::Network {
+            reason: "Network state lock poisoned".into(),
         })?;
-        let addr = format!("{}:{}", ep.host, ep.port);
-        let connect_timeout = self.timeouts.connect.min(Duration::from_secs(3));
-        let rt = tokio_runtime()?;
-        rt.block_on(async move {
-            let start = tokio::time::Instant::now();
-            let stream = tokio::time::timeout(connect_timeout, TcpStream::connect(&addr))
-                .await
-                .map_err(|_| RustGramError::Network {
-                    reason: "DC probe timed out".to_string(),
-                })??;
-            let _ = stream.set_nodelay(true);
-            Ok(start.elapsed().as_millis() as i64)
+        if network.available == Some(false) {
+            return Err(RustGramError::Network { reason: "Network unavailable".into() });
+        }
+        Ok(network.cancel.clone())
+    }
+
+    fn endpoint(&self, dc_id: i32) -> RustResult<DcEndpoint> {
+        self.endpoints.get(&dc_id).map(|entry| entry.value().clone()).ok_or_else(|| {
+            RustGramError::Network { reason: format!("Unknown DC endpoint {dc_id}") }
         })
     }
-}
 
-fn send_reply(
-    slot: &Arc<Mutex<Option<oneshot::Sender<RustResult<Vec<u8>>>>>>,
-    res: RustResult<Vec<u8>>,
-) {
-    if let Ok(mut guard) = slot.lock() {
-        if let Some(tx) = guard.take() {
-            let _ = tx.send(res);
-        }
+    pub fn probe_dc_latency_ms(&self, dc_id: i32) -> RustResult<i64> {
+        let endpoint = self.endpoint(dc_id)?;
+        let connect_timeout = self.timeouts.connect.min(Duration::from_secs(3));
+        let token = self.network_token()?;
+        block_on_network(token.run_with_timeout(connect_timeout, "DC probe", async {
+            let start = tokio::time::Instant::now();
+            let _stream = TcpStream::connect((endpoint.host.as_str(), endpoint.port)).await?;
+            Ok(start.elapsed().as_millis() as i64)
+        }))?
     }
 }
 
@@ -924,12 +921,11 @@ async fn execute_mtproto_tcp(
     replay_guard: Option<Arc<Mutex<ReplayGuard>>>,
 ) -> RustResult<Vec<u8>> {
     let encrypted = MtprotoCrypto::encrypt_packet(auth_key, salt, session_id, msg_id, seq_no, payload)?;
-    let addr = format!("{}:{}", host, port);
 
     // 1. Connect with strict timeout + cancellation.
     let mut stream = cancel_token
         .run_with_timeout(timeouts.connect, "TCP connect", async {
-            TcpStream::connect(&addr).await.map_err(Into::into)
+            TcpStream::connect((host, port)).await.map_err(Into::into)
         })
         .await?;
     let _ = stream.set_nodelay(true);
@@ -1021,6 +1017,101 @@ async fn execute_mtproto_tcp(
 mod network_regression_tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn stale_socket_outcome_and_duplicate_online_events_leave_current_generation_intact() {
+        let engine = MtprotoEngine::new(0);
+        engine.set_network(true, Some(1)).unwrap();
+        let old_token = engine.network_token().unwrap();
+        let mut stale = engine.begin_rpc(&old_token).await.unwrap();
+        engine.set_network(true, Some(1)).unwrap();
+        assert!(!old_token.is_cancelled());
+        engine.set_network(true, Some(2)).unwrap();
+        assert!(old_token.is_cancelled());
+        let token = engine.network_token().unwrap();
+        let mut fresh = engine.begin_rpc(&token).await.unwrap();
+        assert_ne!(fresh.generation, stale.generation);
+        stale.success = Some(true);
+        drop(stale);
+        assert_eq!(engine.connection_status(), ConnectionStatus::Connecting);
+        assert_eq!(engine.network.lock().unwrap().active, 1);
+        fresh.success = Some(true);
+        drop(fresh);
+        assert_eq!(engine.connection_status(), ConnectionStatus::Connected);
+        engine.set_network(false, Some(2)).unwrap();
+        assert!(token.is_cancelled());
+        assert!(engine.network_token().is_err());
+        engine.set_network(true, Some(2)).unwrap();
+        assert_eq!(engine.network.lock().unwrap().backoff.attempt(), 0);
+    }
+
+    #[tokio::test]
+    async fn dispatcher_transfers_slots_by_priority_and_recovers_abandoned_waits() {
+        let dispatcher = Arc::new(RpcDispatcher::new());
+        let token = CancelToken::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut held = Vec::new();
+        for id in 0..MAX_IN_FLIGHT as u64 {
+            held.push(dispatcher.acquire(id, TaskPriority::High, deadline, &token).await.unwrap());
+        }
+        let mut bg = Box::pin(dispatcher.acquire(91, TaskPriority::Background, deadline, &token));
+        let mut crit = Box::pin(dispatcher.acquire(92, TaskPriority::Critical, deadline, &token));
+        let mut abandoned = Box::pin(dispatcher.acquire(93, TaskPriority::High, deadline, &token));
+        tokio::select! {
+            biased;
+            _ = &mut bg => panic!("background exceeded the connection cap"),
+            _ = &mut crit => panic!("critical exceeded the connection cap"),
+            _ = &mut abandoned => panic!("high exceeded the connection cap"),
+            _ = std::future::ready(()) => {},
+        }
+        assert_eq!(dispatcher.pending.len(), 3);
+        drop(abandoned);
+        assert_eq!(dispatcher.pending.len(), 2);
+        drop(held.pop());
+        let permit = tokio::time::timeout(Duration::from_secs(2), crit).await.unwrap().unwrap();
+        assert_eq!(dispatcher.pending.len(), 1);
+        drop(permit);
+        // Dropping a future after admission also returns its slot.
+        drop(bg);
+        drop(held);
+        assert!(dispatcher.pending.is_empty());
+        assert_eq!(*dispatcher.active.lock().unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn network_switch_closes_active_socket_without_resending_written_rpc() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let engine = Arc::new(MtprotoEngine::new(0));
+        engine.set_network(true, Some(1)).unwrap();
+        engine.set_dc_endpoint(DcEndpoint {
+            dc_id: 2,
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            is_media_only: false,
+        });
+        engine.set_dc_auth_key(2, vec![0x42; 256], 0).unwrap();
+        let worker = Arc::clone(&engine);
+        let call = tokio::spawn(async move {
+            worker.send_encrypted_request_async(
+                2, TaskPriority::Critical, b"ping".to_vec(), &CancelToken::new(),
+            ).await
+        });
+        tokio::time::timeout(Duration::from_secs(4), async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut header = [0; 2];
+            socket.read_exact(&mut header).await.unwrap();
+            let mut body = vec![0; header[1] as usize * 4];
+            socket.read_exact(&mut body).await.unwrap();
+            engine.set_network(true, Some(2)).unwrap();
+            assert!(call.await.unwrap().is_err());
+            assert_eq!(socket.read(&mut header).await.unwrap(), 0);
+        }).await.unwrap();
+        assert_eq!(engine.connection_status(), ConnectionStatus::Connecting);
+        assert_eq!(engine.network.lock().unwrap().backoff.attempt(), 0);
+        assert_eq!(engine.seq_nos.get(&2).unwrap().load(Ordering::SeqCst), 2);
+        assert_eq!(*engine.dispatcher.active.lock().unwrap(), 0);
+        assert!(engine.dispatcher.pending.is_empty());
+    }
 
     fn server_packet(key: &[u8], session: i64) -> Vec<u8> {
         let mut plain = Vec::new();
@@ -1127,7 +1218,7 @@ mod network_regression_tests {
                 "{:?} must fail immediately instead of hanging until rpc timeout",
                 priority
             );
-            assert!(engine.pending_queue.is_empty());
+            assert!(engine.dispatcher.pending.is_empty());
             server.join().unwrap();
         }
 
@@ -1207,7 +1298,7 @@ mod network_regression_tests {
             assert_eq!(h.join().unwrap().unwrap(), b"data");
         }
         assert_eq!(engine.connection_status(), ConnectionStatus::Connected);
-        assert!(engine.pending_queue.is_empty());
+        assert!(engine.dispatcher.pending.is_empty());
         server.join().unwrap();
     }
 }

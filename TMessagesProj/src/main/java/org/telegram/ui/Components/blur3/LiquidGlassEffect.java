@@ -171,10 +171,13 @@ public class LiquidGlassEffect {
             shader.setFloatUniform("size", width / 2 * scale, height / 2 * scale);
             shader.setFloatUniform("radius", radiusRightBottom * scale, radiusRightTop * scale, radiusLeftBottom * scale, radiusLeftTop * scale);
             shader.setFloatUniform("thickness", thickness * scale);
-            final float amount = Math.min(2f * thickness * Math.max(0f, intensity), Math.min(width, height) * 0.4f);
+            final float amount = Math.min(2f * thickness * Math.max(0f, intensity), Math.min(width, height) * 0.18f);
             shader.setFloatUniform("displacement", amount * scale);
-            shader.setFloatUniform("highlights", highlightTop ? 0.24f : 0f, highlightBottom ? 0.14f : 0f);
+            // Subtle edge highlights harmonized with full-resolution GlassRim layer.
+            shader.setFloatUniform("highlights", highlightTop ? 0.18f : 0f, highlightBottom ? 0.12f : 0f);
             shader.setFloatUniform("foreground_color_premultiplied", r, g, b, a);
+            shader.setFloatUniform("optics", 0.028f, 2.0f, scale, 1.04f);
+            shader.setFloatUniform("light_dir", 0.866f, 0.5f);
             if (shader == arrowShader) {
                 shader.setFloatUniform("arrow", arrowHeight * scale, arrowTipRadius * scale, arrowFilletRadius * scale, arrowStripe * scale);
                 shader.setFloatUniform("arrow_axis", arrowAxisX * scale, arrowAxisY * scale, arrowDirX, arrowDirY);

@@ -23,10 +23,8 @@ import android.view.View;
 import android.widget.ImageView;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -45,7 +43,6 @@ import me.s0nd3r.rustgram.core.RustAvatarShapeHelper;
 import me.s0nd3r.rustgram.core.RustEmojiManager;
 import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustMotionBlurController;
-import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
@@ -102,7 +99,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private static final int REQ_IMPORT_FONT = 7822;
     private static final int REQ_IMPORT_WALLPAPER = 7823;
     private ClawdPetPreviewView clawdPreviewView;
-    private org.telegram.ui.Cells.ThemePreviewMessagesCell liveStylePreviewView;
     private ChatHeaderPreviewView cachedHeaderPreviewView;
     private ChatInputPreviewView cachedInputPreviewView;
     private LauncherIconController.LauncherIcon cachedLauncherIcon;
@@ -126,21 +122,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (liveStylePreviewView == null && getContext() != null) {
-            liveStylePreviewView = new org.telegram.ui.Cells.ThemePreviewMessagesCell(
-                    getContext(),
-                    getParentLayout(),
-                    org.telegram.ui.Cells.ThemePreviewMessagesCell.TYPE_CLAWD_PREVIEW,
-                    0,
-                    getResourceProvider()
-            );
-            liveStylePreviewView.fragment = this;
-        }
-        if (liveStylePreviewView != null) {
-            liveStylePreviewView.invalidate();
-            items.add(UItem.asCustomShadow(liveStylePreviewView));
-        }
-
         // 1. Theme & Icons
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
         items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.RG_ThemeAndColors))
@@ -152,7 +133,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             cachedLauncherIconDrawable = new LauncherIconDrawable(getContext(), activeIcon, AndroidUtilities.dp(30));
         }
         final LauncherIconDrawable appIconDrawable = cachedLauncherIconDrawable;
-        items.add(UItem.asButton(appIconRow, R.drawable.msg_photo_settings, getString(R.string.AppIcon))
+        items.add(UItem.asButton(appIconRow, R.drawable.msg_gallery, getString(R.string.AppIcon))
                 .onBind(view -> {
                     ImageView valueImageView = ((TextCell) view).getValueImageView();
                     valueImageView.setImageDrawable(appIconDrawable);
@@ -163,7 +144,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(iconPackRow, R.drawable.msg_colors, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
-        items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
+        items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_CosmeticsProfile))
                 .slug("rg_banner_and_activity")
         );
         items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects)));
@@ -250,7 +231,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
                     .slug("hideSearchBar")
             );
-            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_CosmeticsDefaultShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
                     .slug("avatarShape")
             );
             items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
@@ -283,28 +264,13 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        // 5. Bubble Radius
-        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
-        items.add(UItem.asIntSlideView(
-                1,
-                4,
-                SharedConfig.bubbleRadius,
-                24,
-                val -> val + "dp",
-                val -> {
-                    RustThemeController.applyBubbleRadius(val, true);
-                    if (liveStylePreviewView != null) liveStylePreviewView.invalidate();
-                }
-        ).slug("bubbleRadius"));
-        items.add(UItem.asShadow(null));
-
         // 6. Clawd Pet (collapsible accordion to keep Appearance concise)
         items.add(
                 SettingsHelper.asExpandableSwitch(
                         clawdSectionRow,
                         R.drawable.msg_openprofile,
                         getString(R.string.RG_ClawdPet_Header),
-                        getClawdModeValueText()
+                        " "
                 )
                 .setCollapsed(!expandedClawdSection)
                 .setClickCallback(v -> {
@@ -335,8 +301,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
                     .slug("clawdCompanionMode")
             );
-            items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync))
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
+            items.add(UItem.asButton(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync),
+                            getString(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync() ? R.string.NotificationsOn : R.string.NotificationsOff))
                     .slug("clawdRealtimeSync")
             );
         }
@@ -388,7 +354,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == bannerActivityRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(this);
+            CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
             return;
         } else if (item.id == chatEffectsRow) {
             presentFragment(new RustChatEffectsEntry());
@@ -484,32 +450,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
             LauncherIconController.applySplashTheme(getParentActivity(), LauncherIconController.getCurrentIcon());
         } else if (item.id == iconPackRow) {
-            ArrayList<String> configStringKeys = new ArrayList<>();
-            ArrayList<Integer> configValues = new ArrayList<>();
-
-            configStringKeys.add(getString(R.string.Default));
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_NONE);
-
-            configStringKeys.add(getString(R.string.AP_IconReplacement_Solar));
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_SOLAR);
-
-            configStringKeys.add("Material Rounded");
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED);
-
-            configStringKeys.add("Material Filled");
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_FILLED);
-
-            PopupHelper.show(configStringKeys, getString(R.string.AP_IconReplacements), configValues.indexOf(CherrygramAppearanceConfig.INSTANCE.getIconReplacement()), getContext(), i -> {
-                CherrygramAppearanceConfig.INSTANCE.setIconReplacement(configValues.get(i));
-                SettingsHelper.updateButtonValue(view, getIconPackValueText());
-
-                if (getParentActivity() instanceof LaunchActivity) {
-                    ((LaunchActivity) getParentActivity()).reloadResources();
-                }
-                Theme.reloadAllResources(getContext() != null ? getContext() : ApplicationLoader.applicationContext);
-
-                getParentLayout().rebuildAllFragmentViews(false, false);
-            });
+            presentFragment(new IconPacksPreferencesEntry());
         } else if (item.id == oneUISwitchesRow) {
             CherrygramAppearanceConfig.INSTANCE.setOneUI_SwitchStyle(!CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle());
@@ -556,9 +497,14 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == clawdCompanionRow) {
             showClawdCompanionDialog(view);
         } else if (item.id == clawdRealtimeRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
-            CherrygramAppearanceConfig.INSTANCE.setPetRealtimeSync(next);
-            SettingsHelper.updateCheckState(view, next);
+            if (!me.s0nd3r.rustgram.presence.RustPresenceSync.petSupportsSync()
+                    && !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync()) {
+                scrollToRow(me.s0nd3r.rustgram.presence.RustPresenceSync.petSupportsChat()
+                        ? "clawdCompanionMode" : "clawdPetMode", null);
+                return;
+            }
+            BaseCGPreferencesEntry screen = (BaseCGPreferencesEntry) CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
+            screen.scrollToRow("petRealtimeSync", null);
         }
     }
 
@@ -590,7 +536,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                         presentFragment(new me.s0nd3r.rustgram.core.AnimatedWallpaperEditorActivity());
                     } else {
                         org.telegram.ui.Components.BulletinFactory.of(this)
-                                .createErrorBulletin("Не удалось загрузить обои (MP4 / GIF / WebM до 48 МБ)")
+                                .createErrorBulletin(getString(R.string.RGWallpaperReadError))
                                 .show();
                     }
                 });
@@ -631,12 +577,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             AndroidUtilities.runOnUIThread(() -> {
                 if (imported) {
                     org.telegram.ui.Components.BulletinFactory.of(this)
-                            .createSuccessBulletin(requestCode == REQ_IMPORT_EMOJI ? "Эмодзи-пак импортирован" : "Шрифт импортирован")
+                            .createSuccessBulletin(requestCode == REQ_IMPORT_EMOJI ? getString(R.string.RGEmojiImported) : getString(R.string.RGFontImported))
                             .show();
                     updateRows(true);
                 } else {
                     org.telegram.ui.Components.BulletinFactory.of(this)
-                            .createErrorBulletin("Неверный файл (.ttf / .otf)")
+                            .createErrorBulletin(getString(R.string.RGFontReadError))
                             .show();
                 }
             });
@@ -680,6 +626,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         int curIdx = Math.max(0, modes.indexOf(curMode));
         PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Mode), curIdx, getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setClawdPetMode(modes.get(idx));
+            if (modes.get(idx) == CherrygramAppearanceConfig.CLAWD_MODE_OFF) {
+                stopPetSharing();
+            }
             SettingsHelper.updateButtonValue(view, getClawdModeValueText());
             syncClawdPetState();
             updateRows(true);
@@ -712,6 +661,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         });
     }
 
+    private static void stopPetSharing() {
+        CherrygramAppearanceConfig.INSTANCE.revokePublishingApprovals(null, true);
+        me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(null);
+    }
+
     private void showClawdCompanionDialog(View view) {
         ArrayList<String> titles = new ArrayList<>();
         titles.add(getString(R.string.RG_ClawdPet_Companion_Auto));
@@ -719,6 +673,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         titles.add(getString(R.string.RG_ClawdPet_Companion_Off));
         PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Companion), CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode(), getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setClawdCompanionMode(idx);
+            if (idx == CherrygramAppearanceConfig.CLAWD_COMPANION_OFF) {
+                stopPetSharing();
+            }
             SettingsHelper.updateButtonValue(view, getClawdCompanionValueText());
             syncClawdPetState();
             updateRows(true);
@@ -730,7 +687,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         for (int i = 0; i <= 11; i++) {
             titles.add(RustAvatarShapeHelper.getShapeTitle(i));
         }
-        PopupHelper.show(titles, getString(R.string.RG_AvatarShape), CherrygramAppearanceConfig.INSTANCE.getAvatarShape(), getContext(), idx -> {
+        PopupHelper.show(titles, getString(R.string.RG_CosmeticsDefaultShape), CherrygramAppearanceConfig.INSTANCE.getAvatarShape(), getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setAvatarShape(idx);
             SettingsHelper.updateButtonValue(view, RustAvatarShapeHelper.getShapeTitle(idx));
             getParentLayout().rebuildAllFragmentViews(false, false);
@@ -757,7 +714,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             clawdPreviewView.setHostActive(false);
             clawdPreviewView = null;
         }
-        liveStylePreviewView = null;
         cachedHeaderPreviewView = null;
         cachedInputPreviewView = null;
         cachedLauncherIconDrawable = null;
@@ -767,7 +723,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void scrollToRow(String slug, Runnable unknown) {
         boolean needsExpand = false;
-        if (GLARE_EFFECTS_SECTION_SLUG.contains(slug) && !expandedGlareEffectsSectionRow) {
+        if (slug != null && slug.startsWith("clawd") && !expandedClawdSection) {
+            expandedClawdSection = true;
+            needsExpand = true;
+        }
+        if (slug != null && GLARE_EFFECTS_SECTION_SLUG.contains(slug) && !expandedGlareEffectsSectionRow) {
             expandedGlareEffectsSectionRow = true;
             needsExpand = true;
         }
@@ -806,7 +766,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         };
     }
 
-    private String getIconPackValueText()  {
+    private String getIconPackValueText() {
+        String pack = me.s0nd3r.rustgram.plugins.IconPacks.getActiveName();
+        if (pack != null) return pack;
         return switch (CherrygramAppearanceConfig.INSTANCE.getIconReplacement()) {
             case CherrygramAppearanceConfig.ICON_REPLACE_SOLAR -> getString(R.string.AP_IconReplacement_Solar);
             case CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED -> "Material Rounded";

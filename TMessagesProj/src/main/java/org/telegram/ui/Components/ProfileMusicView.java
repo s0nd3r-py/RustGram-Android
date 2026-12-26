@@ -217,8 +217,8 @@ public class ProfileMusicView extends View {
     }
 
     public void setText(CharSequence author, CharSequence title) {
-        this.author = new Text(author, 11, AndroidUtilities.bold());
-        this.title = new Text(title, 11);
+        this.author = new Text(author, 13, AndroidUtilities.bold());
+        this.title = new Text(title, 13);
 
         setContentDescription(getString(R.string.AccDescrProfileMusic) + " " + author + " — " + title);
     }
@@ -276,21 +276,29 @@ public class ProfileMusicView extends View {
         return bounce.isPressed();
     }
 
+    protected float getPillHeight() {
+        return dp(24);
+    }
+
+    protected float getPillTop() {
+        return (dp(37) - getPillHeight()) / 2f;
+    }
+
     protected float getContentWidth(float maxWidth) {
-        final float textWidth = Math.max(0, maxWidth - dp(16) - dp(16.6f) - dp(8));
+        final float textWidth = Math.max(0, maxWidth - dp(20) - dp(20f) - dp(10));
         this.author.ellipsize(textWidth / 2f);
         this.title.ellipsize(Math.max(0, textWidth - this.author.getWidth()));
-        return dp(16.6f) + this.author.getWidth() + this.title.getWidth() + dp(8);
+        return dp(20f) + this.author.getWidth() + this.title.getWidth() + dp(10);
     }
 
     protected void drawContent(Canvas canvas, float alpha) {
         final float cy = getHeight() / 2f;
 
-        final int iconSz = dp(13);
+        final int iconSz = dp(15);
         icon.setBounds(0, (int) cy - iconSz / 2, iconSz, (int) cy + iconSz / 2);
         icon.draw(canvas);
 
-        canvas.translate(dp(16.6f), 0);
+        canvas.translate(dp(20f), 0);
         this.author.draw(canvas, 0, cy, textColor, alpha);
         canvas.translate(this.author.getWidth(), 0);
         this.title.draw(canvas, 0, cy, textColor, 0.85f * alpha);
@@ -342,7 +350,9 @@ public class ProfileMusicView extends View {
             left = (getWidth() - containerWidth) / 2f;
         }
 
-        rect.set(left, dp(10), left + containerWidth, dp(10) + dp(17) * alpha);
+        final float pillTop = getPillTop();
+        final float pillHeight = getPillHeight();
+        rect.set(left, pillTop, left + containerWidth, pillTop + pillHeight * alpha);
         canvas.save();
         canvas.scale(scale, scale, rect.centerX(), getHeight() / 2f);
 

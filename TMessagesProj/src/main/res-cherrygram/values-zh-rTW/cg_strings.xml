@@ -96,10 +96,6 @@
     <!--Chats screen-->
     <!--Misc-->
     <string name="CG_Edify_Desc">Reels 的自動影片編輯功能</string>
-    <string name="CG_SafeStars_buy">透過 SafeStars 購買</string>
-    <string name="CG_SafeStars_Desc">多鏈及無 KYC（實名認證）</string>
-    <string name="CG_SafeStars_BuyPremiumButton">請查閱網站</string>
-    <string name="CG_SafeStars_buy_Telegram">透過 Telegram 購買星幣</string>
     <string name="CG_Stars_TOS">繼續操作即表示您自動同意**Telegram 使用條款**及**RustGram 服務條款**。</string>
     <string name="CG_SafeSurf_TOS">繼續操作即表示您自動同意**RustGram 服務條款**。</string>
     <string name="CG_SortByDate">Sort by message date</string>

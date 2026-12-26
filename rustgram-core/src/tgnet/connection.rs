@@ -113,10 +113,12 @@ pub enum ConnectionEvent {
         ack_id: i32,
     },
     BytesSent {
+        generation: u32,
         amount: i32,
         network_type: i32,
     },
     BytesReceived {
+        generation: u32,
         amount: i32,
         network_type: i32,
     },
@@ -257,16 +259,15 @@ pub struct Connection {
     pub failed_connection_count: u16,
     pub will_retry_connect_count: u32,
     pub first_packet_sent: bool,
+    pub handshake_sent_at_ms: Option<i64>,
     pub has_some_data_since_last_connect: bool,
     pub is_trying_next_port: bool,
     pub was_connected: bool,
     pub useful_data: bool,
     pub useful_data_receive_time_ms: i64,
-    pub force_next_port: bool,
     pub is_media_connection: bool,
-    pub wait_for_reconnect_timer: bool,
     pub reconnect_at_ms: Option<i64>,
-    pub last_reconnect_timeout_ms: u32,
+    next_reconnect_delay_ms: u32,
     pub current_timeout_secs: u64,
     pub received_data_amount: usize,
     pub override_proxy: Option<ProxyConfig>,
@@ -299,16 +300,15 @@ impl Connection {
             failed_connection_count: 0,
             will_retry_connect_count: 5,
             first_packet_sent: false,
+            handshake_sent_at_ms: None,
             has_some_data_since_last_connect: false,
             is_trying_next_port: false,
             was_connected: false,
             useful_data: false,
             useful_data_receive_time_ms: 0,
-            force_next_port: false,
             is_media_connection: false,
-            wait_for_reconnect_timer: false,
             reconnect_at_ms: None,
-            last_reconnect_timeout_ms: 100,
+            next_reconnect_delay_ms: 0,
             current_timeout_secs: 4,
             received_data_amount: 0,
             override_proxy: None,
@@ -336,8 +336,21 @@ impl Connection {
         if !self.useful_data {
             self.useful_data_receive_time_ms = now_ms;
             self.useful_data = true;
-            self.last_reconnect_timeout_ms = 50;
+            self.reset_backoff();
         }
+    }
+
+    pub(super) fn reset_backoff(&mut self) {
+        self.next_reconnect_delay_ms = 0;
+        self.reconnect_at_ms = None;
+    }
+
+    pub(super) fn schedule_reconnect(&mut self, now_ms: i64, floor_ms: u32) {
+        // An isolated EOF can retry on the next queue drain. Repeated accepts
+        // followed by an immediate close must back off just like connect errors.
+        let delay = self.next_reconnect_delay_ms.max(floor_ms);
+        self.reconnect_at_ms = (delay > 0).then(|| now_ms.saturating_add(i64::from(delay)));
+        self.next_reconnect_delay_ms = delay.saturating_mul(2).clamp(100, 8_000);
     }
 
     pub fn allows_custom_padding(&self) -> bool {
@@ -403,6 +416,7 @@ impl Connection {
     }
 
     pub fn drop_socket(&mut self) {
+        self.handshake_sent_at_ms = None;
         if let Some(tx) = self.cancel_tx.take() {
             let _ = tx.send(true);
         }
@@ -410,7 +424,7 @@ impl Connection {
     }
 
     pub fn suspend(&mut self, idle: bool) {
-        self.wait_for_reconnect_timer = false;
+        self.useful_data = false;
         self.reconnect_at_ms = None;
         if self.state == TcpConnectionState::Idle || self.state == TcpConnectionState::Suspended {
             return;
@@ -431,15 +445,18 @@ impl Connection {
 async fn run_connection_task(
     params: ConnectParams,
     event_tx: ConnectionEventSink,
-    mut outbound_rx: mpsc::Receiver<OutboundPacket>,
+    outbound_rx: mpsc::Receiver<OutboundPacket>,
     mut cancel_rx: watch::Receiver<bool>,
 ) {
     let gen = params.generation;
     let dc_id = params.dc_id;
     let conn_type = params.connection_type;
     let conn_num = params.connection_num;
-    let net_type = params.network_type;
+    // DNS (including its system fallback), TCP and proxy setup share one
+    // connection budget. Restarting the full timer at each step stalls retries.
     let connect_timeout = Duration::from_secs(params.timeout_secs.max(4));
+    let connect_deadline = tokio::time::Instant::now() + connect_timeout;
+    let resolver_budget = (connect_timeout / 3).min(Duration::from_secs(10));
 
     let effective_secret: Option<&[u8]> = params
         .proxy
@@ -457,9 +474,16 @@ async fn run_connection_task(
     let protocol = effective_secret.map_or(ProtocolType::Ef, ProtocolType::from_secret);
     let mut tls_setup = effective_secret.and_then(FakeTlsFramer::from_secret);
 
-    let connect_addr = match resolve_endpoint(&params, &event_tx, &mut cancel_rx).await {
-        Ok(addr) => addr,
+    let connect_addr = match tokio::time::timeout_at(
+        connect_deadline,
+        resolve_endpoint(&params, &event_tx, &mut cancel_rx, resolver_budget),
+    ).await {
+        Ok(Ok(addr)) => addr,
         Err(_) => {
+            emit_disconnect(&event_tx, &params, 2, 0, false, &mut cancel_rx).await;
+            return;
+        }
+        Ok(Err(_)) => {
             emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
@@ -467,7 +491,7 @@ async fn run_connection_task(
 
     let is_media = is_media_connection_type(conn_type);
     let mut stream = match tokio::select! {
-        res = tokio::time::timeout(connect_timeout, connect_tuned_tcp(connect_addr, is_media)) => res,
+        res = tokio::time::timeout_at(connect_deadline, connect_tuned_tcp(connect_addr, is_media)) => res,
         _ = cancel_rx.changed() => return,
     } {
         Ok(Ok(s)) => s,
@@ -498,7 +522,7 @@ async fn run_connection_task(
                     proxy,
                     &params.target_ip,
                     params.target_port,
-                    connect_timeout,
+                    connect_deadline.saturating_duration_since(tokio::time::Instant::now()),
                 ) => result,
                 _ = cancel_rx.changed() => return,
             };
@@ -514,17 +538,16 @@ async fn run_connection_task(
     if let Some((ref mut framer, ref domain)) = tls_setup {
         let hello = framer.build_client_hello(domain, params.current_time_sec);
         if tokio::select! {
-            result = tokio::time::timeout(connect_timeout, stream.write_all(&hello)) => !matches!(result, Ok(Ok(()))),
+            result = tokio::time::timeout_at(connect_deadline, stream.write_all(&hello)) => !matches!(result, Ok(Ok(()))),
             _ = cancel_rx.changed() => return,
         } {
             emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
-        let hello_deadline = tokio::time::Instant::now() + connect_timeout;
         let mut tmp = [0u8; 4096];
         loop {
             let n = match tokio::select! {
-                res = tokio::time::timeout_at(hello_deadline, stream.read(&mut tmp)) => res,
+                res = tokio::time::timeout_at(connect_deadline, stream.read(&mut tmp)) => res,
                 _ = cancel_rx.changed() => return,
             } {
                 Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
@@ -575,14 +598,40 @@ async fn run_connection_task(
         return;
     }
 
-    let mut transport = ObfuscatedTransport::new(
+    let transport = ObfuscatedTransport::new(
         protocol,
         effective_secret,
         dc_id,
         is_media,
         params.test_backend,
     );
+    drive_connection(
+        stream.into_split(), params, event_tx, outbound_rx, cancel_rx, transport,
+        tls_setup.map(|(framer, _)| framer), pending_plain_rx,
+    ).await;
+}
 
+// Keep the real TCP halves independent. Tests can provide a bounded duplex
+// stream to exercise backpressure without relying on OS socket buffer sizes.
+async fn drive_connection<R, W>(
+    (mut reader, mut writer): (R, W),
+    params: ConnectParams,
+    event_tx: ConnectionEventSink,
+    mut outbound_rx: mpsc::Receiver<OutboundPacket>,
+    mut cancel_rx: watch::Receiver<bool>,
+    mut transport: ObfuscatedTransport,
+    mut tls_framer: Option<FakeTlsFramer>,
+    pending_plain_rx: Vec<u8>,
+) where
+    R: tokio::io::AsyncRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    let dc_id = params.dc_id;
+    let conn_type = params.connection_type;
+    let conn_num = params.connection_num;
+    let net_type = params.network_type;
+    let is_media = is_media_connection_type(conn_type);
+    let write_timeout = Duration::from_secs(params.timeout_secs.max(4));
     let mut frames_scratch = Vec::with_capacity(8);
     if !pending_plain_rx.is_empty() {
         if dispatch_decoded_frames(
@@ -601,7 +650,6 @@ async fn run_connection_task(
         }
     }
 
-    let (mut reader, mut writer) = stream.into_split();
     let buf_cap = if is_media {
         128 * 1024
     } else {
@@ -609,13 +657,13 @@ async fn run_connection_task(
     };
     let mut read_buf = vec![0u8; buf_cap];
     let mut write_buf = Vec::with_capacity(16 * 1024);
-    let mut tls_write_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
-    let mut tls_read_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
-    let mut tls_framer = tls_setup.map(|(f, _)| f);
+    let mut tls_write_buf = Vec::with_capacity(if tls_framer.is_some() { 16 * 1024 } else { 0 });
+    let mut tls_read_buf = Vec::with_capacity(if tls_framer.is_some() { 16 * 1024 } else { 0 });
     let mut write_pos = 0;
     // Reads can repeatedly cancel the write future in select!. Only forward
-    // write progress should extend the deadline for an unsent download batch.
-    let mut write_deadline = None;
+    // write progress should extend the deadline for an unsent batch, including
+    // handshake packets and control traffic on the generic connection.
+    let mut write_deadline = tokio::time::Instant::now();
 
     loop {
         if *cancel_rx.borrow() {
@@ -666,17 +714,12 @@ async fn run_connection_task(
                 // Keep partially written bytes until the socket becomes writable.
                 // The select loop can still receive replies and cancellation.
                 write_pos = 0;
-                if conn_type == ConnectionType::Download {
-                    write_deadline = Some(tokio::time::Instant::now() + connect_timeout);
-                }
+                write_deadline = tokio::time::Instant::now() + write_timeout;
             }
             write_res = async {
                 let pending = if tls_framer.is_some() { &tls_write_buf } else { &write_buf };
                 let write = writer.write(&pending[write_pos..]);
-                match write_deadline {
-                    Some(deadline) => tokio::time::timeout_at(deadline, write).await,
-                    None => Ok(write.await),
-                }
+                tokio::time::timeout_at(write_deadline, write).await
             }, if write_pos < write_len => {
                 match write_res {
                     Err(_) => {
@@ -689,11 +732,11 @@ async fn run_connection_task(
                     }
                     Ok(Ok(n)) => {
                         write_pos += n;
-                        if write_deadline.is_some() {
-                            write_deadline = (write_pos < write_len)
-                                .then(|| tokio::time::Instant::now() + connect_timeout);
+                        if write_pos < write_len {
+                            write_deadline = tokio::time::Instant::now() + write_timeout;
                         }
                         event_tx.try_emit(dc_id, conn_type, conn_num, ConnectionEvent::BytesSent {
+                            generation: params.generation,
                             amount: n as i32,
                             network_type: net_type,
                         });
@@ -712,6 +755,7 @@ async fn run_connection_task(
                             conn_type,
                             conn_num,
                             ConnectionEvent::BytesReceived {
+                                generation: params.generation,
                                 amount: n as i32,
                                 network_type: net_type,
                             },
@@ -802,6 +846,7 @@ async fn resolve_endpoint(
     params: &ConnectParams,
     event_tx: &ConnectionEventSink,
     cancel_rx: &mut watch::Receiver<bool>,
+    resolver_budget: Duration,
 ) -> Result<SocketAddr, TgNetError> {
     if let Some(ref proxy) = params.proxy {
         if proxy.is_active() {
@@ -826,7 +871,7 @@ async fn resolve_endpoint(
                 .await
             {
                 let resolved = tokio::select! {
-                    result = tokio::time::timeout(Duration::from_secs(10), rx) => result,
+                    result = tokio::time::timeout(resolver_budget, rx) => result,
                     _ = cancel_rx.changed() => return Err(TgNetError::Io("connection cancelled".into())),
                 };
                 if let Ok(Ok(Some(resolved))) = resolved {
@@ -842,7 +887,7 @@ async fn resolve_endpoint(
             // Fallback to OS async resolver if delegate did not answer.
             let resolved = tokio::select! {
                 result = tokio::time::timeout(
-                    Duration::from_secs(10),
+                    resolver_budget,
                     tokio::net::lookup_host((proxy.address.as_str(), proxy.port)),
                 ) => result,
                 _ = cancel_rx.changed() => return Err(TgNetError::Io("connection cancelled".into())),
@@ -985,6 +1030,23 @@ mod regression_tests {
         }
     }
 
+    fn peer_params(connection_type: ConnectionType, target_port: u16) -> ConnectParams {
+        ConnectParams {
+            dc_id: 2,
+            connection_type,
+            connection_num: 1,
+            generation: 7,
+            target_ip: "127.0.0.1".into(),
+            target_port,
+            dc_secret: Vec::new(),
+            test_backend: false,
+            network_type: 1,
+            current_time_sec: 1700000000,
+            timeout_secs: 4,
+            proxy: None,
+        }
+    }
+
     async fn download_peer(
         payload_len: usize,
         event_capacity: usize,
@@ -998,20 +1060,7 @@ mod regression_tests {
         socket.set_recv_buffer_size(1024).unwrap();
         socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let listener = socket.listen(1).unwrap();
-        let params = ConnectParams {
-            dc_id: 2,
-            connection_type: ConnectionType::Download,
-            connection_num: 1,
-            generation: 7,
-            target_ip: "127.0.0.1".into(),
-            target_port: listener.local_addr().unwrap().port(),
-            dc_secret: Vec::new(),
-            test_backend: false,
-            network_type: 1,
-            current_time_sec: 1700000000,
-            timeout_secs: 4,
-            proxy: None,
-        };
+        let params = peer_params(ConnectionType::Download, listener.local_addr().unwrap().port());
         let (tx, rx) = mpsc::channel(event_capacity);
         let (packets, outbound) = mpsc::channel(1);
         let (cancel, cancelled) = watch::channel(false);
@@ -1041,16 +1090,44 @@ mod regression_tests {
     }
 
     #[tokio::test]
+    async fn generic_times_out_on_blocked_write_despite_incoming_data() {
+        stalled_write_with_incoming_data(ConnectionType::Generic).await;
+    }
+
+    #[tokio::test]
     async fn download_times_out_on_blocked_write_despite_incoming_data() {
+        stalled_write_with_incoming_data(ConnectionType::Download).await;
+    }
+
+    #[tokio::test]
+    async fn upload_times_out_on_blocked_write_despite_incoming_data() {
+        stalled_write_with_incoming_data(ConnectionType::Upload).await;
+    }
+
+    async fn stalled_write_with_incoming_data(conn_type: ConnectionType) {
         tokio::time::timeout(Duration::from_secs(12), async {
-            const PAYLOAD_LEN: usize = 1024 * 1024;
+            const PAYLOAD_LEN: usize = 16 * 1024;
             let start = tokio::time::Instant::now();
-            let (mut peer, mut events, _packets, _cancel) = download_peer(PAYLOAD_LEN, 64).await;
-            // Consume only the header. The peer stays open without reading the
-            // rest of the batch, which exceeds the media socket send buffer.
+            let (client, mut peer) = tokio::io::duplex(1024);
+            let params = peer_params(conn_type, 0);
+            let (tx, mut events) = mpsc::channel(64);
+            let (packets, outbound) = mpsc::channel(1);
+            let (_cancel, cancelled) = watch::channel(false);
+            packets.try_send(OutboundPacket {
+                data: make_packet_buffer(&vec![0; PAYLOAD_LEN]),
+                report_ack: false,
+                encrypted_mtproto: true,
+            }).unwrap();
+            let transport = ObfuscatedTransport::new(
+                ProtocolType::Ef, None, params.dc_id, is_media_connection_type(conn_type), false,
+            );
+            let task = tokio::spawn(drive_connection(
+                tokio::io::split(client), params, ConnectionEventSink::Tagged(tx), outbound,
+                cancelled, transport, None, Vec::new(),
+            ));
+            // The peer leaves the rest of the batch blocked while sending acks.
             let mut header = [0; 64];
             peer.read_exact(&mut header).await.unwrap();
-            assert!(matches!(events.recv().await.unwrap().event, ConnectionEvent::Connected { .. }));
             // Force select! to recreate its write future during the stall.
             let mut cipher = reply_cipher(&header);
             let mut replies = tokio::time::interval(Duration::from_millis(500));
@@ -1058,7 +1135,7 @@ mod regression_tests {
             let mut sent = 0;
             loop {
                 let tag = tokio::select! {
-                    event = events.recv() => event.expect("missing download disconnect"),
+                    event = events.recv() => event.expect("missing media disconnect"),
                     _ = replies.tick() => {
                         let mut ack = [0x80, 0, 0, 1];
                         cipher.apply_keystream(&mut ack);
@@ -1067,7 +1144,7 @@ mod regression_tests {
                         continue;
                     }
                 };
-                assert_eq!((tag.dc_id, tag.conn_type, tag.conn_num), (2, ConnectionType::Download, 1));
+                assert_eq!((tag.dc_id, tag.conn_type, tag.conn_num), (2, conn_type, 1));
                 match tag.event {
                     ConnectionEvent::BytesSent { amount, .. } => sent += amount as usize,
                     ConnectionEvent::BytesReceived { .. } => {}
@@ -1075,12 +1152,13 @@ mod regression_tests {
                     ConnectionEvent::Disconnected {
                         generation: 7, reason: 2, error: 0, tls_hash_mismatch: false,
                     } => break,
-                    event => panic!("unexpected download event: {event:?}"),
+                    event => panic!("unexpected media event: {event:?}"),
                 }
             }
             assert!(start.elapsed() >= Duration::from_secs(4));
             assert!(acks >= 2, "reads must continue while the write is blocked");
             assert!(sent >= header.len() && sent < PAYLOAD_LEN, "expected a partial write");
+            task.await.unwrap();
             assert!(events.recv().await.is_none());
         })
         .await
@@ -1166,7 +1244,7 @@ mod regression_tests {
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         for cancel in [false, true] {
             sink.try_emit(2, ConnectionType::Generic, 0,
-                ConnectionEvent::BytesReceived { amount: 1, network_type: 1 });
+                ConnectionEvent::BytesReceived { generation: 7, amount: 1, network_type: 1 });
             let pending = emit_disconnect(&sink, &params, 1, -1, false, &mut cancel_rx);
             tokio::pin!(pending);
             // Lifecycle events must wait beyond the previous 200 ms cutoff.

@@ -16,11 +16,8 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.Extra;
 import uz.unnarsx.cherrygram.misc.Constants;
 
-import com.android.billingclient.api.ProductDetails;
 
-import org.telegram.tgnet.ConnectionsManager;
 
-import java.util.Objects;
 
 public class BuildVars {
 
@@ -37,18 +34,17 @@ public class BuildVars {
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
     public static String SAFETYNET_KEY = "";
-    public static String PLAYSTORE_APP_URL = "https://play.google.com/store/apps/details?id=org.telegram.messenger";
-    public static String HUAWEI_STORE_URL = "https://appgallery.huawei.com/app/C101184875";
+    public static final String PLAYSTORE_APP_URL = Constants.UPDATE_APP_URL;
+    public static final String HUAWEI_STORE_URL = Constants.UPDATE_APP_URL;
     public static String GOOGLE_AUTH_CLIENT_ID = "119732785963-ooptebss6v859a1ojsqn05j6oejon5ug.apps.googleusercontent.com";
 
     public static String HUAWEI_APP_ID = "106911607";
 
-    // You can use this flag to disable Google Play Billing (If you're making fork and want it to be in Google Play)
-    public static boolean IS_BILLING_UNAVAILABLE = /*CherrygramCoreConfig.isPlayStoreBuild()*/ false;
 
     // works only on official app ids, disable on your forks
     public static boolean SUPPORTS_PASSKEYS = Build.VERSION.SDK_INT >= 34;
     public static boolean SUPPORTS_FPNV = true;
+    public static final String RUSTGRAM_COSMETICS_URL = BuildConfig.RUSTGRAM_COSMETICS_URL;
     public static final String RUSTGRAM_WORKER_URL = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
 
     static {
@@ -71,8 +67,6 @@ public class BuildVars {
             APP_ID = 4;
             APP_HASH = "014b35b6184100b085b0d0572f9b5103";
         }
-        PLAYSTORE_APP_URL = Constants.UPDATE_APP_URL;
-        HUAWEI_STORE_URL = Constants.UPDATE_APP_URL;
 
         if (ApplicationLoader.applicationContext != null) {
             SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
@@ -87,26 +81,6 @@ public class BuildVars {
                 });
             }
         }
-    }
-
-    public static boolean useInvoiceBilling() {
-        return BillingController.billingClientEmpty || DEBUG_VERSION && false || ApplicationLoader.isStandaloneBuild() || isBetaApp() && false || isHuaweiStoreApp() || hasDirectCurrency();
-    }
-
-    private static boolean hasDirectCurrency() {
-        if (!BillingController.getInstance().isReady() || BillingController.PREMIUM_PRODUCT_DETAILS == null) {
-            return false;
-        }
-        for (ProductDetails.SubscriptionOfferDetails offerDetails : BillingController.PREMIUM_PRODUCT_DETAILS.getSubscriptionOfferDetails()) {
-            for (ProductDetails.PricingPhase phase : offerDetails.getPricingPhases().getPricingPhaseList()) {
-                for (String cur : MessagesController.getInstance(UserConfig.selectedAccount).config.directPaymentsCurrency.get()) {
-                    if (Objects.equals(phase.getPriceCurrencyCode(), cur)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
 //    private static Boolean betaApp;

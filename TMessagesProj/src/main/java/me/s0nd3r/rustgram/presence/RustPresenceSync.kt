@@ -20,6 +20,7 @@ import org.telegram.messenger.FileLoader
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.UserConfig
+import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.telegram.messenger.Utilities
 import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.TLRPC
@@ -78,14 +79,23 @@ object RustPresenceSync {
 
     private const val TAG = "RustBanner"
     private const val ROOM_RECONNECT_COOLDOWN_MS = 2500L
+    // Blocking JNI/HTTP requests and media probes must never stall Telegram's shared queue.
+    private val transportQueue by lazy { org.telegram.messenger.DispatchQueue("RustPresenceTransport") }
+    private val bannerQueue by lazy { org.telegram.messenger.DispatchQueue("RustBannerMedia") }
+    private val bannerTransportQueue by lazy { org.telegram.messenger.DispatchQueue("RustBannerTransport") }
 
-    private fun httpFallback(method: String, path: String, bodyJson: String? = null, bearer: String? = null): String? {
+    private fun httpFallback(
+        method: String, path: String, bodyJson: String? = null, bearer: String? = null,
+        origin: String = getWorkerUrl(), retryOn401OwnerUid: Long = 0L,
+        stillAllowed: (() -> Boolean)? = null
+    ): String? {
         val bytes = httpFallbackBytes(
             method = method,
             path = path,
             bodyBytes = bodyJson?.toByteArray(Charsets.UTF_8),
             bearer = bearer,
-            extraHeaders = if (bodyJson != null) mapOf("Content-Type" to "application/json") else emptyMap()
+            extraHeaders = if (bodyJson != null) mapOf("Content-Type" to "application/json") else emptyMap(),
+            origin = origin, retryOn401OwnerUid = retryOn401OwnerUid, stillAllowed = stillAllowed
         ) ?: return null
         return String(bytes, Charsets.UTF_8)
     }
@@ -96,51 +106,60 @@ object RustPresenceSync {
         bodyBytes: ByteArray? = null,
         bearer: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
-        retryOn401OwnerUid: Long = 0L
+        retryOn401OwnerUid: Long = 0L,
+        origin: String = getWorkerUrl(),
+        stillAllowed: (() -> Boolean)? = null
     ): ByteArray? {
-        return try {
-            val base = getWorkerUrl().trim().trimEnd('/')
-            val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = 7000
-                readTimeout = 28000
-                setRequestProperty("User-Agent", "RustGram-Android/13.2.2")
-                if (!bearer.isNullOrEmpty()) {
-                    setRequestProperty("Authorization", "Bearer $bearer")
-                }
-                for ((k, v) in extraHeaders) {
-                    setRequestProperty(k, v)
-                }
-                if (bodyBytes != null) {
-                    doOutput = true
-                    setFixedLengthStreamingMode(bodyBytes.size)
-                    outputStream.use { it.write(bodyBytes) }
-                }
+        if (origin.isEmpty() || origin != getWorkerUrl() || stillAllowed?.invoke() == false) return null
+        var connection: HttpURLConnection? = null
+        try {
+            val conn = URL("$origin$path").openConnection() as HttpURLConnection
+            connection = conn
+            conn.requestMethod = method
+            conn.connectTimeout = 7000
+            conn.readTimeout = 28000
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.setRequestProperty("User-Agent", "RustGram-Android")
+            if (!bearer.isNullOrEmpty()) conn.setRequestProperty("Authorization", "Bearer $bearer")
+            for ((k, v) in extraHeaders) conn.setRequestProperty(k, v)
+            if (bodyBytes != null) {
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(bodyBytes.size)
+                conn.outputStream.use { it.write(bodyBytes) }
             }
             val code = conn.responseCode
-            if (code == 401 && retryOn401OwnerUid > 0L && !bearer.isNullOrEmpty()) {
-                try {
-                    conn.errorStream?.close()
-                } catch (_: Throwable) {
-                }
-                invalidateSessionTokenForOwner(retryOn401OwnerUid)
-                val fresh = ensureSessionTokenForOwnerBlocking(retryOn401OwnerUid)
-                if (!fresh.isNullOrEmpty() && fresh != bearer) {
-                    return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders)
-                }
-            }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val out = stream?.use { it.readBytes() }
             if (code in 200..299) {
-                out
-            } else {
-                Log.w(TAG, "httpFallback $method $path -> HTTP $code: ${out?.let { String(it, Charsets.UTF_8) }}")
-                null
+                val maxBytes = if (method == "GET" && path.startsWith("/v1/banner/image/")) {
+                    3 * 1024 * 1024
+                } else 512 * 1024
+                if (conn.contentLength > maxBytes) return null
+                return conn.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    val output = ByteArrayOutputStream()
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0 || output.size() + count > maxBytes) return null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().takeIf { getWorkerUrl() == origin }
+                }
             }
-        } catch (t: Throwable) {
-            Log.e(TAG, "httpFallback $method $path failed", t)
-            null
+            conn.errorStream?.close()
+            if (code != 401 || retryOn401OwnerUid <= 0L || bearer.isNullOrEmpty()) return null
+        } catch (_: Exception) {
+            return null
+        } finally {
+            connection?.disconnect()
         }
+        // An in-flight 401 may arrive after a publication was disabled or its owner changed.
+        if (getWorkerUrl() != origin || stillAllowed?.invoke() == false) return null
+        val rejected = bearer ?: return null
+        invalidateSessionTokenForOwner(retryOn401OwnerUid, origin, rejected)
+        val fresh = ensureSessionTokenForOwnerBlocking(retryOn401OwnerUid, origin) ?: return null
+        if (fresh == bearer) return null
+        return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders, origin = origin, stillAllowed = stillAllowed)
     }
 
     @JvmStatic
@@ -149,14 +168,22 @@ object RustPresenceSync {
         if (ownerUid > 0L) invalidateSessionTokenForOwner(ownerUid)
     }
 
-    private fun invalidateSessionTokenForOwner(ownerUid: Long) {
+    private fun invalidateSessionTokenForOwner(ownerUid: Long, origin: String = getWorkerUrl(), rejected: String? = null) {
         val prefs = CherrygramAppearanceConfig.forOwnerUid(ownerUid)
-        prefs.cachedWorkerSessionToken = ""
-        prefs.cachedWorkerTokenUid = ""
+        val token = rejected ?: prefs.workerToken(origin)
+        if (token.isEmpty()) return
+        prefs.clearRejectedToken(origin, token)
+        try {
+            RustNativeBridge.nativePresenceInvalidateSession(origin, ownerUid, token)
+        } catch (_: UnsatisfiedLinkError) {
+            // Java-only builds use the same owner-scoped HTTP fallback.
+        }
     }
 
     private val lock = Any()
     private var activeRoomKey: String = ""
+    private var activeRoomOrigin: String = ""
+    private var roomGeneration: Long = 0L
     private var activeWs: WebSocket? = null
     private var activeOverlay: ChatPetOverlayView? = null
     private var lastConnectAttemptMs: Long = 0L
@@ -165,12 +192,52 @@ object RustPresenceSync {
     private var pausedRoomPeerUid: Long = 0L
     private var pausedRoomOverlay: ChatPetOverlayView? = null
 
-    private val bannerBitmapCache = LruCache<String, Bitmap>(24)
+    private val bannerBitmapCache = object : LruCache<String, BannerMediaResult>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: BannerMediaResult): Int =
+            (value.bitmap?.allocationByteCount ?: 0).coerceAtLeast(64 * 1024)
+    }
+
+    @JvmStatic
+    fun normalizeWorkerUrl(input: String): String? {
+        val raw = input.trim().ifEmpty { org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL }
+        val uri = try { java.net.URI(raw) } catch (_: Exception) { return null }
+        if (!uri.scheme.equals("https", true) || uri.rawUserInfo != null || uri.rawQuery != null ||
+            uri.rawFragment != null || !(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/")) return null
+        val host = uri.host?.lowercase() ?: return null
+        val port = uri.port
+        if (host.isEmpty() || uri.rawAuthority.endsWith(":") || (port != -1 && port !in 1..65535)) return null
+        return if (port == -1 || port == 443) "https://$host" else "https://$host:$port"
+    }
+
+    @JvmStatic
+    fun setWorkerUrl(input: String) {
+        val origin = normalizeWorkerUrl(input) ?: return
+        synchronized(lock) {
+            if (origin == getWorkerUrl()) return
+            CherrygramAppearanceConfig.rustgramWorkerUrl = origin
+            disconnectPetRoom(activeOverlay)
+            lastConnectAttemptMs = 0L
+            profileMemCache.evictAll()
+            partialProfileCache.clear()
+            bannerBitmapCache.evictAll()
+            lastProfileForceFetchMs.evictAll()
+            lastProfileFetchMs.evictAll()
+            badgeLoadScheduled = false
+            badgeCache.evictAll()
+            badgeFetchAtMs.evictAll()
+        }
+        notifyBadgeInterfacesChanged()
+    }
+
+    @Volatile private var normalizedWorker: Pair<String, String>? = null
 
     @JvmStatic
     fun getWorkerUrl(): String {
-        val raw = CherrygramAppearanceConfig.rustgramWorkerUrl.trim()
-        return raw.ifEmpty { org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL }
+        val raw = CherrygramAppearanceConfig.rustgramWorkerUrl
+        normalizedWorker?.let { if (it.first == raw) return it.second }
+        val origin = normalizeWorkerUrl(raw).orEmpty()
+        normalizedWorker = raw to origin
+        return origin
     }
 
     @JvmStatic
@@ -178,49 +245,41 @@ object RustPresenceSync {
         return ensureSessionTokenForOwnerBlocking(UserConfig.getInstance(account).clientUserId)
     }
 
-    private fun ensureSessionTokenForOwnerBlocking(myUid: Long): String? {
-        if (myUid <= 0L) return null
+    private fun ensureSessionTokenForOwnerBlocking(myUid: Long, origin: String = getWorkerUrl()): String? {
+        if (myUid <= 0L || origin.isEmpty() || getWorkerUrl() != origin) return null
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
-        val uidStr = myUid.toString()
-        val cached = if (prefs.cachedWorkerTokenUid == uidStr) {
-            prefs.cachedWorkerSessionToken
-        } else {
-            ""
-        }
+        val cached = prefs.workerToken(origin)
         var token = try {
-            RustNativeBridge.nativePresenceRegisterSession(getWorkerUrl(), myUid, cached)
-        } catch (t: Throwable) {
-            Log.e(TAG, "nativePresenceRegisterSession failed", t)
+            RustNativeBridge.nativePresenceRegisterSession(origin, myUid, cached)
+        } catch (_: Throwable) {
             null
         }
         if (token.isNullOrEmpty()) {
-            val raw = httpFallback("POST", "/v1/auth/register", """{"user_id":$myUid}""")
+            val raw = httpFallback("POST", "/v1/auth/register", """{"user_id":$myUid}""", origin = origin)
             if (!raw.isNullOrEmpty()) {
                 token = try {
                     JSONObject(raw).optString("session_token", "")
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     null
                 }
             }
         }
-        if (!token.isNullOrEmpty() && token != cached) {
-            prefs.cachedWorkerTokenUid = uidStr
-            prefs.cachedWorkerSessionToken = token
-        }
-        Log.i(TAG, "ensureSessionToken uid=$myUid ok=${!token.isNullOrEmpty()}")
-        return token?.takeIf { it.isNotEmpty() }
+        if (token.isNullOrEmpty() || token.length > 4096 || token.any { it.code !in 33..126 } ||
+            getWorkerUrl() != origin) return null
+        if (token != cached) prefs.saveWorkerToken(origin, token)
+        return token
     }
 
     @JvmStatic
     fun checkWorkerHealthAsync(callback: (Long) -> Unit) {
         val url = getWorkerUrl()
-        Utilities.globalQueue.postRunnable {
+        transportQueue.postRunnable {
             val rtt = try {
-                RustNativeBridge.nativePresenceHealthCheck(url)
+                if (url.isEmpty() || url != getWorkerUrl()) -1L else RustNativeBridge.nativePresenceHealthCheck(url)
             } catch (_: Throwable) {
                 -1L
             }
-            AndroidUtilities.runOnUIThread { callback(rtt) }
+            AndroidUtilities.runOnUIThread { callback(if (url == getWorkerUrl()) rtt else -1L) }
         }
     }
 
@@ -246,18 +305,48 @@ object RustPresenceSync {
     fun isRoomConnected(): Boolean = synchronized(lock) { activeWs?.isOpen == true }
 
     @JvmStatic
+    fun petSupportsChat(): Boolean = when (CherrygramAppearanceConfig.clawdPetMode) {
+        CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE, CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY -> true
+        else -> false
+    }
+
+    @JvmStatic
+    fun petSupportsSync(): Boolean = petSupportsChat() && when (CherrygramAppearanceConfig.clawdCompanionMode) {
+        CherrygramAppearanceConfig.CLAWD_COMPANION_AUTO, CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS -> true
+        else -> false
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun canSharePetRoom(account: Int, myUid: Long, peerUid: Long, origin: String = getWorkerUrl()): Boolean =
+            myUid > 0L && peerUid > 0L && myUid != peerUid &&
+            origin.isNotEmpty() && origin == getWorkerUrl() && account == UserConfig.selectedAccount &&
+            UserConfig.getInstance(account).clientUserId == myUid &&
+            CherrygramAppearanceConfig.forOwnerUid(myUid).petRealtimeSync &&
+            petSupportsSync() &&
+            !RustControlCenterConfig.isPetSuppressed(peerUid)
+
+    @JvmStatic
     fun connectPetRoom(account: Int, myUid: Long, peerUid: Long, overlay: ChatPetOverlayView) {
-        if (!CherrygramAppearanceConfig.petRealtimeSync
-            || CherrygramAppearanceConfig.clawdPetMode == CherrygramAppearanceConfig.CLAWD_MODE_OFF
-            || myUid <= 0L || peerUid <= 0L || myUid == peerUid
-        ) {
+        val origin = getWorkerUrl()
+        fun canConnect() = canSharePetRoom(account, myUid, peerUid, origin)
+        if (!canConnect()) {
             disconnectPetRoom(overlay)
             return
         }
         val lo = minOf(myUid, peerUid)
         val hi = maxOf(myUid, peerUid)
         val key = "${lo}_${hi}"
+        val generation: Long
         synchronized(lock) {
+            if (pausedRoomAccount != account || pausedRoomMyUid != myUid || activeRoomOrigin != origin) {
+                activeRoomKey = ""
+                closeActiveSocketLocked()
+            }
+            if (activeOverlay !== overlay) {
+                activeOverlay?.setRemotePeerPresence(false)
+                activeOverlay?.setRealtimeTransport(false, null, null)
+            }
             activeOverlay = overlay
             pausedRoomAccount = account
             pausedRoomMyUid = myUid
@@ -270,10 +359,15 @@ object RustPresenceSync {
             }
             val now = System.currentTimeMillis()
             if (activeRoomKey == key && now - lastConnectAttemptMs < ROOM_RECONNECT_COOLDOWN_MS) {
+                // A recreated overlay can take over a connection still being established.
+                overlay.setRealtimeTransport(true, { pkt -> sendRoomPacket(key, pkt) }, { bin -> sendRoomBinary(key, bin) })
+                overlay.setRemotePeerPresence(false)
                 return
             }
             closeActiveSocketLocked()
+            generation = roomGeneration
             activeRoomKey = key
+            activeRoomOrigin = origin
             peerPresentInActiveRoom = false
             lastConnectAttemptMs = now
         }
@@ -281,88 +375,51 @@ object RustPresenceSync {
         overlay.setRemotePeerPresence(false)
         overlay.setRealtimeTransport(true, { pkt -> sendRoomPacket(key, pkt) }, { bin -> sendRoomBinary(key, bin) })
 
-        Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(myUid) ?: return@postRunnable
-            val wsUrl = RustNativeBridge.nativePresenceBuildWsUrl(getWorkerUrl(), myUid, peerUid, token)
-            synchronized(lock) {
-                if (activeRoomKey != key) return@postRunnable
-            }
+        fun currentRoom(): Boolean = synchronized(lock) { generation == roomGeneration && activeRoomKey == key }
+        transportQueue.postRunnable {
+            if (!currentRoom() || !canConnect()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, origin) ?: return@postRunnable
+            if (!currentRoom() || !canConnect()) return@postRunnable
             try {
+                val wsUrl = RustNativeBridge.nativePresenceBuildWsUrl(origin, myUid, peerUid, token)
                 val ws = WebSocketFactory().setConnectionTimeout(6000).createSocket(wsUrl)
                 ws.pingInterval = 15_000L
                 ws.addListener(object : WebSocketAdapter() {
                     private var lastPingSentMs = 0L
 
                     override fun onConnected(websocket: WebSocket?, headers: MutableMap<String, MutableList<String>>?) {
+                        if (websocket == null || !ownsSocket(key, websocket)) return
                         lastPingSentMs = System.currentTimeMillis()
-                        try {
-                            websocket?.sendText("""{"type":"ping","ts":$lastPingSentMs}""")
-                        } catch (_: Throwable) {
+                        websocket.sendText("""{"type":"ping","ts":$lastPingSentMs}""")
+                    }
+
+                    private fun acceptPong(websocket: WebSocket?, sent: Long) {
+                        synchronized(lock) {
+                            if (generation != roomGeneration || websocket == null || activeWs !== websocket ||
+                                sent <= 0L || sent != lastPingSentMs) return
+                            lastRoomRttMs = (System.currentTimeMillis() - sent).coerceAtLeast(1L)
+                            lastPingSentMs = 0L
                         }
                     }
 
                     override fun onBinaryMessage(websocket: WebSocket?, binary: ByteArray?) {
                         if (binary == null || binary.size != 16) return
-                        val target = synchronized(lock) {
-                            if (activeRoomKey == key) activeOverlay else null
-                        } ?: return
-                        if (!peerPresentInActiveRoom) {
-                            peerPresentInActiveRoom = true
-                            target.post { target.setRemotePeerPresence(true) }
-                        }
-                        target.post {
-                            target.applyRemoteBinary(binary)
-                        }
+                        deliverRoomEvent(generation, websocket, present = true, binary = binary)
                     }
 
                     override fun onTextMessage(websocket: WebSocket?, text: String?) {
-                        if (text.isNullOrEmpty()) return
+                        if (text.isNullOrEmpty() || text.length > 4096 || !currentRoom()) return
                         if (text == "pong") {
-                            if (lastPingSentMs > 0L) {
-                                lastRoomRttMs = (System.currentTimeMillis() - lastPingSentMs).coerceAtLeast(1L)
-                            }
+                            acceptPong(websocket, lastPingSentMs)
                             return
                         }
-                        try {
-                            val obj = JSONObject(text)
-                            when (obj.optString("type")) {
-                                "pong" -> {
-                                    val cts = obj.optLong("client_ts", 0L)
-                                    if (cts > 0L) {
-                                        lastRoomRttMs = (System.currentTimeMillis() - cts).coerceAtLeast(1L)
-                                    }
-                                    return
-                                }
-                                "peer_joined" -> {
-                                    val uid = obj.optString("user_id")
-                                    if (uid != myUid.toString()) {
-                                        peerPresentInActiveRoom = true
-                                        val target = synchronized(lock) {
-                                            if (activeRoomKey == key) activeOverlay else null
-                                        }
-                                        target?.post { target.setRemotePeerPresence(true) }
-                                    }
-                                    return
-                                }
-                                "peer_left" -> {
-                                    val uid = obj.optString("user_id")
-                                    if (uid != myUid.toString()) {
-                                        peerPresentInActiveRoom = false
-                                        val target = synchronized(lock) {
-                                            if (activeRoomKey == key) activeOverlay else null
-                                        }
-                                        target?.post { target.setRemotePeerPresence(false) }
-                                    }
-                                    return
-                                }
+                        val obj = try { JSONObject(text) } catch (_: Exception) { return }
+                        when (val kind = obj.optString("type")) {
+                            "pong" -> acceptPong(websocket, obj.optLong("client_ts", 0L))
+                            "peer_joined", "peer_left" -> if (obj.optString("user_id") == peerUid.toString()) {
+                                deliverRoomEvent(generation, websocket, present = kind == "peer_joined")
                             }
-                        } catch (_: Throwable) {
-                        }
-                        val target = synchronized(lock) {
-                            if (activeRoomKey == key) activeOverlay else null
-                        } ?: return
-                        target.post {
-                            target.applyRemotePacket(text)
+                            "grab", "throw", "tap_peer" -> deliverRoomEvent(generation, websocket, text = text)
                         }
                     }
 
@@ -372,46 +429,64 @@ object RustPresenceSync {
                         clientCloseFrame: WebSocketFrame?,
                         closedByServer: Boolean
                     ) {
-                        val lostOverlay = synchronized(lock) {
-                            if (activeWs === websocket) {
-                                activeWs = null
-                                peerPresentInActiveRoom = false
-                                activeOverlay
-                            } else null
-                        }
-                        lostOverlay?.post { lostOverlay.setRemotePeerPresence(false) }
+                        loseRoomSocket(generation, websocket)
                     }
 
                     override fun onError(websocket: WebSocket?, cause: WebSocketException?) {
-                        val lostOverlay = synchronized(lock) {
-                            if (activeWs === websocket) {
-                                activeWs = null
-                                peerPresentInActiveRoom = false
-                                activeOverlay
-                            } else null
-                        }
-                        lostOverlay?.post { lostOverlay.setRemotePeerPresence(false) }
+                        loseRoomSocket(generation, websocket, close = true)
                     }
                 })
+                if (!canConnect()) return@postRunnable
+                synchronized(lock) {
+                    if (generation != roomGeneration || activeRoomKey != key) return@postRunnable
+                    activeWs = ws
+                }
                 ws.connect()
-                synchronized(lock) {
-                    if (activeRoomKey == key) {
-                        activeWs = ws
-                    } else {
-                        try {
-                            ws.disconnect()
-                        } catch (_: Throwable) {
-                        }
-                    }
-                }
-            } catch (_: Throwable) {
-                synchronized(lock) {
-                    if (activeRoomKey == key) {
-                        activeWs = null
-                        peerPresentInActiveRoom = false
-                    }
-                }
+                if (!currentRoom() || !canConnect()) ws.disconnect()
+            } catch (_: LinkageError) {
+                loseRoomSocket(generation, synchronized(lock) { activeWs }, close = true)
+            } catch (_: Exception) {
+                loseRoomSocket(generation, synchronized(lock) { activeWs }, close = true)
             }
+        }
+    }
+
+    private fun deliverRoomEvent(
+        generation: Long, socket: WebSocket?, present: Boolean? = null, text: String? = null, binary: ByteArray? = null
+    ) {
+        val target = synchronized(lock) {
+            if (generation != roomGeneration || socket == null || activeWs !== socket) return
+            activeOverlay ?: return
+        }
+        // Queue on the UI thread, never on a detached View whose callbacks may survive reattachment.
+        AndroidUtilities.runOnUIThread {
+            if (!target.isAttachedToWindow) return@runOnUIThread
+            synchronized(lock) {
+                if (generation != roomGeneration || activeWs !== socket || activeOverlay !== target ||
+                    !roomAllowedLocked()) return@runOnUIThread
+                if (present != null) peerPresentInActiveRoom = present
+            }
+            if (present != null) target.setRemotePeerPresence(present)
+            if (binary != null) target.applyRemoteBinary(binary)
+            if (text != null) target.applyRemotePacket(text)
+        }
+    }
+
+    private fun loseRoomSocket(generation: Long, socket: WebSocket?, close: Boolean = false) {
+        if (socket == null) return
+        val target = synchronized(lock) {
+            if (generation != roomGeneration || activeWs !== socket) return
+            activeWs = null
+            peerPresentInActiveRoom = false
+            lastRoomRttMs = -1L
+            activeOverlay
+        }
+        if (close) releaseSocket(socket)
+        if (target != null) AndroidUtilities.runOnUIThread {
+            val disconnected = synchronized(lock) {
+                generation == roomGeneration && activeWs == null && activeOverlay === target
+            }
+            if (disconnected) target.setRemotePeerPresence(false)
         }
     }
 
@@ -422,8 +497,9 @@ object RustPresenceSync {
                 return
             }
             peerPresentInActiveRoom = false
-            overlay?.setRemotePeerPresence(false)
-            overlay?.setRealtimeTransport(false, null, null)
+            val target = activeOverlay ?: pausedRoomOverlay ?: overlay
+            target?.setRemotePeerPresence(false)
+            target?.setRealtimeTransport(false, null, null)
             activeOverlay = null
             pausedRoomOverlay = null
             pausedRoomMyUid = 0L
@@ -436,15 +512,22 @@ object RustPresenceSync {
     @JvmStatic
     fun disconnectAllPetRoomsForBackground() {
         val overlayToReset: ChatPetOverlayView?
+        val generation: Long
         synchronized(lock) {
             overlayToReset = activeOverlay
             peerPresentInActiveRoom = false
             activeRoomKey = ""
             closeActiveSocketLocked()
+            generation = roomGeneration
         }
-        overlayToReset?.post {
-            overlayToReset.setRemotePeerPresence(false)
-            overlayToReset.setRealtimeTransport(false, null, null)
+        if (overlayToReset != null) AndroidUtilities.runOnUIThread {
+            val paused = synchronized(lock) {
+                generation == roomGeneration && activeWs == null && activeOverlay === overlayToReset
+            }
+            if (paused) {
+                overlayToReset.setRemotePeerPresence(false)
+                overlayToReset.setRealtimeTransport(false, null, null)
+            }
         }
     }
 
@@ -466,16 +549,26 @@ object RustPresenceSync {
     }
 
     private fun closeActiveSocketLocked() {
+        roomGeneration++
+        lastRoomRttMs = -1L
+        activeRoomOrigin = ""
         val old = activeWs
         activeWs = null
-        if (old != null) {
-            Utilities.globalQueue.postRunnable {
-                try {
-                    old.disconnect()
-                } catch (_: Throwable) {
-                }
-            }
+        if (old != null) releaseSocket(old)
+    }
+
+    private fun releaseSocket(socket: WebSocket) {
+        Utilities.globalQueue.postRunnable {
+            try { socket.disconnect() } catch (_: Exception) {}
         }
+    }
+
+    private fun roomAllowedLocked(): Boolean = canSharePetRoom(
+        pausedRoomAccount, pausedRoomMyUid, pausedRoomPeerUid, activeRoomOrigin
+    )
+
+    private fun ownsSocket(roomKey: String, socket: WebSocket): Boolean = synchronized(lock) {
+        activeWs === socket && activeRoomKey == roomKey && roomAllowedLocked()
     }
 
     private fun sendRoomPacket(roomKey: String, json: String) {
@@ -485,7 +578,7 @@ object RustPresenceSync {
         if (!ws.isOpen) return
         Utilities.globalQueue.postRunnable {
             try {
-                if (ws.isOpen) {
+                if (ws.isOpen && ownsSocket(roomKey, ws)) {
                     ws.sendText(json)
                 }
             } catch (_: Throwable) {
@@ -501,7 +594,7 @@ object RustPresenceSync {
         if (!ws.isOpen) return
         Utilities.globalQueue.postRunnable {
             try {
-                if (ws.isOpen) {
+                if (ws.isOpen && ownsSocket(roomKey, ws)) {
                     ws.sendBinary(bytes)
                 }
             } catch (_: Throwable) {
@@ -509,8 +602,22 @@ object RustPresenceSync {
         }
     }
 
-    @JvmStatic
-    fun parseProfileJson(userId: Long, rawJson: String?): RemoteProfileData? {
+    private fun parsePresence(obj: JSONObject?): RemotePresenceInfo? {
+        val kind = obj?.optString("kind", "none") ?: return null
+        if (kind != "voice" && kind != "game" && kind != "music") return null
+        return RemotePresenceInfo(
+            kind = kind,
+            title = obj.optString("title", "").take(256),
+            subtitle = obj.optString("subtitle", "").take(256),
+            extraId = obj.optString("extra_id", "").take(256),
+            username = obj.optString("username", "").take(64),
+            iconKey = obj.optString("icon_key", "").take(128),
+            startedAtSec = obj.optLong("started_at", 0L).coerceAtLeast(0L),
+            artB64 = obj.optString("art_b64", "").takeIf { it.length <= 16_384 }.orEmpty()
+        )
+    }
+
+    private fun parseProfileJson(userId: Long, rawJson: String?, origin: String): RemoteProfileData? {
         if (rawJson.isNullOrEmpty()) return null
         return try {
             val root = JSONObject(rawJson)
@@ -519,7 +626,7 @@ object RustPresenceSync {
             val banner = if (bObj != null) {
                 val docIdStr = bObj.optString("tg_doc_id", "")
                 val hashStr = bObj.optString("access_hash", "")
-                val refB64 = bObj.optString("file_ref_b64", "")
+                val refB64 = bObj.optString("file_ref_b64", "").takeIf { it.length <= 4096 }.orEmpty()
                 val refBytes = if (refB64.isNotEmpty()) {
                     try {
                         Base64.decode(refB64, Base64.NO_WRAP or Base64.URL_SAFE)
@@ -529,42 +636,36 @@ object RustPresenceSync {
                 } else null
                 RemoteBannerInfo(
                     userId = userId,
-                    bannerType = bObj.optString("banner_type", "auto"),
-                    imageVersion = bObj.optString("image_version", ""),
+                    bannerType = bObj.optString("banner_type", "auto").takeIf {
+                        it == "auto" || it == "custom" || it == "off"
+                    } ?: "off",
+                    imageVersion = bObj.optString("image_version", "").takeIf(::validBannerVersion).orEmpty(),
                     tgDocId = docIdStr.toLongOrNull() ?: 0L,
                     accessHash = hashStr.toLongOrNull() ?: 0L,
                     fileRef = refBytes,
                     dcId = bObj.optInt("dc_id", 0),
                     docSize = bObj.optLong("doc_size", 0L),
-                    previewB64 = bObj.optString("preview_b64", ""),
-                    gradientHex1 = bObj.optString("gradient_hex_1", "#2C6FB8"),
-                    gradientHex2 = bObj.optString("gradient_hex_2", "#163B66"),
+                    previewB64 = bObj.optString("preview_b64", "").takeIf { it.length <= 65_536 }.orEmpty(),
+                    gradientHex1 = bObj.optString("gradient_hex_1", "").takeIf { it.length == 7 } ?: "#2C6FB8",
+                    gradientHex2 = bObj.optString("gradient_hex_2", "").takeIf { it.length == 7 } ?: "#163B66",
                     scale = bObj.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2.5f),
                     offsetX = bObj.optDouble("offset_x", 0.0).toFloat().coerceIn(-1.0f, 1.0f),
                     offsetY = bObj.optDouble("offset_y", 0.0).toFloat().coerceIn(-1.0f, 1.0f)
                 )
             } else null
 
-            val pObj = root.optJSONObject("presence")
-            val presence = if (pObj != null) {
-                val kind = pObj.optString("kind", "none")
-                if (kind == "voice" || kind == "game" || kind == "music") {
-                    RemotePresenceInfo(
-                        kind = kind,
-                        title = pObj.optString("title", ""),
-                        subtitle = pObj.optString("subtitle", ""),
-                        extraId = pObj.optString("extra_id", ""),
-                        username = pObj.optString("username", ""),
-                        iconKey = pObj.optString("icon_key", ""),
-                        startedAtSec = pObj.optLong("started_at", 0L),
-                        artB64 = pObj.optString("art_b64", "")
-                    )
-                } else null
-            } else null
-
+            val presence = parsePresence(root.optJSONObject("presence"))
             val badgeObj = root.optJSONObject("badge")
             val badge = parseBadgeJson(badgeObj)
-            updateBadgeCacheEntry(userId, badge, hasBadgeField = root.has("badge"))
+            updateBadgeCacheEntry(userId, badge, origin, hasBadgeField = root.has("badge"))
+
+            root.optJSONObject("cosmetics")?.let { cObj ->
+                parseCosmeticsBackup(userId, cObj)?.let { restored ->
+                    AndroidUtilities.runOnUIThread {
+                        me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(restored)
+                    }
+                }
+            }
 
             RemoteProfileData(userId, banner, presence, badge)
         } catch (_: Throwable) {
@@ -574,27 +675,53 @@ object RustPresenceSync {
 
     private const val BADGES_PREFS = "rustgram_badges_cache"
     private const val BADGE_TTL_MS = 180_000L
-    private val badgeCache = ConcurrentHashMap<Long, RemoteBadgeInfo>()
-    private val badgeFetchAtMs = ConcurrentHashMap<Long, Long>()
-    @Volatile
-    private var badgePrefsLoaded = false
+    private val badgeFetchAtMs = LruCache<Long, Long>(512)
+    @Volatile private var badgeLoadScheduled = false
+    private val badgeCache = object : LruCache<Long, RemoteBadgeInfo>(256) {
+        override fun entryRemoved(evicted: Boolean, key: Long, oldValue: RemoteBadgeInfo, newValue: RemoteBadgeInfo?) {
+            if (evicted && badgeLoadScheduled) {
+                badgeFetchAtMs.remove(key)
+                persistBadge(key, null)
+            }
+        }
+    }
 
+    // A cell can read a badge while being bound. Do not open preferences or
+    // parse a whole file of JSON on that path. This task runs before HTTP on
+    // the same serial transport queue, so it cannot overwrite a newer reply.
     private fun ensureBadgePrefsLoaded() {
-        if (badgePrefsLoaded) return
-        synchronized(badgeCache) {
-            if (badgePrefsLoaded) return
-            badgePrefsLoaded = true
-            try {
-                val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
-                val all = prefs.all
-                for ((k, v) in all) {
-                    val uid = k.removePrefix("b_").toLongOrNull() ?: continue
-                    val jsonStr = v as? String ?: continue
-                    val obj = try { JSONObject(jsonStr) } catch (_: Throwable) { null } ?: continue
-                    val parsed = parseBadgeJson(obj) ?: continue
-                    badgeCache[uid] = parsed
+        if (badgeLoadScheduled) return
+        synchronized(lock) {
+            if (badgeLoadScheduled) return
+            badgeLoadScheduled = true
+            val origin = getWorkerUrl()
+            if (origin.isEmpty()) return
+            transportQueue.postRunnable {
+                try {
+                    val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
+                    if (prefs.getString("origin", null) != origin) {
+                        synchronized(lock) {
+                            if (origin == getWorkerUrl()) prefs.edit().clear().putString("origin", origin).apply()
+                        }
+                        return@postRunnable
+                    }
+                    val restored = mutableMapOf<Long, RemoteBadgeInfo>()
+                    for ((k, v) in prefs.all) {
+                        if (!k.startsWith("b_") || v !is String || v.length > 4096) continue
+                        val uid = k.substring(2).toLongOrNull()?.takeIf { it > 0L } ?: continue
+                        val obj = try { JSONObject(v) } catch (_: Exception) { continue }
+                        restored[uid] = parseBadgeJson(obj) ?: continue
+                        if (restored.size == 256) break
+                    }
+                    if (restored.isEmpty()) return@postRunnable
+                    synchronized(lock) {
+                        if (origin != getWorkerUrl()) return@postRunnable
+                        for ((uid, badge) in restored) badgeCache.put(uid, badge)
+                    }
+                    notifyBadgeInterfacesChanged()
+                } catch (_: Exception) {
+                    // A damaged cache is rebuilt during the next server refresh.
                 }
-            } catch (_: Throwable) {
             }
         }
     }
@@ -603,12 +730,14 @@ object RustPresenceSync {
         if (obj == null) return null
         val tier = obj.optString("tier", "").trim()
         val method = obj.optString("method", "").trim()
-        if (tier.isEmpty()) return null
+        if (tier.isEmpty() || tier.length > 32 || method.length > 32) return null
         return RemoteBadgeInfo(
             tier = tier,
             method = method.ifEmpty { "manual" },
-            note = obj.optString("note", ""),
-            ref = obj.optString("ref", ""),
+            note = obj.optString("note", "").take(256),
+            ref = obj.optString("ref", "").takeIf { ref ->
+                ref.length <= 256 && (ref.startsWith("https://t.me/nft/", true) || ref.startsWith("t.me/nft/", true))
+            }.orEmpty(),
             grantedAtSec = obj.optLong("granted_at", 0L)
         )
     }
@@ -616,7 +745,7 @@ object RustPresenceSync {
     private fun persistBadge(userId: Long, badge: RemoteBadgeInfo?) {
         try {
             val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
-            val editor = prefs.edit()
+            val editor = prefs.edit().putString("origin", getWorkerUrl())
             if (badge == null) {
                 editor.remove("b_$userId")
             } else {
@@ -633,21 +762,15 @@ object RustPresenceSync {
         }
     }
 
-    private fun updateBadgeCacheEntry(userId: Long, badge: RemoteBadgeInfo?, hasBadgeField: Boolean = true): Boolean {
-        if (userId <= 0L || !hasBadgeField) return false
-        ensureBadgePrefsLoaded()
-        badgeFetchAtMs[userId] = System.currentTimeMillis()
-        val prev = badgeCache[userId]
-        val changed = prev != badge
-        if (badge == null) {
-            badgeCache.remove(userId)
-        } else {
-            badgeCache[userId] = badge
-        }
-        if (changed) {
-            persistBadge(userId, badge)
-        }
-        return changed
+    private fun updateBadgeCacheEntry(
+        userId: Long, badge: RemoteBadgeInfo?, origin: String, hasBadgeField: Boolean = true
+    ): Boolean = synchronized(lock) {
+        if (userId <= 0L || !hasBadgeField || origin != getWorkerUrl()) return@synchronized false
+        badgeFetchAtMs.put(userId, System.currentTimeMillis())
+        if (badgeCache.get(userId) == badge) return@synchronized false
+        if (badge == null) badgeCache.remove(userId) else badgeCache.put(userId, badge)
+        persistBadge(userId, badge)
+        true
     }
 
     private fun notifyBadgeInterfacesChanged() {
@@ -670,7 +793,7 @@ object RustPresenceSync {
     fun getCachedBadge(userId: Long): RemoteBadgeInfo? {
         if (userId <= 0L) return null
         ensureBadgePrefsLoaded()
-        return badgeCache[userId]
+        return badgeCache.get(userId)
     }
 
     @JvmStatic
@@ -711,111 +834,40 @@ object RustPresenceSync {
         if (userIds.isEmpty()) return
         ensureBadgePrefsLoaded()
         val now = System.currentTimeMillis()
-        val stale = userIds.filter { uid ->
-            uid > 0L && (now - (badgeFetchAtMs[uid] ?: 0L) > BADGE_TTL_MS)
-        }.distinct().take(50)
+        val stale = userIds.asSequence().filter { uid ->
+            uid > 0L && now - (badgeFetchAtMs.get(uid) ?: 0L) !in 0L until BADGE_TTL_MS
+        }.distinct().take(50).toList()
         if (stale.isEmpty()) return
         for (uid in stale) {
-            badgeFetchAtMs[uid] = now
+            badgeFetchAtMs.put(uid, now)
         }
         fetchPresenceBatchAsync(stale) {}
     }
 
-    @JvmStatic
-    fun claimSupporterBadgeAsync(
-        account: Int,
-        tier: String,
-        method: String,
-        ref: String = "",
-        note: String = "",
-        callback: (Boolean, RemoteBadgeInfo?) -> Unit
-    ) {
-        val uid = UserConfig.getInstance(account).clientUserId
-        if (uid <= 0L) {
-            AndroidUtilities.runOnUIThread { callback(false, null) }
-            return
-        }
-        Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(uid)
-            if (token.isNullOrEmpty()) {
-                AndroidUtilities.runOnUIThread { callback(false, null) }
-                return@postRunnable
-            }
-            val body = JSONObject()
-                .put("tier", tier)
-                .put("method", method)
-                .put("ref", ref)
-                .put("note", note)
-                .toString()
-            val raw = httpFallback("POST", "/v1/badge/claim", body, token)
-            var parsed: RemoteBadgeInfo? = null
-            var ok = false
-            if (!raw.isNullOrEmpty()) {
-                try {
-                    val obj = JSONObject(raw)
-                    ok = obj.optBoolean("ok", false)
-                    parsed = parseBadgeJson(obj.optJSONObject("badge"))
-                } catch (_: Throwable) {
-                }
-            }
-            if (ok && parsed != null) {
-                updateBadgeCacheEntry(uid, parsed, hasBadgeField = true)
-                notifyBadgeInterfacesChanged()
-            }
-            AndroidUtilities.runOnUIThread { callback(ok && parsed != null, parsed) }
-        }
-    }
-
-    @JvmStatic
-    fun revokeSupporterBadgeAsync(account: Int, callback: (Boolean) -> Unit) {
-        val uid = UserConfig.getInstance(account).clientUserId
-        if (uid <= 0L) {
-            AndroidUtilities.runOnUIThread { callback(false) }
-            return
-        }
-        Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(uid)
-            if (token.isNullOrEmpty()) {
-                AndroidUtilities.runOnUIThread { callback(false) }
-                return@postRunnable
-            }
-            val raw = httpFallback("DELETE", "/v1/badge/claim", null, token)
-            val ok = try {
-                !raw.isNullOrEmpty() && JSONObject(raw).optBoolean("ok", false)
-            } catch (_: Throwable) {
-                false
-            }
-            if (ok) {
-                updateBadgeCacheEntry(uid, null, hasBadgeField = true)
-                notifyBadgeInterfacesChanged()
-            }
-            AndroidUtilities.runOnUIThread { callback(ok) }
-        }
-    }
-
-    private val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
-    private val lastProfileForceFetchMs = HashMap<Long, Long>()
+    private val inFlightProfileCallbacks = HashMap<Pair<String, Long>, MutableList<(RemoteProfileData?) -> Unit>>()
+    private val lastProfileForceFetchMs = LruCache<Long, Long>(256)
+    private val lastProfileFetchMs = LruCache<Long, Long>(256)
     private val profileMemCache = LruCache<Long, RemoteProfileData>(256)
     private val partialProfileCache = ConcurrentHashMap.newKeySet<Long>()
 
     @JvmStatic
     fun getCachedProfileFast(userId: Long): RemoteProfileData? {
-        profileMemCache.get(userId)?.let { return it }
-        val raw = RustNativeBridge.nativeProfileGetCachedOnly(userId) ?: return null
-        return parseProfileJson(userId, raw)?.also { profileMemCache.put(userId, it) }
+        return profileMemCache.get(userId)
     }
 
     @JvmStatic
     fun invalidateProfileCache(userId: Long) {
         if (userId > 0L) {
             profileMemCache.remove(userId)
+            lastProfileFetchMs.remove(userId)
             partialProfileCache.remove(userId)
         }
     }
 
     @JvmStatic
     fun fetchProfileAsync(userId: Long, forceRefresh: Boolean = false, callback: (RemoteProfileData?) -> Unit) {
-        if (userId <= 0L) {
+        val url = getWorkerUrl()
+        if (userId <= 0L || url.isEmpty()) {
             callback(null)
             return
         }
@@ -824,54 +876,55 @@ object RustPresenceSync {
             if (!forceRefresh) {
                 false
             } else {
-                val lastMs = lastProfileForceFetchMs[userId] ?: 0L
-                nowMs - lastMs >= 12_000L
+                val lastMs = lastProfileForceFetchMs.get(userId) ?: 0L
+                nowMs - lastMs !in 0L until 12_000L
             }
         }
-        if (!effectiveForce && !partialProfileCache.contains(userId)) {
+        val fresh = nowMs - (lastProfileFetchMs.get(userId) ?: 0L) in 0L until 120_000L
+        if (!effectiveForce && fresh && !partialProfileCache.contains(userId)) {
             getCachedProfileFast(userId)?.let {
                 callback(it)
                 return
             }
         }
         val shouldStartNetwork = synchronized(lock) {
-            val list = inFlightProfileCallbacks[userId]
+            val list = inFlightProfileCallbacks[url to userId]
             if (list != null) {
                 list.add(callback)
                 false
             } else {
-                inFlightProfileCallbacks[userId] = mutableListOf(callback)
+                inFlightProfileCallbacks[url to userId] = mutableListOf(callback)
                 if (effectiveForce) {
-                    lastProfileForceFetchMs[userId] = nowMs
+                    lastProfileForceFetchMs.put(userId, nowMs)
                 }
                 true
             }
         }
         if (!shouldStartNetwork) return
-
-        val url = getWorkerUrl()
-        Utilities.globalQueue.postRunnable {
+        ensureBadgePrefsLoaded()
+        transportQueue.postRunnable {
             var raw = try {
-                RustNativeBridge.nativeProfileFetchCached(url, userId, effectiveForce)
-            } catch (t: Throwable) {
-                Log.w(TAG, "nativeProfileFetchCached failed uid=$userId", t)
+                if (url == getWorkerUrl()) RustNativeBridge.nativeProfileFetchCached(url, userId, effectiveForce) else null
+            } catch (_: LinkageError) {
+                null
+            } catch (_: Exception) {
                 null
             }
             if (raw.isNullOrEmpty()) {
-                raw = httpFallback("GET", "/v1/profile/$userId")
+                raw = httpFallback("GET", "/v1/profile/$userId", origin = url)
             }
-            Log.i(TAG, "fetchProfileAsync uid=$userId rawLen=${raw?.length ?: -1}")
-            val parsed = parseProfileJson(userId, raw)
-            if (parsed != null) {
-                profileMemCache.put(userId, parsed)
-                partialProfileCache.remove(userId)
-            }
+            val parsed = if (url == getWorkerUrl()) parseProfileJson(userId, raw, url) else null
             val callbacks = synchronized(lock) {
-                inFlightProfileCallbacks.remove(userId) ?: emptyList()
+                if (url == getWorkerUrl() && parsed != null) {
+                    profileMemCache.put(userId, parsed)
+                    lastProfileFetchMs.put(userId, System.currentTimeMillis())
+                    partialProfileCache.remove(userId)
+                }
+                inFlightProfileCallbacks.remove(url to userId) ?: emptyList()
             }
             AndroidUtilities.runOnUIThread {
                 for (cb in callbacks) {
-                    cb(parsed)
+                    cb(parsed.takeIf { url == getWorkerUrl() })
                 }
             }
         }
@@ -879,49 +932,38 @@ object RustPresenceSync {
 
     @JvmStatic
     fun fetchPresenceBatchAsync(userIds: List<Long>, callback: (Map<Long, RemotePresenceInfo?>) -> Unit) {
-        if (userIds.isEmpty()) {
+        val url = getWorkerUrl()
+        val requested = userIds.asSequence().filter { it > 0 }.distinct().take(50).toSet()
+        if (requested.isEmpty() || url.isEmpty()) {
             callback(emptyMap())
             return
         }
-        val url = getWorkerUrl()
-        Utilities.globalQueue.postRunnable {
+        ensureBadgePrefsLoaded()
+        transportQueue.postRunnable {
             val outMap = HashMap<Long, RemotePresenceInfo?>()
             try {
                 val arr = JSONArray()
-                userIds.take(50).forEach { arr.put(it.toString()) }
+                requested.forEach { arr.put(it.toString()) }
                 val body = JSONObject().put("user_ids", arr).toString()
-                var raw = RustNativeBridge.nativePresenceFetchBatch(url, body)
-                if (raw.isNullOrEmpty()) {
-                    raw = httpFallback("POST", "/v1/presence/batch", body)
+                var raw = try {
+                    if (url == getWorkerUrl()) RustNativeBridge.nativePresenceFetchBatch(url, body) else null
+                } catch (_: LinkageError) {
+                    null
+                } catch (_: Exception) {
+                    null
                 }
-                if (!raw.isNullOrEmpty()) {
+                if (raw.isNullOrEmpty()) {
+                    raw = httpFallback("POST", "/v1/presence/batch", body, origin = url)
+                }
+                if (getWorkerUrl() == url && !raw.isNullOrEmpty()) {
                     val rootObj = JSONObject(raw)
                     val items = rootObj.optJSONObject("items")
                     if (items != null) {
                         val keys = items.keys()
                         while (keys.hasNext()) {
                             val k = keys.next()
-                            val uid = k.toLongOrNull() ?: continue
-                            val pObj = items.optJSONObject(k)
-                            if (pObj == null) {
-                                outMap[uid] = null
-                            } else {
-                                val kind = pObj.optString("kind", "none")
-                                if (kind == "voice" || kind == "game" || kind == "music") {
-                                    outMap[uid] = RemotePresenceInfo(
-                                        kind = kind,
-                                        title = pObj.optString("title", ""),
-                                        subtitle = pObj.optString("subtitle", ""),
-                                        extraId = pObj.optString("extra_id", ""),
-                                        username = pObj.optString("username", ""),
-                                        iconKey = pObj.optString("icon_key", ""),
-                                        startedAtSec = pObj.optLong("started_at", 0L),
-                                        artB64 = pObj.optString("art_b64", "")
-                                    )
-                                } else {
-                                    outMap[uid] = null
-                                }
-                            }
+                            val uid = k.toLongOrNull()?.takeIf { it in requested } ?: continue
+                            outMap[uid] = parsePresence(items.optJSONObject(k))
                         }
                     }
                     val badgesObj = rootObj.optJSONObject("badges")
@@ -930,9 +972,9 @@ object RustPresenceSync {
                         val bKeys = badgesObj.keys()
                         while (bKeys.hasNext()) {
                             val k = bKeys.next()
-                            val uid = k.toLongOrNull() ?: continue
+                            val uid = k.toLongOrNull()?.takeIf { it in requested } ?: continue
                             val parsedBadge = parseBadgeJson(badgesObj.optJSONObject(k))
-                            if (updateBadgeCacheEntry(uid, parsedBadge, hasBadgeField = true)) {
+                            if (updateBadgeCacheEntry(uid, parsedBadge, url)) {
                                 anyBadgeChanged = true
                             }
                         }
@@ -943,7 +985,7 @@ object RustPresenceSync {
                 }
             } catch (_: Throwable) {
             }
-            AndroidUtilities.runOnUIThread { callback(outMap) }
+            AndroidUtilities.runOnUIThread { callback(if (getWorkerUrl() == url) outMap else emptyMap()) }
         }
     }
 
@@ -961,9 +1003,16 @@ object RustPresenceSync {
     ) {
         val url = getWorkerUrl()
         val myUid = UserConfig.getInstance(account).clientUserId
-        if (myUid <= 0L) return
-        Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(myUid) ?: return@postRunnable
+        if (myUid <= 0L || url.isEmpty()) return
+        val owner = CherrygramAppearanceConfig.forOwnerUid(myUid)
+        fun stillAllowed(): Boolean = url == getWorkerUrl() && UserConfig.getInstance(account).clientUserId == myUid &&
+            (kind == "none" || (UserConfig.selectedAccount == account && !RustControlCenterConfig.isPresenceSuppressedByAutomation())) &&
+            owner.canPublishPresence(kind, url)
+        if (!stillAllowed()) return
+        transportQueue.postRunnable {
+            if (!stillAllowed()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: return@postRunnable
+            if (!stillAllowed()) return@postRunnable
             val json = JSONObject().apply {
                 put("kind", kind)
                 if (kind != "none") {
@@ -983,23 +1032,23 @@ object RustPresenceSync {
             } catch (_: Throwable) {
                 false
             }
-            if (!synced) {
-                synced = httpFallback("POST", "/v1/presence/update", json, token) != null
+            if (!synced && stillAllowed()) {
+                synced = httpFallback("POST", "/v1/presence/update", json, token, url, myUid, ::stillAllowed) != null
             }
-            if (synced) {
+            if (synced && stillAllowed()) {
+                if (kind == "none") owner.finishPresenceClear(url)
                 val presence = if (kind == "none") null else RemotePresenceInfo(
                     kind, title, subtitle, extraId, username, iconKey, startedAtSec, artB64
                 )
-                onPresencePublished(account, myUid, presence)
+                onPresencePublished(account, myUid, presence, url)
             }
-            Log.i(TAG, "syncPresenceAsync kind=$kind hasArt=${artB64.isNotEmpty()} ok=$synced")
         }
     }
 
-    private fun onPresencePublished(account: Int, ownerUid: Long, presence: RemotePresenceInfo?) {
+    private fun onPresencePublished(account: Int, ownerUid: Long, presence: RemotePresenceInfo?, origin: String) {
         AndroidUtilities.runOnUIThread {
             // An account slot may have been logged out/reused while publishing.
-            if (UserConfig.getInstance(account).clientUserId != ownerUid) return@runOnUIThread
+            if (UserConfig.getInstance(account).clientUserId != ownerUid || getWorkerUrl() != origin) return@runOnUIThread
             // HTTP publication also works when the native library is unavailable.
             val previous = runCatching { getCachedProfileFast(ownerUid) }.getOrNull()
             val updated = previous?.copy(presence = presence)
@@ -1017,25 +1066,28 @@ object RustPresenceSync {
     }
 
     @JvmStatic
-    fun syncAutoBannerFromAvatar(account: Int, avatarBitmap: Bitmap?) {
+    fun syncAutoBannerFromAvatar(account: Int, avatarBitmap: Bitmap?): String? {
         val myUid = UserConfig.getInstance(account).clientUserId
-        if (myUid <= 0L) return
+        if (myUid <= 0L || avatarBitmap == null || avatarBitmap.isRecycled) return null
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
-        if (avatarBitmap == null || prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) {
-            return
-        }
-        val gradRaw = try {
+        if (prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) return null
+        val colors = try {
             RustNativeBridge.nativeExtractBannerGradient(avatarBitmap)
-        } catch (_: Throwable) {
+        } catch (_: LinkageError) {
             null
-        } ?: return
-        val parts = gradRaw.split('|')
-        if (parts.size != 2) return
-        val hex1 = parts[0]
-        val hex2 = parts[1]
-        prefs.bannerGradientHex1 = hex1
-        prefs.bannerGradientHex2 = hex2
-        pushBannerConfigForOwnerAsync(myUid)
+        } catch (_: RuntimeException) {
+            null
+        } ?: return null
+        if (colors.length != 15 || colors[0] != '#' || colors[7] != '|' || colors[8] != '#' ||
+            colors.substring(1, 7).toIntOrNull(16) == null || colors.substring(9).toIntOrNull(16) == null ||
+            UserConfig.getInstance(account).clientUserId != myUid ||
+            prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) return null
+        prefs.updateAutoGradient(colors)
+        val origin = getWorkerUrl()
+        if (account == UserConfig.selectedAccount && prefs.needsAutoBannerSync(origin, colors)) {
+            pushBannerConfigForOwnerAsync(myUid, origin)
+        }
+        return colors
     }
 
     @JvmStatic
@@ -1043,11 +1095,20 @@ object RustPresenceSync {
         pushBannerConfigForOwnerAsync(UserConfig.getInstance(account).clientUserId)
     }
 
-    private fun pushBannerConfigForOwnerAsync(myUid: Long) {
+    private fun pushBannerConfigForOwnerAsync(myUid: Long, url: String = getWorkerUrl()) {
         if (myUid <= 0L) return
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
         val mode = prefs.profileBannerMode
         val imageVersion = prefs.bannerImageVersion
+        val autoColors = if (mode == CherrygramAppearanceConfig.BANNER_MODE_AUTO) prefs.autoBannerGradient else null
+        fun current(): Boolean = url.isNotEmpty() && url == getWorkerUrl() && prefs.profileBannerMode == mode && when (mode) {
+            CherrygramAppearanceConfig.BANNER_MODE_AUTO -> autoColors != null && prefs.needsAutoBannerSync(url, autoColors) &&
+                UserConfig.getInstance(UserConfig.selectedAccount).clientUserId == myUid
+            CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> prefs.bannerImageVersion == imageVersion
+            CherrygramAppearanceConfig.BANNER_MODE_OFF -> true
+            else -> false
+        }
+        if (!current()) return
         val typeStr = when (mode) {
             CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> "custom"
             CherrygramAppearanceConfig.BANNER_MODE_OFF -> "off"
@@ -1055,6 +1116,12 @@ object RustPresenceSync {
         }
         val obj = JSONObject().apply {
             put("banner_type", typeStr)
+            if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) return@apply
+            if (autoColors != null) {
+                put("gradient_hex_1", autoColors.substringBefore('|'))
+                put("gradient_hex_2", autoColors.substringAfter('|'))
+                return@apply
+            }
             put("gradient_hex_1", prefs.bannerGradientHex1)
             put("gradient_hex_2", prefs.bannerGradientHex2)
             put("scale", prefs.bannerScale.coerceIn(0.5f, 2.5f).toDouble())
@@ -1065,29 +1132,133 @@ object RustPresenceSync {
             }
         }
         val json = obj.toString()
-        val url = getWorkerUrl()
-        Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(myUid) ?: run {
+        transportQueue.postRunnable {
+            if (!current()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: run {
                 Log.w(TAG, "pushCurrentBannerConfigAsync skipped: no session token")
                 return@postRunnable
             }
+            if (!current()) return@postRunnable
             var ok = try {
                 RustNativeBridge.nativeBannerSyncIfChanged(url, myUid, token, json)
             } catch (t: Throwable) {
                 Log.w(TAG, "nativeBannerSyncIfChanged failed", t)
                 false
             }
-            if (!ok) {
+            if (!ok && current()) {
                 ok = httpFallbackBytes(
                     method = "POST",
                     path = "/v1/banner/update",
                     bodyBytes = json.toByteArray(Charsets.UTF_8),
                     bearer = token,
                     extraHeaders = mapOf("Content-Type" to "application/json"),
-                    retryOn401OwnerUid = myUid
+                    retryOn401OwnerUid = myUid, origin = url, stillAllowed = ::current
                 ) != null
             }
-            Log.i(TAG, "pushCurrentBannerConfigAsync mode=$typeStr ver=$imageVersion ok=$ok")
+            if (ok && autoColors != null && current()) prefs.markAutoBannerSynced(url, autoColors)
+            if (!ok) Log.w(TAG, "Banner settings sync failed")
+        }
+    }
+
+    private fun parseCosmeticsBackup(
+        expectedUid: Long,
+        obj: JSONObject
+    ): me.s0nd3r.rustgram.cosmetics.UserCosmetics? {
+        if (expectedUid <= 0L) return null
+        val uidStr = obj.optString("uid", "")
+        if (uidStr.isNotEmpty() && uidStr != expectedUid.toString()) return null
+        val font = obj.optString("font", "default").ifEmpty { "default" }
+        val color = obj.optString("color", "")
+        val color2 = if (color.isNotEmpty()) obj.optString("color2", "") else ""
+        val shape = obj.optString("avatar_shape", "circle").ifEmpty { "circle" }
+        val effect = obj.optString("banner_effect", "none").ifEmpty { "none" }
+        val updated = obj.optLong("updated_at", 0L)
+        if (updated <= 0L) return null
+        val builtin = me.s0nd3r.rustgram.cosmetics.CosmeticsDefaults.catalog
+        if (builtin.fonts.none { it.id == font } || builtin.shapes.none { it.id == shape } ||
+            builtin.effects.none { it.id == effect }) return null
+        return me.s0nd3r.rustgram.cosmetics.UserCosmetics(expectedUid, font, color, color2, shape, effect, updated)
+    }
+
+    /** Persist the user's own cosmetics selection (font, color, gradient, shape, banner effect) to rustgram-sync. */
+    @JvmStatic
+    fun syncCosmeticsAsync(account: Int, data: me.s0nd3r.rustgram.cosmetics.UserCosmetics) {
+        val url = getWorkerUrl()
+        val myUid = UserConfig.getInstance(account).clientUserId
+        if (url.isEmpty() || myUid <= 0L || myUid != data.uid) return
+        val payload = JSONObject().apply {
+            put("font", data.font)
+            put("color", data.color)
+            put("color2", if (data.color.isNotEmpty()) data.color2 else "")
+            put("avatar_shape", data.avatarShape)
+            put("banner_effect", data.bannerEffect)
+        }.toString()
+        fun current(): Boolean = url == getWorkerUrl() && UserConfig.getInstance(account).clientUserId == myUid
+        transportQueue.postRunnable {
+            if (!current()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: run {
+                Log.w(TAG, "syncCosmeticsAsync skipped: no session token")
+                return@postRunnable
+            }
+            if (!current()) return@postRunnable
+            val raw = httpFallbackBytes(
+                method = "PUT",
+                path = "/v1/cosmetics/me",
+                bodyBytes = payload.toByteArray(Charsets.UTF_8),
+                bearer = token,
+                extraHeaders = mapOf("Content-Type" to "application/json"),
+                retryOn401OwnerUid = myUid,
+                origin = url,
+                stillAllowed = ::current
+            )?.let { String(it, Charsets.UTF_8) } ?: return@postRunnable
+            val saved = try {
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) null
+                else root.optJSONObject("cosmetics")?.let { parseCosmeticsBackup(myUid, it) }
+            } catch (_: Throwable) {
+                null
+            } ?: return@postRunnable
+            if (!current()) return@postRunnable
+            AndroidUtilities.runOnUIThread {
+                if (current()) {
+                    me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(saved, acknowledgeDraft = data)
+                }
+            }
+        }
+    }
+
+    /** Restore the user's own cosmetics from rustgram-sync on fresh login/reinstall. */
+    @JvmStatic
+    fun restoreOwnCosmeticsAsync(account: Int) {
+        val url = getWorkerUrl()
+        val myUid = UserConfig.getInstance(account).clientUserId
+        if (url.isEmpty() || myUid <= 0L) return
+        fun current(): Boolean = url == getWorkerUrl() && UserConfig.getInstance(account).clientUserId == myUid
+        transportQueue.postRunnable {
+            if (!current()) return@postRunnable
+            val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: return@postRunnable
+            if (!current()) return@postRunnable
+            val raw = httpFallbackBytes(
+                method = "GET",
+                path = "/v1/cosmetics/me",
+                bearer = token,
+                retryOn401OwnerUid = myUid,
+                origin = url,
+                stillAllowed = ::current
+            )?.let { String(it, Charsets.UTF_8) } ?: return@postRunnable
+            val restored = try {
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) null
+                else root.optJSONObject("cosmetics")?.let { parseCosmeticsBackup(myUid, it) }
+            } catch (_: Throwable) {
+                null
+            } ?: return@postRunnable
+            if (!current()) return@postRunnable
+            AndroidUtilities.runOnUIThread {
+                if (current()) {
+                    me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(restored)
+                }
+            }
         }
     }
 
@@ -1183,7 +1354,8 @@ object RustPresenceSync {
         }
     }
 
-    private fun isGifFile(file: File): Boolean {
+    @JvmStatic
+    fun isGifFile(file: File): Boolean {
         if (!file.exists() || file.length() < 6L) return false
         return try {
             val head = ByteArray(6)
@@ -1213,18 +1385,17 @@ object RustPresenceSync {
             return
         }
         val edited = entry.editedInfo
-        if (!entry.isVideo && edited == null) {
-            Utilities.globalQueue.postRunnable {
+        bannerQueue.postRunnable {
+            val srcFile = File(rawPath)
+            val video = isVideoFile(srcFile)
+            if (!entry.isVideo && edited == null && !video) {
                 val res = prepareCompressedBannerFile(rawPath)
                 AndroidUtilities.runOnUIThread { callback(res) }
+                return@postRunnable
             }
-            return
-        }
-        Utilities.globalQueue.postRunnable {
-            val srcFile = File(rawPath)
-            val meta = probeVideoMeta(rawPath)
-            val needsConvert = edited != null || !srcFile.exists() || srcFile.length() > 2_750_000L || !isVideoFile(srcFile)
-            if (!needsConvert && meta != null && meta.durationMs <= 16_000L) {
+            val meta = probeVideoMeta(rawPath, includeFrame = false)
+            val needsConvert = edited != null || !srcFile.exists() || srcFile.length() > 2_750_000L || !video
+            if (!needsConvert && meta != null && meta.durationMs in 1L..16_000L && maxOf(meta.width, meta.height) <= 1920) {
                 val direct = prepareCompressedBannerFile(rawPath)
                 AndroidUtilities.runOnUIThread { callback(direct) }
                 return@postRunnable
@@ -1272,45 +1443,64 @@ object RustPresenceSync {
                 action = org.telegram.tgnet.TLRPC.TL_messageActionEmpty()
                 dialog_id = 0L
             }
-            val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-            val outFile = File(cacheDir, "banner_conv_${System.currentTimeMillis()}.mp4")
+            val outFile = try {
+                File.createTempFile("banner_conv_", ".mp4", ApplicationLoader.applicationContext.cacheDir)
+            } catch (_: Exception) {
+                AndroidUtilities.runOnUIThread { callback(null) }
+                return@postRunnable
+            }
             msg.attachPath = outFile.absolutePath
             val msgObj = org.telegram.messenger.MessageObject(account, msg, false, false).apply {
                 videoEditedInfo = info
             }
             AndroidUtilities.runOnUIThread {
                 val nc = NotificationCenter.getInstance(account)
+                val controller = org.telegram.messenger.MediaController.getInstance()
                 lateinit var observer: NotificationCenter.NotificationCenterDelegate
-                observer = NotificationCenter.NotificationCenterDelegate { notifId, _, args ->
-                    if (args == null || args.isEmpty() || args[0] !== msgObj) return@NotificationCenterDelegate
-                    if (notifId == NotificationCenter.filePreparingFailed) {
-                        nc.removeObserver(observer, NotificationCenter.filePreparingFailed)
-                        nc.removeObserver(observer, NotificationCenter.fileNewChunkAvailable)
-                        Log.e(TAG, "prepareBannerVideoFromEntryAsync video convert failed for $rawPath")
-                        callback(null)
-                    } else if (notifId == NotificationCenter.fileNewChunkAvailable) {
-                        val finalPath = args[1] as? String ?: outFile.absolutePath
-                        val finalSize = args[3] as? Long ?: 0L
-                        if (finalSize > 0L) {
-                            nc.removeObserver(observer, NotificationCenter.filePreparingFailed)
-                            nc.removeObserver(observer, NotificationCenter.fileNewChunkAvailable)
-                            Utilities.globalQueue.postRunnable {
-                                val prepared = prepareCompressedBannerFile(finalPath)
-                                AndroidUtilities.runOnUIThread { callback(prepared) }
-                            }
+                lateinit var timeout: Runnable
+                var finished = false
+                fun finish(success: Boolean, cancel: Boolean = false) {
+                    if (finished) return
+                    finished = true
+                    AndroidUtilities.cancelRunOnUIThread(timeout)
+                    nc.removeObserver(observer, NotificationCenter.filePreparingFailed)
+                    nc.removeObserver(observer, NotificationCenter.fileNewChunkAvailable)
+                    if (cancel) controller.cancelVideoConvert(msgObj)
+                    bannerQueue.postRunnable {
+                        val draft = try {
+                            if (success) prepareCompressedBannerFile(outFile.absolutePath) else null
+                        } finally {
+                            outFile.delete()
                         }
+                        AndroidUtilities.runOnUIThread { callback(draft) }
+                    }
+                }
+                timeout = Runnable { finish(false, cancel = true) }
+                observer = NotificationCenter.NotificationCenterDelegate { notifId, _, args ->
+                    if (args == null || args.firstOrNull() !== msgObj) return@NotificationCenterDelegate
+                    if (notifId == NotificationCenter.filePreparingFailed) {
+                        finish(false)
+                    } else if (notifId == NotificationCenter.fileNewChunkAvailable &&
+                        (args.getOrNull(3) as? Number)?.toLong()?.let { it > 0L } == true) {
+                        finish(true)
                     }
                 }
                 nc.addObserver(observer, NotificationCenter.filePreparingFailed)
                 nc.addObserver(observer, NotificationCenter.fileNewChunkAvailable)
-                org.telegram.messenger.MediaController.getInstance().scheduleVideoConvert(msgObj, true, true, false)
+                AndroidUtilities.runOnUIThread(timeout, 120_000L)
+                try {
+                    // The controller rejects an exclusive request while another conversion is running.
+                    if (!controller.scheduleVideoConvert(msgObj, true, true, false)) finish(false)
+                } catch (_: RuntimeException) {
+                    finish(false, cancel = true)
+                }
             }
         }
     }
 
     private data class VideoMeta(val width: Int, val height: Int, val rotation: Int, val durationMs: Long, val frame0: Bitmap?)
 
-    private fun probeVideoMeta(path: String): VideoMeta? {
+    private fun probeVideoMeta(path: String, includeFrame: Boolean = true): VideoMeta? {
         val mmr = android.media.MediaMetadataRetriever()
         return try {
             mmr.setDataSource(path)
@@ -1318,7 +1508,14 @@ object RustPresenceSync {
             val h = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val rot = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             val dur = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val frame = mmr.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val frame = when {
+                !includeFrame && w > 0 && h > 0 -> null
+                android.os.Build.VERSION.SDK_INT >= 27 -> mmr.getScaledFrameAtTime(
+                    0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720
+                )
+                w in 1..1920 && h in 1..1920 -> mmr.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                else -> null
+            }
             if (w <= 0 && frame == null) return null
             val rw = if (w > 0) w else (frame?.width ?: 0)
             val rh = if (h > 0) h else (frame?.height ?: 0)
@@ -1326,9 +1523,10 @@ object RustPresenceSync {
                 frame?.recycle()
                 return null
             }
-            VideoMeta(rw, rh, rot, dur, frame)
+            if (!includeFrame) frame?.recycle()
+            VideoMeta(rw, rh, rot, dur, if (includeFrame) frame else null)
         } catch (t: Throwable) {
-            Log.w(TAG, "probeVideoMeta failed path=$path", t)
+            Log.w(TAG, "Unable to read banner metadata")
             null
         } finally {
             try {
@@ -1349,14 +1547,21 @@ object RustPresenceSync {
         callback: (Boolean) -> Unit
     ) {
         val prefs = bannerPreferencesForAccount(account)
-        Utilities.globalQueue.postRunnable {
+        val workerUrl = getWorkerUrl()
+        bannerQueue.postRunnable {
             val prepared = prepareCompressedBannerFile(sourcePath)
             if (prepared == null) {
-                Log.e(TAG, "uploadCustomBannerFromPath: prepareCompressedBannerFile failed path=$sourcePath")
+                Log.e(TAG, "Unable to prepare banner for upload")
                 AndroidUtilities.runOnUIThread { callback(false) }
                 return@postRunnable
             }
-            uploadPreparedBannerInternal(prefs, prepared, scale, offsetX, offsetY, callback)
+            bannerTransportQueue.postRunnable {
+                uploadPreparedBannerInternal(prefs, workerUrl, prepared, scale, offsetX, offsetY) { ok ->
+                    // Only this entry point owns the temporary prepared copy.
+                    if (!ok) bannerQueue.postRunnable { prepared.fullFile.delete() }
+                    callback(ok)
+                }
+            }
         }
     }
 
@@ -1370,8 +1575,15 @@ object RustPresenceSync {
         callback: (Boolean) -> Unit
     ) {
         val prefs = bannerPreferencesForAccount(account)
-        Utilities.globalQueue.postRunnable {
-            uploadPreparedBannerInternal(prefs, prepared, scale, offsetX, offsetY, callback)
+        val workerUrl = getWorkerUrl()
+        bannerTransportQueue.postRunnable {
+            uploadPreparedBannerInternal(prefs, workerUrl, prepared, scale, offsetX, offsetY, callback)
+        }
+    }
+
+    private fun validBannerVersion(value: String?): Boolean {
+        return value != null && value.length in 1..128 && value.all {
+            it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' || it == '.'
         }
     }
 
@@ -1382,6 +1594,7 @@ object RustPresenceSync {
 
     private fun uploadPreparedBannerInternal(
         prefs: CherrygramAppearanceConfig.OwnerPreferences?,
+        workerUrl: String,
         prepared: PreparedBanner,
         scale: Float,
         offsetX: Float,
@@ -1389,21 +1602,34 @@ object RustPresenceSync {
         callback: (Boolean) -> Unit
     ) {
         val outFile = prepared.fullFile
-        if (prefs == null) {
+        val size = outFile.length()
+        if (prefs == null || workerUrl.isEmpty() || workerUrl != getWorkerUrl() || size !in 1L..(3L * 1024 * 1024)
+            || !scale.isFinite() || !offsetX.isFinite() || !offsetY.isFinite()) {
             AndroidUtilities.runOnUIThread { callback(false) }
             return
         }
         val myUid = prefs.ownerUid
-        val token = ensureSessionTokenForOwnerBlocking(myUid)
+        val token = ensureSessionTokenForOwnerBlocking(myUid, workerUrl)
         if (token.isNullOrEmpty()) {
             Log.e(TAG, "uploadPreparedBannerInternal: missing worker session token")
             AndroidUtilities.runOnUIThread { callback(false) }
             return
         }
         val imageBytes = try {
-            outFile.readBytes()
-        } catch (t: Throwable) {
-            Log.e(TAG, "uploadPreparedBannerInternal readBytes failed", t)
+            // A file may have been replaced after preparation. Never grow the buffer
+            // to follow an unexpectedly large file or send a truncated upload.
+            java.io.DataInputStream(outFile.inputStream()).use { stream ->
+                ByteArray(size.toInt()).also {
+                    stream.readFully(it)
+                    if (stream.read() != -1) throw java.io.IOException("Banner size changed")
+                }
+            }
+        } catch (_: java.io.IOException) {
+            Log.e(TAG, "Unable to read the prepared banner")
+            AndroidUtilities.runOnUIThread { callback(false) }
+            return
+        }
+        if (workerUrl != getWorkerUrl()) {
             AndroidUtilities.runOnUIThread { callback(false) }
             return
         }
@@ -1412,7 +1638,6 @@ object RustPresenceSync {
         val clampedOy = offsetY.coerceIn(-1f, 1f)
         val g1 = prepared.gradientHex1.ifEmpty { prefs.bannerGradientHex1 }.ifEmpty { "#2C6FB8" }
         val g2 = prepared.gradientHex2.ifEmpty { prefs.bannerGradientHex2 }.ifEmpty { "#163B66" }
-        val workerUrl = getWorkerUrl()
         val ctype = when {
             prepared.isGif -> "image/gif"
             prepared.isVideo -> if (isVideoBytes(imageBytes) && imageBytes[0] == 0x1A.toByte()) "video/webm" else "video/mp4"
@@ -1438,7 +1663,7 @@ object RustPresenceSync {
                     "X-Offset-X" to clampedOx.toString(),
                     "X-Offset-Y" to clampedOy.toString()
                 ),
-                retryOn401OwnerUid = myUid
+                retryOn401OwnerUid = myUid, origin = workerUrl
             )
             if (respBytes != null) {
                 version = try {
@@ -1450,31 +1675,21 @@ object RustPresenceSync {
                 }
             }
         }
-        val ok = !version.isNullOrEmpty()
+        val ok = validBannerVersion(version) && getWorkerUrl() == workerUrl
         if (ok) {
             val ver = version!!
-            val ext = when {
-                prepared.isGif -> "gif"
-                prepared.isVideo -> "mp4"
-                else -> "jpg"
+            val retired = prefs.replaceCustomBanner(
+                ver, outFile.absolutePath, prepared.previewB64, g1, g2, clampedScale, clampedOx, clampedOy
+            )
+            if (retired != null) {
+                val oldSource = File(retired)
+                val managedDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache")
+                if (oldSource.parentFile == managedDir &&
+                    oldSource.name.matches(Regex("profile_banner_-?[0-9]+[.](jpg|gif|mp4|webm)"))) {
+                    oldSource.delete()
+                }
             }
-            try {
-                val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                val cacheFile = File(cacheDir, "banner_${myUid}_${ver}.$ext")
-                outFile.copyTo(cacheFile, overwrite = true)
-            } catch (_: Throwable) {
-            }
-            prefs.bannerGradientHex1 = g1
-            prefs.bannerGradientHex2 = g2
-            prefs.bannerImageVersion = ver
-            prefs.bannerPreviewB64 = prepared.previewB64
-            prefs.bannerLocalCachePath = outFile.absolutePath
-            prefs.bannerScale = clampedScale
-            prefs.bannerOffsetX = clampedOx
-            prefs.bannerOffsetY = clampedOy
-            prefs.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-            pushBannerConfigForOwnerAsync(myUid)
-            Log.i(TAG, "Banner uploaded uid=$myUid ver=$ver ctype=$ctype bytes=${imageBytes.size} scale=$clampedScale")
+            pushBannerConfigForOwnerAsync(myUid, workerUrl)
         } else {
             Log.e(TAG, "Banner upload to Worker failed ctype=$ctype bytes=${imageBytes.size}")
         }
@@ -1485,6 +1700,54 @@ object RustPresenceSync {
     private fun prepareCompressedBannerFile(sourcePath: String): PreparedBanner? {
         var gradientHex1 = ""
         var gradientHex2 = ""
+        var partial: File? = null
+        fun newSource(extension: String): File {
+            val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+            return File.createTempFile("profile_banner_", ".$extension", dir).also { partial = it }
+        }
+        fun copyAnimatedSource(source: File, extension: String, size: Long): File {
+            val output = newSource(extension)
+            source.inputStream().use { input ->
+                output.outputStream().use { out ->
+                    val buffer = ByteArray(32768)
+                    var remaining = size
+                    while (remaining > 0) {
+                        val read = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                        check(read > 0)
+                        out.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                    check(input.read() == -1)
+                }
+            }
+            return output
+        }
+        fun preview(frame: Bitmap?, width: Int, height: Int, animated: Boolean): String {
+            if (frame == null) return ""
+            try {
+                val gradient = try {
+                    RustNativeBridge.nativeExtractBannerGradient(frame)
+                } catch (_: LinkageError) {
+                    null
+                }
+                gradient?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
+                    gradientHex1 = parts[0]
+                    gradientHex2 = parts[1]
+                }
+                val prevW = if (animated) (width / 4).coerceIn(48, 240) else (width / 4).coerceIn(64, 320)
+                val prevH = (height / 4).coerceIn(32, 160)
+                val thumb = Bitmap.createScaledBitmap(frame, prevW, prevH, true)
+                val baos = ByteArrayOutputStream()
+                try {
+                    if (!thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)) return ""
+                } finally {
+                    if (thumb !== frame) thumb.recycle()
+                }
+                return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
+            } finally {
+                if (animated) frame.recycle()
+            }
+        }
         return try {
             val srcFile = File(sourcePath)
             if (isGifFile(srcFile)) {
@@ -1493,39 +1756,13 @@ object RustPresenceSync {
                     Log.w(TAG, "GIF banner too large: $fileSize bytes")
                     return null
                 }
-                val movie = android.graphics.Movie.decodeFile(sourcePath)
-                var mw = movie?.width() ?: 0
-                var mh = movie?.height() ?: 0
-                val frame0 = BitmapFactory.decodeFile(sourcePath)
-                if ((mw <= 0 || mh <= 0) && frame0 != null) {
-                    mw = frame0.width
-                    mh = frame0.height
-                }
-                if (mw <= 0 || mh <= 0) {
-                    frame0?.recycle()
-                    return null
-                }
-                if (frame0 != null) {
-                    RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                        gradientHex1 = parts[0]
-                        gradientHex2 = parts[1]
-                    }
-                }
-                val previewB64 = if (frame0 != null) {
-                    val prevW = (mw * 0.25f).toInt().coerceIn(48, 240)
-                    val prevH = (mh * 0.25f).toInt().coerceIn(32, 160)
-                    val thumb = Bitmap.createScaledBitmap(frame0, prevW, prevH, true)
-                    val baos = ByteArrayOutputStream()
-                    thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
-                    thumb.recycle()
-                    frame0.recycle()
-                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
-                } else {
-                    ""
-                }
-                val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.gif")
-                srcFile.copyTo(outFile, overwrite = true)
+                val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(sourcePath, dimensions)
+                val mw = dimensions.outWidth
+                val mh = dimensions.outHeight
+                if (mw !in 1..3840 || mh !in 1..3840 || mw * mh > 4_194_304) return null
+                val previewB64 = preview(decodeScaledBitmap(sourcePath), mw, mh, true)
+                val outFile = copyAnimatedSource(srcFile, "gif", fileSize)
                 return PreparedBanner(outFile, mw, mh, previewB64, isGif = true, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
             }
 
@@ -1536,25 +1773,7 @@ object RustPresenceSync {
                     return null
                 }
                 val meta = probeVideoMeta(sourcePath) ?: return null
-                val frame0 = meta.frame0
-                if (frame0 != null) {
-                    RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                        gradientHex1 = parts[0]
-                        gradientHex2 = parts[1]
-                    }
-                }
-                val previewB64 = if (frame0 != null) {
-                    val prevW = (meta.width * 0.25f).toInt().coerceIn(48, 240)
-                    val prevH = (meta.height * 0.25f).toInt().coerceIn(32, 160)
-                    val thumb = Bitmap.createScaledBitmap(frame0, prevW, prevH, true)
-                    val baos = ByteArrayOutputStream()
-                    thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
-                    thumb.recycle()
-                    frame0.recycle()
-                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
-                } else {
-                    ""
-                }
+                val previewB64 = preview(meta.frame0, meta.width, meta.height, true)
                 val isWebm = try {
                     val h = ByteArray(4)
                     srcFile.inputStream().use { it.read(h) == 4 && h[0] == 0x1A.toByte() && h[1] == 0x45.toByte() }
@@ -1562,9 +1781,7 @@ object RustPresenceSync {
                     false
                 }
                 val ext = if (isWebm) "webm" else "mp4"
-                val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.$ext")
-                srcFile.copyTo(outFile, overwrite = true)
+                val outFile = copyAnimatedSource(srcFile, ext, fileSize)
                 return PreparedBanner(outFile, meta.width, meta.height, previewB64, isGif = false, isVideo = true, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
             }
 
@@ -1602,33 +1819,21 @@ object RustPresenceSync {
                 decoded
             }
 
-            RustNativeBridge.nativeExtractBannerGradient(scaled)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                gradientHex1 = parts[0]
-                gradientHex2 = parts[1]
-            }
-
-            val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-            val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.jpg")
-            var jpegQuality = 88
-            while (jpegQuality >= 60) {
-                FileOutputStream(outFile).use { fos ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, fos)
+            val outFile = newSource("jpg")
+            val previewB64 = try {
+                for (quality in intArrayOf(88, 78, 68, 60)) {
+                    FileOutputStream(outFile).use { fos ->
+                        check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, fos))
+                    }
+                    if (outFile.length() <= 900_000L) break
                 }
-                if (outFile.length() <= 900_000L || jpegQuality == 60) break
-                jpegQuality -= 10
+                preview(scaled, targetW, targetH, false)
+            } finally {
+                scaled.recycle()
             }
-
-            val prevW = (targetW * 0.25f).toInt().coerceIn(64, 320)
-            val prevH = (targetH * 0.25f).toInt().coerceIn(32, 160)
-            val thumb = Bitmap.createScaledBitmap(scaled, prevW, prevH, true)
-            val baos = ByteArrayOutputStream()
-            thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
-            thumb.recycle()
-            val previewB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
-
-            scaled.recycle()
             PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false, isVideo = false, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
         } catch (t: Throwable) {
+            partial?.delete()
             Log.e(TAG, "prepareCompressedBannerFile error", t)
             null
         }
@@ -1660,6 +1865,42 @@ object RustPresenceSync {
 
     private val inFlightBannerMediaDownloads = HashMap<String, MutableList<(BannerMediaResult?) -> Unit>>()
 
+    private fun beginBannerLoad(key: String, callback: (BannerMediaResult?) -> Unit): Boolean = synchronized(lock) {
+        val waiting = inFlightBannerMediaDownloads[key]
+        if (waiting != null) {
+            waiting.add(callback)
+            false
+        } else {
+            inFlightBannerMediaDownloads[key] = mutableListOf(callback)
+            true
+        }
+    }
+
+    // The settings header and self profile can be on the back stack together. Share the
+    // decoded frame, never a running decoder. Receivers must not recycle the bitmap.
+    @JvmStatic
+    fun loadLocalBanner(path: String, callback: (BannerMediaResult?) -> Unit) {
+        if (path.isEmpty()) {
+            callback(null)
+            return
+        }
+        val key = "local:$path"
+        if (!beginBannerLoad(key, callback)) return
+        bannerQueue.postRunnable {
+            val media = try {
+                decodeCachedBanner(File(path))
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            AndroidUtilities.runOnUIThread {
+                val callbacks = synchronized(lock) { inFlightBannerMediaDownloads.remove(key) }
+                callbacks?.forEach { it(media) }
+            }
+        }
+    }
+
     @JvmStatic
     fun loadBannerBitmap(account: Int, info: RemoteBannerInfo, callback: (Bitmap?) -> Unit) {
         loadBannerMedia(account, info) { media ->
@@ -1669,132 +1910,128 @@ object RustPresenceSync {
 
     @JvmStatic
     fun loadBannerMedia(account: Int, info: RemoteBannerInfo, callback: (BannerMediaResult?) -> Unit) {
-        if (info.bannerType != "custom") {
+        val origin = getWorkerUrl()
+        if (info.bannerType != "custom" || info.userId <= 0L || origin.isEmpty() ||
+            (info.imageVersion.isNotEmpty() && !validBannerVersion(info.imageVersion))) {
             callback(null)
             return
         }
-        val verKey = info.imageVersion.ifEmpty { info.tgDocId.toString() }
-        val cacheKey = "${info.userId}:$verKey"
-        val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache")
-        val gifCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
-            File(cacheDir, "banner_${info.userId}_${info.imageVersion}.gif")
-        } else null
-        val videoCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
-            File(cacheDir, "banner_${info.userId}_${info.imageVersion}.mp4")
-        } else null
-        val jpgCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
-            File(cacheDir, "banner_${info.userId}_${info.imageVersion}.jpg")
-        } else if (info.tgDocId != 0L) {
-            File(cacheDir, "banner_${info.tgDocId}.jpg")
-        } else null
-
-        if (videoCacheFile != null && videoCacheFile.exists() && isVideoFile(videoCacheFile)) {
-            Utilities.globalQueue.postRunnable {
-                val bmp = bannerBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }
-                    ?: probeVideoMeta(videoCacheFile.absolutePath)?.frame0?.also { bannerBitmapCache.put(cacheKey, it) }
-                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, null, videoCacheFile)) }
-            }
-            return
-        }
-        if (gifCacheFile != null && gifCacheFile.exists()) {
-            Utilities.globalQueue.postRunnable {
-                val bmp = bannerBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }
-                    ?: decodeScaledBitmap(gifCacheFile.absolutePath)?.also { bannerBitmapCache.put(cacheKey, it) }
-                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, gifCacheFile, null)) }
-            }
-            return
-        }
-        bannerBitmapCache.get(cacheKey)?.let { bmp ->
-            if (!bmp.isRecycled) {
-                callback(BannerMediaResult(bmp, null, null))
+        val version = info.imageVersion.ifEmpty { "doc:${info.tgDocId}" }
+        val key = "$origin:${info.userId}:$version"
+        val cacheable = info.imageVersion.isNotEmpty() || info.tgDocId != 0L
+        bannerBitmapCache.get(key)?.let { media ->
+            if (media.bitmap?.isRecycled != true) {
+                callback(media)
                 return
             }
         }
-        if (jpgCacheFile != null && jpgCacheFile.exists()) {
-            Utilities.globalQueue.postRunnable {
-                val isGif = isGifFile(jpgCacheFile)
-                val isVid = !isGif && isVideoFile(jpgCacheFile)
-                val resolvedGif = if (isGif) jpgCacheFile else null
-                val resolvedVid = if (isVid) jpgCacheFile else null
-                val bmp = if (isVid) {
-                    probeVideoMeta(jpgCacheFile.absolutePath)?.frame0
-                } else {
-                    decodeScaledBitmap(jpgCacheFile.absolutePath)
-                }
-                if (bmp != null) bannerBitmapCache.put(cacheKey, bmp)
-                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, resolvedGif, resolvedVid)) }
-            }
-            return
-        }
+        if (!beginBannerLoad(key, callback)) return
 
-        if (info.userId <= 0L) {
-            callback(null)
-            return
-        }
-
-        val shouldStartDownload = synchronized(lock) {
-            val waiters = inFlightBannerMediaDownloads[cacheKey]
-            if (waiters != null) {
-                waiters.add(callback)
-                false
-            } else {
-                inFlightBannerMediaDownloads[cacheKey] = mutableListOf(callback)
-                true
-            }
-        }
-        if (!shouldStartDownload) return
-
-        val workerUrl = getWorkerUrl()
-        Utilities.globalQueue.postRunnable {
-            var bytes = try {
-                RustNativeBridge.nativeBannerFetchImage(workerUrl, info.userId, info.imageVersion)
-            } catch (t: Throwable) {
-                Log.w(TAG, "nativeBannerFetchImage failed uid=${info.userId}", t)
+        // Cache lookup includes opening media headers. Keep it off the UI thread,
+        // and do not let cache hits queue behind slow HTTP requests.
+        bannerQueue.postRunnable {
+            val cached = try {
+                if (cacheable && origin == getWorkerUrl()) {
+                    val file = remoteBannerFile(key)
+                    if (file.isFile) decodeCachedBanner(file) else null
+                } else null
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
                 null
             }
-            if (bytes == null || bytes.isEmpty()) {
-                val q = if (info.imageVersion.isNotEmpty()) "?v=${info.imageVersion}" else ""
-                bytes = httpFallbackBytes("GET", "/v1/banner/image/${info.userId}$q")
-            }
-            var result: BannerMediaResult? = null
-            if (bytes != null && bytes.isNotEmpty()) {
-                val isGif = isGifBytes(bytes)
-                val isVid = !isGif && isVideoBytes(bytes)
-                val targetFile = when {
-                    isGif -> gifCacheFile ?: jpgCacheFile
-                    isVid -> videoCacheFile ?: jpgCacheFile
-                    else -> jpgCacheFile
-                }
-                try {
-                    cacheDir.mkdirs()
-                    targetFile?.writeBytes(bytes)
-                } catch (_: Throwable) {
-                }
-                val bmp = if (isVid && targetFile != null) {
-                    probeVideoMeta(targetFile.absolutePath)?.frame0
-                } else {
-                    decodeScaledBitmapBytes(bytes)
-                }
-                if (bmp != null) {
-                    bannerBitmapCache.put(cacheKey, bmp)
-                }
-                result = BannerMediaResult(
-                    bitmap = bmp,
-                    gifFile = if (isGif) targetFile else null,
-                    videoFile = if (isVid) targetFile else null
-                )
-            }
-            // Callers append on the UI thread while this request completes on
-            // globalQueue. Transfer ownership of the complete waiter list atomically.
-            val list = synchronized(lock) {
-                inFlightBannerMediaDownloads.remove(cacheKey) ?: emptyList()
-            }
-            AndroidUtilities.runOnUIThread {
-                for (cb in list) {
-                    cb(result)
+            if (cached != null || origin != getWorkerUrl()) {
+                finishBannerLoad(origin, key, cacheable, cached)
+            } else {
+                bannerTransportQueue.postRunnable {
+                    val downloaded = try {
+                        if (origin == getWorkerUrl()) downloadBanner(origin, info, key) else null
+                    } catch (_: Exception) {
+                        null
+                    } catch (_: OutOfMemoryError) {
+                        null
+                    }
+                    finishBannerLoad(origin, key, cacheable, downloaded)
                 }
             }
         }
+    }
+
+    private fun finishBannerLoad(origin: String, key: String, cacheable: Boolean, media: BannerMediaResult?) {
+        val callbacks = synchronized(lock) {
+            if (cacheable && media != null && origin == getWorkerUrl()) bannerBitmapCache.put(key, media)
+            inFlightBannerMediaDownloads.remove(key) ?: emptyList()
+        }
+        AndroidUtilities.runOnUIThread {
+            for (cb in callbacks) cb(media.takeIf { origin == getWorkerUrl() })
+        }
+    }
+
+    private fun downloadBanner(origin: String, info: RemoteBannerInfo, key: String): BannerMediaResult? {
+        val nativeBytes = try {
+            RustNativeBridge.nativeBannerFetchImage(origin, info.userId, info.imageVersion)
+        } catch (_: LinkageError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+        val bytes = nativeBytes?.takeIf { it.isNotEmpty() } ?: run {
+            val query = if (info.imageVersion.isNotEmpty()) "?v=${info.imageVersion}" else ""
+            httpFallbackBytes("GET", "/v1/banner/image/${info.userId}$query", origin = origin)
+        } ?: return null
+        if (origin != getWorkerUrl() || bytes.size !in 1..(3 * 1024 * 1024)) return null
+        val target = remoteBannerFile(key)
+        val dir = target.parentFile ?: return null
+        dir.mkdirs()
+        val temp = File.createTempFile("profile_", ".tmp", dir)
+        try {
+            temp.writeBytes(bytes)
+            val media = decodeCachedBanner(temp) ?: return null
+            if (!temp.renameTo(target)) return media.bitmap?.let { BannerMediaResult(it) }
+            trimRemoteBannerCache(dir, target)
+            return BannerMediaResult(media.bitmap, media.gifFile?.let { target }, media.videoFile?.let { target })
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun remoteBannerFile(key: String): File {
+        val dir = File(ApplicationLoader.applicationContext.cacheDir, "rustgram_banners")
+        val id = java.util.UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
+        return File(dir, "$id.media")
+    }
+
+    private fun trimRemoteBannerCache(dir: File, keep: File) {
+        val files = dir.listFiles { file -> file.name.endsWith(".media") } ?: return
+        var total = files.sumOf { it.length() }
+        val maxBytes = 48L * 1024L * 1024L
+        if (total <= maxBytes && files.size <= 256) return
+        var size = files.size
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (file == keep) continue
+            val length = file.length()
+            if (file.delete()) {
+                total -= length
+                size--
+            }
+            if (total <= maxBytes && size <= 256) break
+        }
+    }
+
+    private fun decodeCachedBanner(file: File): BannerMediaResult? {
+        if (file.length() !in 1L..(3L * 1024L * 1024L)) return null
+        val path = file.absolutePath
+        if (isVideoFile(file)) {
+            val meta = probeVideoMeta(path) ?: return null
+            if (meta.width !in 1..3840 || meta.height !in 1..3840 || meta.width * meta.height > 8_294_400) {
+                meta.frame0?.recycle()
+                return null
+            }
+            return BannerMediaResult(meta.frame0, videoFile = file)
+        }
+        val gif = isGifFile(file)
+        val image = decodeScaledBitmap(path) ?: return null
+        return BannerMediaResult(image, gifFile = if (gif) file else null)
     }
 
     private fun computeBannerSampleSize(width: Int, height: Int): Int {
@@ -1803,23 +2040,16 @@ object RustPresenceSync {
         return sample
     }
 
-    private fun decodeScaledBitmapBytes(bytes: ByteArray): Bitmap? {
-        return try {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            val sample = computeBannerSampleSize(opts.outWidth, opts.outHeight)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun decodeScaledBitmap(path: String): Bitmap? {
+    @JvmStatic
+    fun decodeScaledBitmap(path: String): Bitmap? {
         return try {
             val opts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
             }
             BitmapFactory.decodeFile(path, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+            if (opts.outMimeType == "image/gif" && (opts.outWidth > 3840 || opts.outHeight > 3840 ||
+                    opts.outWidth * opts.outHeight > 4_194_304)) return null
             val sample = computeBannerSampleSize(opts.outWidth, opts.outHeight)
             BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (_: Throwable) {

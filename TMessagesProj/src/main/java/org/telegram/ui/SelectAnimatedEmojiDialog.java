@@ -1384,6 +1384,8 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     private float emojiSelectAlpha = 1f;
     private ImageViewEmoji emojiSelectView;
     private Rect emojiSelectRect;
+    private int lastEmojiSelectFilterColor;
+    private boolean hasEmojiSelectFilterColor;
     private OvershootInterpolator overshootInterpolator = new OvershootInterpolator(2f);
 
     protected float getScrimDrawableTranslationY() {
@@ -1429,7 +1431,12 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
             canvas.translate(0, -getTranslationY());
             emojiSelectView.drawable.setAlpha((int) (255 * emojiSelectAlpha));
             emojiSelectView.drawable.setBounds(emojiSelectRect);
-            emojiSelectView.drawable.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(accentColor, scrimColor, 1f - scrimAlpha), PorterDuff.Mode.SRC_IN));
+            int selectColor = ColorUtils.blendARGB(accentColor, scrimColor, 1f - scrimAlpha);
+            if (!hasEmojiSelectFilterColor || lastEmojiSelectFilterColor != selectColor) {
+                hasEmojiSelectFilterColor = true;
+                lastEmojiSelectFilterColor = selectColor;
+                emojiSelectView.drawable.setColorFilter(new PorterDuffColorFilter(selectColor, PorterDuff.Mode.SRC_IN));
+            }
             emojiSelectView.drawable.draw(canvas);
             canvas.restore();
         }

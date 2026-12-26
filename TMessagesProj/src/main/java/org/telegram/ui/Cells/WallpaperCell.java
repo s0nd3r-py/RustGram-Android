@@ -23,7 +23,6 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -63,6 +62,7 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
         private AnimatorSet animatorSet;
 
         private Object currentWallpaper;
+        private int wallpaperGeneration;
 
         public WallpaperView(Context context) {
             super(context);
@@ -114,6 +114,7 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
         }
 
         public void setWallpaper(Object object, Object selectedWallpaper, Drawable themedWallpaper, boolean themed) {
+            final int generation = ++wallpaperGeneration;
             currentWallpaper = object;
             imageView.setVisibility(VISIBLE);
             imageView2.setVisibility(INVISIBLE);
@@ -125,7 +126,7 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
             isSelected = object == selectedWallpaper;
             int thumbSide = 100, imageSide = 180;
             String imageFilter = imageSide + "_" + imageSide, thumbFilter = thumbSide + "_" + thumbSide + "_b";
-            if (object instanceof TLRPC.TL_wallPaper) {
+            if (object instanceof TLRPC.TL_wallPaper && ((TLRPC.TL_wallPaper) object).document != null) {
                 TLRPC.TL_wallPaper wallPaper = (TLRPC.TL_wallPaper) object;
                 TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(wallPaper.document.thumbs, AndroidUtilities.dp(thumbSide));
                 TLRPC.PhotoSize image = FileLoader.getClosestPhotoSizeWithSize(wallPaper.document.thumbs, AndroidUtilities.dp(imageSide));
@@ -133,10 +134,10 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                     image = null;
                 }
                 long size = image != null ? image.size : wallPaper.document.size;
-                if (wallPaper.pattern) {
+                if (wallPaper.pattern && wallPaper.settings != null) {
                     int patternColor;
-                    if (wallPaper.settings.third_background_color != 0) {
-                        MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(wallPaper.settings.background_color, wallPaper.settings.second_background_color, wallPaper.settings.third_background_color, wallPaper.settings.fourth_background_color, true);
+                    if (wallPaper.settings.second_background_color != 0) {
+                        MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(wallPaper.settings.background_color, wallPaper.settings.second_background_color, wallPaper.settings.third_background_color, wallPaper.settings.fourth_background_color, wallPaper.settings.rotation, true);
                         if (wallPaper.settings.intensity >= 0 || !Theme.getActiveTheme().isDark()) {
                             imageView.setBackground(motionBackgroundDrawable);
                             if (Build.VERSION.SDK_INT >= 29) {
@@ -150,8 +151,8 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                         imageView.setBackgroundColor(Theme.getWallpaperColor(wallPaper.settings.background_color));
                         patternColor = AndroidUtilities.getPatternColor(wallPaper.settings.background_color);
                     }
-                    if (Build.VERSION.SDK_INT < 29 || wallPaper.settings.third_background_color == 0) {
-                        imageView.getImageReceiver().setColorFilter(new PorterDuffColorFilter(AndroidUtilities.getPatternColor(patternColor), PorterDuff.Mode.SRC_IN));
+                    if (Build.VERSION.SDK_INT < 29 || wallPaper.settings.second_background_color == 0) {
+                        imageView.getImageReceiver().setColorFilter(new PorterDuffColorFilter(patternColor, PorterDuff.Mode.SRC_IN));
                     }
                     if (image != null) {
                         imageView.setImage(ImageLocation.getForDocument(image, wallPaper.document), imageFilter, ImageLocation.getForDocument(thumb, wallPaper.document), null, "jpg", size, 1, wallPaper);
@@ -170,10 +171,10 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                 WallpapersListActivity.ColorWallpaper wallPaper = (WallpapersListActivity.ColorWallpaper) object;
                 if (wallPaper.path != null || wallPaper.pattern != null || Theme.DEFAULT_BACKGROUND_SLUG.equals(wallPaper.slug)) {
                     int patternColor;
-                    if (wallPaper.gradientColor2 != 0) {
-                        MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(wallPaper.color, wallPaper.gradientColor1, wallPaper.gradientColor2, wallPaper.gradientColor3, true);
+                    if (wallPaper.gradientColor1 != 0) {
+                        MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(wallPaper.color, wallPaper.gradientColor1, wallPaper.gradientColor2, wallPaper.gradientColor3, wallPaper.gradientRotation, true);
                         if (wallPaper.intensity >= 0) {
-                            imageView.setBackground(new MotionBackgroundDrawable(wallPaper.color, wallPaper.gradientColor1, wallPaper.gradientColor2, wallPaper.gradientColor3, true));
+                            imageView.setBackground(motionBackgroundDrawable);
                             if (Build.VERSION.SDK_INT >= 29) {
                                 imageView.getImageReceiver().setBlendMode(BlendMode.SOFT_LIGHT);
                             }
@@ -183,7 +184,7 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                         patternColor = MotionBackgroundDrawable.getPreviewPatternColor(wallPaper.color, wallPaper.gradientColor1, wallPaper.gradientColor2, wallPaper.gradientColor3);
                     } else {
                         if (wallPaper.path == null) {
-                            imageView.setBackground(new MotionBackgroundDrawable(wallPaper.color, wallPaper.gradientColor1, 0, 0, true));
+                            imageView.setBackgroundColor(Theme.getWallpaperColor(wallPaper.color));
                         }
                         patternColor = AndroidUtilities.getPatternColor(wallPaper.color);
                     }
@@ -195,21 +196,22 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                         imageView.getImageReceiver().setAlpha(Math.abs(wallPaper.intensity));
                     } else if (wallPaper.path != null) {
                         imageView.setImage(wallPaper.path.getAbsolutePath(), imageFilter, null);
-                    } else {
+                    } else if (wallPaper.pattern != null && wallPaper.pattern.document != null) {
                         TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(wallPaper.pattern.document.thumbs, 100);
                         long size = thumb != null ? thumb.size : wallPaper.pattern.document.size;
                         imageView.setImage(ImageLocation.getForDocument(thumb, wallPaper.pattern.document), imageFilter, null, null, "jpg", size, 1, wallPaper.pattern);
                         imageView.getImageReceiver().setAlpha(Math.abs(wallPaper.intensity));
-                        if (Build.VERSION.SDK_INT < 29 || wallPaper.gradientColor2 == 0) {
-                            imageView.getImageReceiver().setColorFilter(new PorterDuffColorFilter(AndroidUtilities.getPatternColor(patternColor), PorterDuff.Mode.SRC_IN));
+                        if (Build.VERSION.SDK_INT < 29 || wallPaper.gradientColor1 == 0) {
+                            imageView.getImageReceiver().setColorFilter(new PorterDuffColorFilter(patternColor, PorterDuff.Mode.SRC_IN));
                         }
+                    } else {
+                        imageView.setImageBitmap(null);
                     }
                 } else {
                     imageView.setImageBitmap(null);
-                    if (wallPaper.isGradient) {
-                        imageView.setBackground(new MotionBackgroundDrawable(wallPaper.color, wallPaper.gradientColor1, wallPaper.gradientColor2, wallPaper.gradientColor3, true));
-                    } else if (wallPaper.gradientColor1 != 0) {
-                        imageView.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR, new int[]{0xff000000 | wallPaper.color, 0xff000000 | wallPaper.gradientColor1}));
+                    if (wallPaper.gradientColor1 != 0) {
+                        imageView.setBackground(new MotionBackgroundDrawable(wallPaper.color, wallPaper.gradientColor1,
+                                wallPaper.gradientColor2, wallPaper.gradientColor3, wallPaper.gradientRotation, true));
                     } else {
                         imageView.setBackgroundColor(0xff000000 | wallPaper.color);
                     }
@@ -221,7 +223,12 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                 } else if (wallPaper.path != null) {
                     imageView.setImage(wallPaper.path.getAbsolutePath(), imageFilter, null);
                 } else if (Theme.THEME_BACKGROUND_SLUG.equals(wallPaper.slug)) {
-                    imageView.setImageDrawable(Theme.getThemedWallpaper(true, imageView));
+                    imageView.setImageDrawable(themedWallpaper);
+                    if (themedWallpaper == null) {
+                        Theme.loadThemedWallpaper(true, drawable -> {
+                            if (generation == wallpaperGeneration && currentWallpaper == object) imageView.setImageDrawable(drawable);
+                        });
+                    }
                 } else {
                     imageView.setImageResource(wallPaper.thumbResId);
                 }
@@ -239,6 +246,7 @@ public class WallpaperCell extends FrameLayout implements Theme.Colorable {
                     imageView.setImage(wallPaper.thumbUrl, imageFilter, null);
                 }
             } else {
+                imageView.setImageBitmap(null);
                 isSelected = false;
             }
         }

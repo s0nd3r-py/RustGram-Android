@@ -33,7 +33,11 @@ final class RoundVideoMp4Writer {
     private final boolean splitMdat;
     private final RoundVideoDiagnostics diagnostics;
     private final Listener listener;
+    // Bound the direct buffers retained while the other codec has yet to publish its format.
+    private static final int MAX_PENDING_SAMPLES = 512;
+    private static final int MAX_PENDING_BYTES = 8 * 1024 * 1024;
     private final ArrayList<PendingSample> pendingSamples = new ArrayList<>();
+    private int pendingBytes;
     private final TrackTimeline videoTimeline = new TrackTimeline(33_333L);
     private final TrackTimeline audioTimeline = new TrackTimeline(21_333L);
 
@@ -51,7 +55,7 @@ final class RoundVideoMp4Writer {
     private ByteBuffer videoConversionBuffer;
     private final MediaCodec.BufferInfo convertedVideoInfo = new MediaCodec.BufferInfo();
     private boolean firstVideoSampleLogged;
-    private boolean suppressAvailableNotifications;
+    private IOException failure;
     private boolean finished;
 
     RoundVideoMp4Writer(
@@ -76,6 +80,7 @@ final class RoundVideoMp4Writer {
     }
 
     synchronized void setTrackFormat(boolean video, @NonNull MediaFormat format) throws IOException {
+        checkFailure();
         if (finished) return;
         if (builder != null) {
             MediaFormat expected = video ? videoFormat : audioFormat;
@@ -117,18 +122,29 @@ final class RoundVideoMp4Writer {
             @NonNull MediaCodec.BufferInfo sourceInfo,
             long timelineOffsetUs
     ) throws IOException {
-        if (finished || !video && !includeAudio || sourceInfo.size <= 0) return;
-        MediaCodec.BufferInfo info = copyInfo(video, sourceInfo, timelineOffsetUs);
-        if (builder == null) {
-            ByteBuffer copy = ByteBuffer.allocateDirect(sourceInfo.size);
-            source.position(sourceInfo.offset);
-            source.limit(sourceInfo.offset + sourceInfo.size);
-            copy.put(source).flip();
-            info.offset = 0;
-            pendingSamples.add(new PendingSample(video, copy, info));
-            return;
+        checkFailure();
+        if (finished || !video && !includeAudio || sourceInfo.size == 0) return;
+        try {
+            validateSampleRange(source, sourceInfo);
+            MediaCodec.BufferInfo info = copyInfo(video, sourceInfo, timelineOffsetUs);
+            if (builder == null) {
+                if (pendingSamples.size() >= MAX_PENDING_SAMPLES || sourceInfo.size > MAX_PENDING_BYTES - pendingBytes) {
+                    throw new IOException("MP4 track format did not arrive before the sample queue filled");
+                }
+                ByteBuffer copy = ByteBuffer.allocateDirect(sourceInfo.size);
+                ByteBuffer data = source.duplicate();
+                data.position(sourceInfo.offset);
+                data.limit(sourceInfo.offset + sourceInfo.size);
+                copy.put(data).flip();
+                info.offset = 0;
+                pendingSamples.add(new PendingSample(video, copy, info));
+                pendingBytes += info.size;
+                return;
+            }
+            writeSampleInternal(video, source, info);
+        } catch (IOException error) {
+            throw abort(error);
         }
-        writeSampleInternal(video, source, info);
     }
 
     synchronized void createPreview(@NonNull File previewFile) throws IOException {
@@ -145,10 +161,14 @@ final class RoundVideoMp4Writer {
     }
 
     synchronized void finish() throws IOException {
+        checkFailure();
         if (finished) return;
-        requireBuilder();
         long startedNs = System.nanoTime();
         try {
+            requireBuilder();
+            if (videoSamples == 0 || (includeAudio && audioSamples == 0)) {
+                throw new IOException("MP4 track has no samples");
+            }
             builder.finishMovie();
             finished = true;
             notifyAvailable(file.length());
@@ -158,17 +178,31 @@ final class RoundVideoMp4Writer {
                     + ", audioSamples=" + audioSamples
                     + ", elapsedMs=" + elapsedMs(startedNs));
         } catch (Exception e) {
-            throw asIOException("Unable to finish MP4", e);
+            throw abort(asIOException("Unable to finish MP4", e));
         }
     }
 
     synchronized void closeForReplacement() throws IOException {
-        suppressAvailableNotifications = true;
+        if (finished) return;
+        finished = true;
+        pendingSamples.clear();
+        pendingBytes = 0;
+        // The caller discards this output and remuxes from a separate, finalized preview.
+        if (builder != null) builder.close();
+    }
+
+    private void checkFailure() throws IOException {
+        if (failure != null) throw failure;
+    }
+
+    private IOException abort(IOException error) {
+        failure = error;
         try {
-            finish();
-        } finally {
-            suppressAvailableNotifications = false;
+            closeForReplacement();
+        } catch (IOException closeError) {
+            error.addSuppressed(closeError);
         }
+        return error;
     }
 
     private void initializeIfReady() throws IOException {
@@ -190,8 +224,9 @@ final class RoundVideoMp4Writer {
                 writeSampleInternal(sample.video, sample.data, sample.info);
             }
             pendingSamples.clear();
+            pendingBytes = 0;
         } catch (Exception e) {
-            throw asIOException("Unable to initialize MP4", e);
+            throw abort(asIOException("Unable to initialize MP4", e));
         }
     }
 
@@ -241,12 +276,12 @@ final class RoundVideoMp4Writer {
     private void notifyAvailable(long size) {
         if (size <= availableSize) return;
         availableSize = size;
-        if (suppressAvailableNotifications) return;
         listener.onBytesAvailable(size);
     }
 
     private void requireBuilder() throws IOException {
-        if (builder == null) throw new IOException("MP4 tracks are not initialized");
+        checkFailure();
+        if (finished || builder == null) throw new IOException("MP4 tracks are not writable");
     }
 
     private static long elapsedMs(long startedNs) {

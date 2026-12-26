@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RGWallpaperReadError">Не удалось открыть обои. Выберите MP4, GIF или WebM до 48 МБ.</string>
+    <string name="RGFontReadError">Не удалось открыть файл шрифта.</string>
+    <string name="RGFontImported">Шрифт добавлен</string>
+    <string name="RGEmojiImported">Эмодзи добавлены</string>
+    <string name="RGIconPackError">Не удалось открыть набор значков.</string>
+    <string name="RGIconPackRemove">Удалить этот набор значков?</string>
+    <string name="RGIconPackRemoveHint">Удерживайте набор, чтобы удалить его.</string>
+</resources>

@@ -598,6 +598,8 @@ public class ContactsController extends BaseController {
         return reload;
     }
 
+    private static final Pattern PHONE_BOOK_PATTERN = Pattern.compile(".*(\\+[0-9 \\-]+).*");
+
     public void readContacts() {
         synchronized (loadContactsSync) {
             if (loadingContacts) {
@@ -855,7 +857,7 @@ public class ContactsController extends BaseController {
 
             if (!phonebookContactsId.isEmpty()) {
                 String[] metadata = new String[4];
-                Pattern phonePattern = Pattern.compile(".*(\\+[0-9 \\-]+).*");
+                Pattern phonePattern = PHONE_BOOK_PATTERN;
                 pCur = cr.query(
                         ContactsContract.Data.CONTENT_URI,
                         new String[]{

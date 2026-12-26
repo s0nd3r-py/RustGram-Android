@@ -1,0 +1,129 @@
+// Full-width top-curtain refraction shader adapted from QWEA0/Liquid-Glass-Android (09006632).
+// Copyright (c) 2025-2026 pandadog. Licensed under MIT, see assets/LiquidGlassAndroid-LICENSE.txt.
+// Flat top/left/right edges with beveled bottom-lip SDF refraction, dispersion, vibrancy, and rim glow.
+uniform shader img;
+uniform float2 viewSize;    // curtain width, height in screen pixels
+uniform float2 sampleLo;    // safe capture sampling min
+uniform float2 sampleHi;    // safe capture sampling max
+uniform float cornerRadius; // bottom left/right corner radius (0 = square curtain)
+uniform float bevel;        // bottom bevel thickness in px
+uniform float refractPx;    // max inward refraction displacement in px
+uniform float falloff;      // inverse-power falloff (>0) or quadratic (0)
+uniform float dispersion;   // spectral dispersion strength (R/G/B bend difference)
+uniform float satFactor;    // vibrancy factor (1.0 = neutral)
+uniform float4 tintColor;   // premultiplied tint (rgba)
+uniform float2 lightDir;    // unit light travel direction
+uniform float specStrength; // bottom-lip specular hairline intensity
+uniform float fadeRatio;    // vertical tint softening ratio (0 = solid tint, 1 = soft top-to-bottom fade)
+
+float sdTopCurtain(float2 p, float2 sz, float r) {
+    // Extend top edge far above 0 so only bottom and bottom-corner arcs form an optical bevel.
+    float ext = 4096.0;
+    float2 halfSize = float2(sz.x * 0.5 + ext, (sz.y + ext) * 0.5);
+    float2 center = float2(sz.x * 0.5, (sz.y - ext) * 0.5);
+    float rr = min(max(r, 0.0), min(sz.x * 0.5, sz.y));
+    float2 q = abs(p - center) - halfSize + rr;
+    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - rr;
+}
+
+float3 applyVibrancy(float3 col, float sat) {
+    float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
+    if (sat <= 1.0) {
+        return mix(float3(lum), col, sat);
+    }
+    float satNow = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
+    float room = 1.0 - smoothstep(0.2, 0.85, satNow);
+    float hl = 1.0 - smoothstep(0.75, 0.98, lum);
+    float amount = 1.0 + (sat - 1.0) * mix(0.3, 1.0, room * hl);
+    return clamp(mix(float3(lum), col, amount), float3(0.0), float3(1.0));
+}
+
+half4 main(float2 coord) {
+    if (coord.x < 0.0 || coord.y < 0.0 || coord.x > viewSize.x || coord.y > viewSize.y) {
+        return half4(0.0);
+    }
+    float d = sdTopCurtain(coord, viewSize, cornerRadius);
+    float cov = clamp(0.5 - d / 1.5, 0.0, 1.0);
+    if (cov <= 0.004) {
+        return half4(0.0);
+    }
+
+    float slope = 0.0;
+    float spec = 0.0;
+    float2 offset = float2(0.0);
+    float2 n = float2(0.0, 1.0);
+
+    if (d > -bevel) {
+        // Numerical SDF gradient -> outward normal (downward along flat bottom, radial on bottom corners).
+        float2 grad = float2(
+            sdTopCurtain(coord + float2(1.0, 0.0), viewSize, cornerRadius)
+                - sdTopCurtain(coord - float2(1.0, 0.0), viewSize, cornerRadius),
+            sdTopCurtain(coord + float2(0.0, 1.0), viewSize, cornerRadius)
+                - sdTopCurtain(coord - float2(0.0, 1.0), viewSize, cornerRadius)
+        );
+        float len = length(grad);
+        if (len > 0.0001) {
+            n = grad / len;
+        }
+
+        float t = clamp(-d / max(bevel, 1.0), 0.0, 1.0);
+        if (falloff > 0.001) {
+            float gB = pow(5.0, -falloff);
+            slope = (pow(1.0 + 4.0 * t, -falloff) - gB) / max(1.0 - gB, 0.0001);
+        } else {
+            float edge = 1.0 - t;
+            slope = edge * edge;
+        }
+        // Pull content upward/inward from beneath the glass lip (iOS 26 liquid meniscus look).
+        offset = -n * (slope * refractPx);
+
+        // Specular bottom rim + soft inward glow (dual symmetric lobes + subtle continuous bottom sheen).
+        float facing = dot(n, -lightDir);
+        float f = max(facing, 0.0);
+        float b = max(-facing, 0.0);
+        float f2 = f * f;
+        float b2 = b * b;
+        float lobe = f2 * f2 * sqrt(f) + b2 * b2 * sqrt(b);
+        float baseRim = 0.28 + 0.72 * lobe;
+        float hair = clamp(1.0 - abs(d + 1.0) / 1.8, 0.0, 1.0);
+        float glowIn = clamp((-d - 1.0) / 2.0, 0.0, 1.0);
+        float bandW = clamp(bevel * 0.28, 2.0, 8.0);
+        float gFrac = clamp(1.0 - (-d - 2.5) / bandW, 0.0, 1.0);
+        float glow = glowIn * gFrac * sqrt(gFrac);
+        spec = (hair * 0.55 * baseRim + glow * 0.14 * (0.35 + 0.65 * lobe)) * specStrength;
+    }
+
+    float disp = dispersion * slope;
+    float3 col;
+    if (disp > 0.002) {
+        float2 cR = clamp(coord + offset * (1.0 - disp), sampleLo, sampleHi);
+        float2 cG = clamp(coord + offset, sampleLo, sampleHi);
+        float2 cB = clamp(coord + offset * (1.0 + disp), sampleLo, sampleHi);
+        half4 sR = img.eval(cR);
+        half4 sG = img.eval(cG);
+        half4 sB = img.eval(cB);
+        float3 r = sR.a > 0.0001 ? clamp(float3(sR.rgb) / float(sR.a), 0.0, 1.0) : float3(0.0);
+        float3 g = sG.a > 0.0001 ? clamp(float3(sG.rgb) / float(sG.a), 0.0, 1.0) : float3(0.0);
+        float3 b = sB.a > 0.0001 ? clamp(float3(sB.rgb) / float(sB.a), 0.0, 1.0) : float3(0.0);
+        col = float3(r.r, g.g, b.b);
+    } else {
+        half4 s = img.eval(clamp(coord + offset, sampleLo, sampleHi));
+        col = s.a > 0.0001 ? clamp(float3(s.rgb) / float(s.a), 0.0, 1.0) : float3(0.0);
+    }
+
+    if (satFactor != 1.0) {
+        col = applyVibrancy(col, satFactor);
+    }
+
+    // Subtle glass-body tint; slightly clearer right along the curved bottom refraction lip.
+    float yNorm = clamp(coord.y / max(viewSize.y, 1.0), 0.0, 1.0);
+    float fade = mix(1.0, 1.0 - 0.16 * yNorm * yNorm, clamp(fadeRatio, 0.0, 1.0));
+    float tintScale = fade * (1.0 - 0.08 * slope);
+    float tA = clamp(tintColor.a * tintScale, 0.0, 1.0);
+    float3 tRgb = tintColor.a > 0.0001 ? tintColor.rgb / tintColor.a : float3(0.0);
+    col = mix(col, tRgb, tA);
+
+    // Specular edge reflection stays pure white (never darkened by tint).
+    col = clamp(col + float3(spec), float3(0.0), float3(1.0));
+    return half4(half3(col * cov), half(cov));
+}

@@ -39,7 +39,6 @@ import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
 import org.telegram.ui.NewsAds;
-import uz.unnarsx.cherrygram.donates.adsgram.NewsAdsGram;
 
 import java.util.ArrayList;
 
@@ -162,7 +161,6 @@ public class FeedAdCell extends View implements ItemOptions.ScrimView {
                 avatar.setImageBitmap(placeholder);
             }
             hasImage = setPicture(message.media, message);
-            if (ad.banner != null) setAdsGramImages(placeholder);
             blurred = null;
         }
         labelPaint.setTypeface(style.labelBold ? AndroidUtilities.bold() : Typeface.DEFAULT);
@@ -813,19 +811,5 @@ public class FeedAdCell extends View implements ItemOptions.ScrimView {
             return a.object == b.object && java.util.Objects.equals(a.object2, b.object2) && a.hideDivider == b.hideDivider;
         }
     }
-
-    /** Cherrygram start */
-    private void setAdsGramImages(AvatarDrawable placeholder) {
-        String iconUrl = NewsAdsGram.getImageUrl(ad.banner, "icon"), imageUrl = NewsAdsGram.getImageUrl(ad.banner, "image");
-        if (!TextUtils.isEmpty(iconUrl)) {
-            avatar.setImage(ImageLocation.getForPath(iconUrl), "48_48", null, null, placeholder, 0, null, null, 0);
-        }
-        if (!TextUtils.isEmpty(imageUrl)) {
-            imageAspect = 1f;
-            image.setImage(ImageLocation.getForPath(imageUrl), null, null, null, null, 0, null, null, 0);
-            hasImage = true;
-        }
-    }
-    /** Cherrygram finish */
 
 }

@@ -33,6 +33,7 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -70,6 +71,7 @@ public class ChatInputPreviewView extends FrameLayout {
 
     public ChatInputPreviewView(Context context, BaseFragment fragment, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        NotificationCenter.getGlobalInstance().listen(this, NotificationCenter.didSetNewWallpapper, args -> invalidate());
 
         setWillNotDraw(false);
         setClipChildren(false);
@@ -294,10 +296,6 @@ public class ChatInputPreviewView extends FrameLayout {
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         Drawable drawable = Theme.getCachedWallpaperNonBlocking();
-
-        if (Theme.wallpaperLoadTask != null) {
-            invalidate();
-        }
 
         if (drawable != backgroundDrawable) {
             if (backgroundGradientDisposable != null) {

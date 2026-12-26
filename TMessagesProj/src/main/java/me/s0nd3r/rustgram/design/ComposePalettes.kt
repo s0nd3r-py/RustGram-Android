@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.compositeOver
+import me.s0nd3r.rustgram.ui.styles.MiuixColors
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -192,3 +193,60 @@ internal fun miuixPalette(r: StylePalettes.Roles, dark: Boolean): Colors {
         sliderBackground = field
     )
 }
+
+/** Resolve once per palette change so native chrome and Compose share system tones. */
+internal fun MiuixColors.toComposeColors() = Colors(
+    primary = Color(primary),
+    onPrimary = Color(onPrimary),
+    primaryVariant = Color(primaryVariant),
+    onPrimaryVariant = Color(onPrimaryVariant),
+    error = Color(error),
+    onError = Color(onError),
+    errorContainer = Color(errorContainer),
+    onErrorContainer = Color(onErrorContainer),
+    disabledPrimary = Color(disabledPrimary),
+    disabledOnPrimary = Color(disabledOnPrimary),
+    disabledPrimaryButton = Color(disabledPrimaryButton),
+    disabledOnPrimaryButton = Color(disabledOnPrimaryButton),
+    disabledPrimarySlider = Color(disabledPrimarySlider),
+    primaryContainer = Color(primaryContainer),
+    onPrimaryContainer = Color(onPrimaryContainer),
+    secondary = Color(secondary),
+    onSecondary = Color(onSecondary),
+    secondaryVariant = Color(secondaryVariant),
+    onSecondaryVariant = Color(onSecondaryVariant),
+    disabledSecondary = Color(disabledSecondary),
+    disabledOnSecondary = Color(disabledOnSecondary),
+    disabledSecondaryVariant = Color(disabledSecondaryVariant),
+    disabledOnSecondaryVariant = Color(disabledOnSecondaryVariant),
+    secondaryContainer = Color(secondaryContainer),
+    onSecondaryContainer = Color(onSecondaryContainer),
+    secondaryContainerVariant = Color(secondaryContainerVariant),
+    onSecondaryContainerVariant = Color(onSecondaryContainerVariant),
+    tertiaryContainer = Color(tertiaryContainer),
+    onTertiaryContainer = Color(onTertiaryContainer),
+    tertiaryContainerVariant = Color(tertiaryContainerVariant),
+    background = Color(background),
+    onBackground = Color(onBackground),
+    onBackgroundVariant = Color(onBackgroundVariant),
+    surface = Color(surface),
+    onSurface = Color(onSurface),
+    surfaceVariant = Color(surfaceVariant),
+    onSurfaceSecondary = Color(onSurfaceSecondary),
+    onSurfaceVariantSummary = Color(onSurfaceVariantSummary),
+    onSurfaceVariantActions = Color(onSurfaceVariantActions),
+    disabledOnSurface = Color(disabledOnSurface),
+    surfaceContainer = Color(surfaceContainer),
+    onSurfaceContainer = Color(onSurfaceContainer),
+    onSurfaceContainerVariant = Color(onSurfaceContainerVariant),
+    surfaceContainerHigh = Color(surfaceContainerHigh),
+    onSurfaceContainerHigh = Color(onSurfaceContainerHigh),
+    surfaceContainerHighest = Color(surfaceContainerHighest),
+    onSurfaceContainerHighest = Color(onSurfaceContainerHighest),
+    outline = Color(outline),
+    dividerLine = Color(dividerLine),
+    windowDimming = Color(windowDimming),
+    sliderKeyPoint = Color(sliderKeyPoint),
+    sliderKeyPointForeground = Color(sliderKeyPointForeground),
+    sliderBackground = Color(sliderBackground),
+)

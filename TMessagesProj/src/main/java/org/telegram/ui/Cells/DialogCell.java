@@ -29,6 +29,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
@@ -88,6 +89,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -270,7 +272,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     };
 
     private Path thumbPath;
-    private SpoilerEffect thumbSpoiler;
+    private SpoilerEffect[] thumbSpoilers;
     private boolean drawForwardIcon, drawGiftIcon;
     private boolean visibleOnScreen = true;
     private boolean updateLayout;
@@ -325,6 +327,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     public void setRightFragmentOpenedProgress(float rightFragmentOpenedProgress) {
         if (this.rightFragmentOpenedProgress != rightFragmentOpenedProgress) {
             this.rightFragmentOpenedProgress = rightFragmentOpenedProgress;
+            if (rightFragmentOpenedProgress == 1f) {
+                updateHelper.setWaitingForMessage(false);
+            }
             invalidate();
         }
     }
@@ -355,8 +360,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return;
         }
         this.visibleOnScreen = visibleOnScreen;
+        lastUpdateTime = 0;
         if (visibleOnScreen) {
             invalidate();
+        } else {
+            updateHelper.setWaitingForMessage(false);
         }
     }
 
@@ -385,6 +393,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         colors.add(Theme.key_chats_nameMessage);
         colors.add(Theme.key_windowBackgroundWhiteGrayText);
         colors.add(Theme.key_windowBackgroundWhite);
+        colors.add(Theme.key_chats_itemBackground);
+        colors.add(Theme.key_chats_listBackground);
+        colors.add(Theme.key_chats_separator);
         colors.add(Theme.key_checkboxCheck);
         colors.add(Theme.key_chats_archivePinBackground);
         colors.add(Theme.key_chats_archiveBackground);
@@ -513,6 +524,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private boolean openBot;
     private final ButtonBounce openButtonBounce = new ButtonBounce(this);
+    private static final Paint chatSeparatorPaint = new Paint();
     private final Paint openButtonBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF openButtonRect = new RectF();
     private Text openButtonText;
@@ -998,6 +1010,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         isSliding = false;
         drawRevealBackground = false;
         currentRevealProgress = 0.0f;
+        currentRevealBounceProgress = 0.0f;
+        lastUpdateTime = 0;
+        updateHelper.setWaitingForMessage(false);
         attachedToWindow = false;
         reorderIconProgress = getIsPinned() && drawReorder ? 1.0f : 0.0f;
         avatarImage.onDetachedFromWindow();
@@ -1063,6 +1078,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         reorderIconProgress = getIsPinned() && drawReorder ? 1.0f : 0.0f;
         attachedToWindow = true;
         cornerProgress = 0.0f;
+        lastUpdateTime = 0;
         setTranslationX(0);
         setTranslationY(0);
         if (emojiStatus != null && attachedToWindow) {
@@ -3342,7 +3358,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     DialogCell.this.invalidate();
                 }
             };
-            checkBox.setColor(-1, Theme.key_windowBackgroundWhite, Theme.key_checkboxCheck);
+            checkBox.setColor(-1, Theme.key_chats_itemBackground, Theme.key_checkboxCheck);
             checkBox.setDrawUnchecked(false);
             checkBox.setDrawBackgroundAsArc(3);
             addView(checkBox);
@@ -3906,7 +3922,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         if (!animated) {
-            dialogMutedProgress = (dialogMuted || drawUnmute) ? 1f : 0f;
+            dialogMutedProgress = (dialogMuted || drawUnmute || isHiddenInCommunity) ? 1f : 0f;
             if (countAnimator != null) {
                 countAnimator.cancel();
             }
@@ -3976,6 +3992,40 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private GradientDrawable archiveFadeGradientDrawable;
     private int archiveFadeGradientDrawableColor;
 
+    // A row can be drawn more than once per vsync (e.g. while recording blur).
+    // Use the view's drawing timestamp so each transition advances only once.
+    private boolean advanceRowAnimations(long frameTime, boolean muted, boolean canDrawMute) {
+        long elapsed = lastUpdateTime == 0 ? 0 : Math.max(0, frameTime - lastUpdateTime);
+        if (frameTime == 0 || rightFragmentOpenedProgress == 1f) {
+            // A detached preview or a fully covered row needs no animation ticks.
+            elapsed = 300;
+        }
+        boolean swiping = translationX != 0;
+        cornerProgress = rowProgress(cornerProgress, swiping, elapsed, 150);
+        reorderIconProgress = rowProgress(reorderIconProgress, drawReorder, elapsed, 170);
+        dialogMutedProgress = rowProgress(dialogMutedProgress, muted, canDrawMute ? elapsed : 150, 150);
+        currentRevealProgress = rowProgress(currentRevealProgress, drawRevealBackground, elapsed, 300);
+        currentRevealBounceProgress = drawRevealBackground
+                ? rowProgress(currentRevealBounceProgress, true, elapsed, 170) : 0f;
+        boolean running = updateHelper.updateAnimationValues(elapsed)
+                || cornerProgress != (swiping ? 1f : 0f)
+                || reorderIconProgress != (drawReorder ? 1f : 0f)
+                || dialogMutedProgress != (muted ? 1f : 0f)
+                || currentRevealProgress != (drawRevealBackground ? 1f : 0f)
+                || (drawRevealBackground && currentRevealBounceProgress < 1f);
+        lastUpdateTime = running ? frameTime : 0;
+        return running;
+    }
+
+    private static float rowProgress(float value, boolean showing, long elapsed, int duration) {
+        if (elapsed == 0 || value == (showing ? 1f : 0f)) {
+            return value;
+        }
+        int playTime = Math.round(value * duration);
+        int step = (int) Math.min(elapsed, duration);
+        return (showing ? Math.min(duration, playTime + step) : Math.max(0, playTime - step)) / (float) duration;
+    }
+
     @SuppressLint("DrawAllocation")
     @Override
     protected void onDraw(Canvas canvas) {
@@ -3986,8 +4036,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return;
         }
 
-        boolean needInvalidate = false;
-
         if (drawArchive && (currentDialogFolderId != 0 || isTopic && forumTopic != null && forumTopic.id == 1) && archivedChatsDrawable != null && archivedChatsDrawable.outProgress == 0.0f && translationX == 0.0f) {
             canvas.save();
             canvas.translate(0, -translateY - rightFragmentOffset);
@@ -3996,9 +4044,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             canvas.restore();
 
             emojiStatusView.setVisibility(View.INVISIBLE);
+            lastUpdateTime = 0;
             return;
         }
 
+        final boolean drawMuted = drawUnmute || dialogMuted || isHiddenInCommunity;
+        final boolean canDrawMute = dialogsType != 2 && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM);
+        boolean needInvalidate = advanceRowAnimations(getDrawingTime(), drawMuted, canDrawMute);
         float gtx = 0, gty = 0;
         boolean emojiStatusVisible = false;
 
@@ -4019,7 +4071,47 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         int backgroundColor = 0;
-        if (translationX != 0 || cornerProgress != 0.0f) {
+        if (translationX > 0 && currentDialogFolderId == 0 && !promoDialog) {
+            canvas.save();
+            canvas.translate(0, -translateY);
+            canvas.clipRect(0, 0, Math.min(getMeasuredWidth(), translationX + dp(14)), getMeasuredHeight());
+            final int h = getMeasuredHeight();
+            final float pillH = dp(40);
+            final float pillW = dp(58);
+            final float gap = dp(8);
+            final float topY = (h - pillH) * 0.5f - dp(6);
+            final float rPill = pillH * 0.5f;
+            final boolean isUnreadNow = unreadCount > 0 || markUnread;
+            final float left1 = dp(10);
+            rect.set(left1, topY, left1 + pillW, topY + pillH);
+            Theme.dialogs_pinnedPaint.setColor(0xFF6E6E73);
+            canvas.drawRoundRect(rect, rPill, rPill, Theme.dialogs_pinnedPaint);
+            Drawable readIcon = isUnreadNow ? Theme.dialogs_swipeReadDrawable : Theme.dialogs_swipeUnreadDrawable;
+            if (readIcon != null) {
+                int iw = Math.min(dp(24), readIcon.getIntrinsicWidth());
+                int ih = Math.min(dp(24), readIcon.getIntrinsicHeight());
+                int cx = (int) rect.centerX(), cy = (int) rect.centerY();
+                readIcon.setBounds(cx - iw / 2, cy - ih / 2, cx + iw / 2, cy + ih / 2);
+                readIcon.draw(canvas);
+            }
+            String readLabel = getString(isUnreadNow ? R.string.MarkAsRead : R.string.MarkAsUnread);
+            canvas.drawText(readLabel, rect.centerX(), rect.bottom + dp(13), Theme.dialogs_archiveTextPaintSmall);
+            final float left2 = left1 + pillW + gap;
+            rect.set(left2, topY, left2 + pillW, topY + pillH);
+            Theme.dialogs_pinnedPaint.setColor(0xFF34C759);
+            canvas.drawRoundRect(rect, rPill, rPill, Theme.dialogs_pinnedPaint);
+            Drawable pinIcon = getIsPinned() ? Theme.dialogs_swipeUnpinDrawable : Theme.dialogs_swipePinDrawable;
+            if (pinIcon != null) {
+                int iw = Math.min(dp(24), pinIcon.getIntrinsicWidth());
+                int ih = Math.min(dp(24), pinIcon.getIntrinsicHeight());
+                int cx = (int) rect.centerX(), cy = (int) rect.centerY();
+                pinIcon.setBounds(cx - iw / 2, cy - ih / 2, cx + iw / 2, cy + ih / 2);
+                pinIcon.draw(canvas);
+            }
+            String pinLabel = getString(getIsPinned() ? R.string.SwipeUnpin : R.string.SwipePin);
+            canvas.drawText(pinLabel, rect.centerX(), rect.bottom + dp(13), Theme.dialogs_archiveTextPaintSmall);
+            canvas.restore();
+        } else if (translationX != 0 || cornerProgress != 0.0f) {
             canvas.save();
             canvas.translate(0, -translateY);
             String swipeMessage;
@@ -4204,7 +4296,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             gtx += translationX;
         }
 
-        float cornersRadius = dp(8) * cornerProgress;
+        float swipeCornerProgress = Math.min(1f, Math.abs(translationX) / dp(24));
+        float cornersRadius = Math.max(dp(8) * cornerProgress, dp(14) * swipeCornerProgress);
+        // Only paint a separate surface when the theme distinguishes the row from the list.
+        if (Theme.hasThemeKey(Theme.key_chats_itemBackground)) {
+            int rowColor = Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider);
+            if (rowColor != Theme.getColor(Theme.key_chats_listBackground, resourcesProvider)) {
+                rect.set(0, 0, getMeasuredWidth(), AndroidUtilities.lerp(getMeasuredHeight(), getCollapsedHeight(), rightFragmentOpenedProgress));
+                rect.offset(0, -translateY + collapseOffset);
+                canvas.drawRoundRect(rect, cornersRadius, cornersRadius, Theme.fillingPaint(rowColor));
+            }
+        }
         if (isSelected) {
             rect.set(0, 0, getMeasuredWidth(), AndroidUtilities.lerp(getMeasuredHeight(), getCollapsedHeight(), rightFragmentOpenedProgress));
             rect.offset(0, -translateY + collapseOffset);
@@ -4220,14 +4322,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         } else if (getIsPinned() || drawPinBackground) {
             Theme.dialogs_pinnedPaint.setColor(Theme.getColor(Theme.key_chats_pinnedOverlay, resourcesProvider));
             Theme.dialogs_pinnedPaint.setAlpha((int) (Theme.dialogs_pinnedPaint.getAlpha() * (1f - rightFragmentOpenedProgress)));
-            if (InterfaceStyle.isMaterial() && !isSelected && translationX == 0 && cornerProgress == 0) {
+            if (materialRow && !isSelected && translationX == 0 && cornerProgress == 0) {
                 rect.set(dp(8), dp(2), getMeasuredWidth() - dp(8), getMeasuredHeight() - translateY - dp(2));
                 canvas.drawRoundRect(rect, dp(16), dp(16), Theme.dialogs_pinnedPaint);
             }
         }
         canvas.restore();
-
-        updateHelper.updateAnimationValues();
 
         if (collapseOffset != 0) {
             canvas.save();
@@ -4252,7 +4352,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (translationX != 0 || cornerProgress != 0.0f) {
                 canvas.save();
 
-                Theme.dialogs_pinnedPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                Theme.dialogs_pinnedPaint.setColor(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider));
                 rect.set(getMeasuredWidth() - dp(64), 0, getMeasuredWidth(), getMeasuredHeight());
                 rect.offset(0, -translateY);
                 canvas.drawRoundRect(rect, cornersRadius, cornersRadius, Theme.dialogs_pinnedPaint);
@@ -4272,23 +4372,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 canvas.restore();
             }
-
-            if (translationX != 0) {
-                if (cornerProgress < 1.0f) {
-                    cornerProgress += 16f / 150.0f;
-                    if (cornerProgress > 1.0f) {
-                        cornerProgress = 1.0f;
-                    }
-                    needInvalidate = true;
-                }
-            } else if (cornerProgress > 0.0f) {
-                cornerProgress -= 16f / 150.0f;
-                if (cornerProgress < 0.0f) {
-                    cornerProgress = 0.0f;
-                }
-                needInvalidate = true;
-            }
-
 
             if (drawNameLock) {
                 setDrawableBounds(Theme.dialogs_lockDrawable, nameLockLeft, nameLockTop);
@@ -4373,8 +4456,22 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
 
                 final int tpColor = timeLayout.getPaint().getColor();
-                // the shared paint has the global theme's date colour; a cell with its own colours takes them
-                final int timeColor = timeTextPaint == Theme.dialogs_timePaint && resourcesProvider != null ? Theme.getColor(Theme.key_chats_date, resourcesProvider) : timeTextPaint.getColor();
+                // the shared paints have the global theme's date colours; a cell with its own colours takes them
+                final int timeColor;
+                if (resourcesProvider != null) {
+                    if (timeTextPaint == Theme.dialogs_timePaint) {
+                        timeColor = Theme.getColor(Theme.key_chats_date, resourcesProvider);
+                    } else if (timeTextPaint == Theme.dialogs_timePaintBoldAccent) {
+                        timeColor = Theme.getColor(me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                                ? Theme.key_chats_unreadCounter : Theme.key_telegram_color_text, resourcesProvider);
+                    } else if (timeTextPaint == Theme.dialogs_timePaintBold) {
+                        timeColor = Theme.getColor(Theme.key_chats_date_bold, resourcesProvider);
+                    } else {
+                        timeColor = timeTextPaint.getColor();
+                    }
+                } else {
+                    timeColor = timeTextPaint.getColor();
+                }
                 final boolean updateTextColor = tpColor != timeColor;
                 if (updateTextColor) {
                     timeLayout.getPaint().setColor(timeColor);
@@ -4503,7 +4600,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             canvas.translate(statusDrawableLeft, top + (dp(18) - statusDrawable.getIntrinsicHeight()) / 2f);
                         }
                         statusDrawable.draw(canvas);
-                        invalidate();
+                        Choreographer60FpsContent.getInstance().postInvalidateView(this);
                         canvas.restore();
                     }
                 }
@@ -4626,23 +4723,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     botVerification.draw(canvas);
                 }
             }
-            boolean drawMuted = drawUnmute || dialogMuted || isHiddenInCommunity;
-            if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM)) {
-                if (drawMuted && dialogMutedProgress != 1f) {
-                    dialogMutedProgress += 16 / 150f;
-                    if (dialogMutedProgress > 1f) {
-                        dialogMutedProgress = 1f;
-                    } else {
-                        invalidate();
-                    }
-                } else if (!drawMuted && dialogMutedProgress != 0f) {
-                    dialogMutedProgress -= 16 / 150f;
-                    if (dialogMutedProgress < 0f) {
-                        dialogMutedProgress = 0f;
-                    } else {
-                        invalidate();
-                    }
-                }
+            if (canDrawMute && (drawMuted || dialogMutedProgress > 0)) {
                 int muteAnchor = drawPremium || drawScam == DRAW_SCAM_SPAM ? nameMutedIconLeft : nameMuteLeft;
                 float muteX = muteAnchor - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 0 : 1);
                 float muteY = dp(SharedConfig.useThreeLinesLayout ? 13.5f : 17.5f);
@@ -4884,14 +4965,26 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         canvas.save();
                         canvas.clipPath(thumbPath);
 
-                        int sColor = Color.WHITE;
-                        if (thumbSpoiler == null) {
-                            thumbSpoiler = new SpoilerEffect();
+                        if (thumbSpoilers == null) {
+                            thumbSpoilers = new SpoilerEffect[thumbImage.length];
                         }
-                        thumbSpoiler.setColor(ColorUtils.setAlphaComponent(sColor, (int) (Color.alpha(sColor) * 0.325f)));
-                        thumbSpoiler.setBounds((int) thumbImage[i].getImageX(), (int) thumbImage[i].getImageY(), (int) thumbImage[i].getImageX2(), (int) thumbImage[i].getImageY2());
-                        thumbSpoiler.draw(canvas);
-                        invalidate();
+                        SpoilerEffect effect = thumbSpoilers[i];
+                        if (effect == null) {
+                            effect = thumbSpoilers[i] = new SpoilerEffect();
+                            effect.setColor(ColorUtils.setAlphaComponent(Color.WHITE, (int) (255 * 0.325f)));
+                            effect.setParentView(this);
+                        }
+                        // Each thumbnail keeps stable bounds. SpoilerEffect schedules
+                        // the next frame itself only when spoiler animation is enabled.
+                        int left = (int) thumbImage[i].getImageX();
+                        int top = (int) thumbImage[i].getImageY();
+                        int right = (int) thumbImage[i].getImageX2();
+                        int bottom = (int) thumbImage[i].getImageY2();
+                        Rect bounds = effect.getBounds();
+                        if (bounds.left != left || bounds.top != top || bounds.right != right || bounds.bottom != bottom) {
+                            effect.setBounds(left, top, right, bottom);
+                        }
+                        effect.draw(canvas);
 
                         canvas.restore();
                     }
@@ -4983,7 +5076,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 canvas.drawCircle(
                     communityArrowDrawable.getBounds().exactCenterX(),
                     communityArrowDrawable.getBounds().exactCenterY(),
-                    dp(8), Theme.fillingPaint(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)));
+                    dp(8), Theme.fillingPaint(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider)));
 
                 communityArrowDrawable.draw(canvas);
             }
@@ -5022,7 +5115,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             canvas.restore();
         }
 
-        if (useSeparator && !InterfaceStyle.isMaterial()) {
+        if (useSeparator) {
             int left;
             if (fullSeparator || currentDialogFolderId != 0 && archiveHidden && !fullSeparator2 || fullSeparator2 && !archiveHidden) {
                 left = 0;
@@ -5031,18 +5124,24 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
 
             if (rightFragmentOpenedProgress != 1) {
-                int alpha = Theme.dividerPaint.getAlpha();
+                Paint separator = Theme.dividerPaint;
+                if (Theme.hasThemeKey(Theme.key_chats_separator)) {
+                    separator = chatSeparatorPaint;
+                    separator.setColor(Theme.getColor(Theme.key_chats_separator, resourcesProvider));
+                    separator.setStrokeWidth(Theme.dividerPaint.getStrokeWidth());
+                }
+                int alpha = separator.getAlpha();
                 if (rightFragmentOpenedProgress != 0) {
-                    Theme.dividerPaint.setAlpha((int) (alpha * (1f - rightFragmentOpenedProgress)));
+                    separator.setAlpha((int) (alpha * (1f - rightFragmentOpenedProgress)));
                 }
                 float y = getMeasuredHeight() - 1 - rightFragmentOffset * rightFragmentOpenedProgress;
                 if (LocaleController.isRTL) {
-                    canvas.drawLine(0, y, getMeasuredWidth() - left, y, Theme.dividerPaint);
+                    canvas.drawLine(0, y, getMeasuredWidth() - left, y, separator);
                 } else {
-                    canvas.drawLine(left, y, getMeasuredWidth(), y, Theme.dividerPaint);
+                    canvas.drawLine(left, y, getMeasuredWidth(), y, separator);
                 }
                 if (rightFragmentOpenedProgress != 0) {
-                    Theme.dividerPaint.setAlpha(alpha);
+                    separator.setAlpha(alpha);
                 }
             }
         }
@@ -5051,7 +5150,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (Build.VERSION.SDK_INT != 24) {
                 canvas.restore();
             } else {
-                Theme.dialogs_pinnedPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                Theme.dialogs_pinnedPaint.setColor(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider));
                 canvas.drawRect(0, 0, getMeasuredWidth(), topClip * clipProgress, Theme.dialogs_pinnedPaint);
                 canvas.drawRect(0, getMeasuredHeight() - (int) (bottomClip * clipProgress), getMeasuredWidth(), getMeasuredHeight(), Theme.dialogs_pinnedPaint);
             }
@@ -5059,7 +5158,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
         if (clipArchive) {
             final int cy = (int) (getMeasuredHeight() * (1f - archivePullProgress));
-            final int color = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+            final int color = Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider);
             if (archiveFadeGradientDrawable == null) {
                 archiveFadeGradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, null);
             }
@@ -5075,26 +5174,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             archiveFadeGradientDrawable.setAlpha((int) (255 * alpha));
             archiveFadeGradientDrawable.draw(canvas);
             canvas.restore();
-        }
-
-        if (drawReorder || reorderIconProgress != 0.0f) {
-            if (drawReorder) {
-                if (reorderIconProgress < 1.0f) {
-                    reorderIconProgress += 16f / 170.0f;
-                    if (reorderIconProgress > 1.0f) {
-                        reorderIconProgress = 1.0f;
-                    }
-                    needInvalidate = true;
-                }
-            } else {
-                if (reorderIconProgress > 0.0f) {
-                    reorderIconProgress -= 16f / 170.0f;
-                    if (reorderIconProgress < 0.0f) {
-                        reorderIconProgress = 0.0f;
-                    }
-                    needInvalidate = true;
-                }
-            }
         }
 
         if (archiveHidden) {
@@ -5129,34 +5208,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
             needInvalidate = true;
         }
-        if (drawRevealBackground) {
-            if (currentRevealBounceProgress < 1.0f) {
-                currentRevealBounceProgress += 16f / 170.0f;
-                if (currentRevealBounceProgress > 1.0f) {
-                    currentRevealBounceProgress = 1.0f;
-                    needInvalidate = true;
-                }
-            }
-            if (currentRevealProgress < 1.0f) {
-                currentRevealProgress += 16f / 300.0f;
-                if (currentRevealProgress > 1.0f) {
-                    currentRevealProgress = 1.0f;
-                }
-                needInvalidate = true;
-            }
-        } else {
-            if (currentRevealBounceProgress == 1.0f) {
-                currentRevealBounceProgress = 0.0f;
-                needInvalidate = true;
-            }
-            if (currentRevealProgress > 0.0f) {
-                currentRevealProgress -= 16f / 300.0f;
-                if (currentRevealProgress < 0.0f) {
-                    currentRevealProgress = 0.0f;
-                }
-                needInvalidate = true;
-            }
-        }
 
         emojiStatusView.setVisibility(emojiStatusVisible ? View.VISIBLE : View.INVISIBLE);
 
@@ -5183,7 +5234,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private int reorderGradientLastColor;
     private Paint reorderGradientPaint;
     private Paint getPaintReorderGradient() {
-        final int color = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+        final int color = Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider);
         if (reorderGradientLastColor != color || reorderGradientPaint == null) {
             reorderGradientLastColor = color;
 
@@ -5214,7 +5265,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (starBg == null) {
                 starBg = getContext().getResources().getDrawable(R.drawable.star_small_outline).mutate();
             }
-            final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+            final int bg = Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider);
             if (starBgColor != bg) {
                 starBg.setColorFilter(new PorterDuffColorFilter(starBgColor = bg, PorterDuff.Mode.SRC_IN));
             }
@@ -5239,7 +5290,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             float left = avatarImage.getCenterX() + dp(18);
 
             canvas.save();
-            Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+            Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider));
             canvas.drawCircle(left, top, dp(10 + 1.33f) * lockT, Theme.dialogs_onlineCirclePaint);
             if (premiumGradient == null) {
                 premiumGradient = new PremiumGradient.PremiumGradientTools(Theme.key_premiumGradient1, Theme.key_premiumGradient2, -1, -1, -1, resourcesProvider);
@@ -5327,7 +5378,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         left = (int) (storyParams.originalAvatarRect.right - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 10 : 6));
                     }
 
-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider));
                     canvas.drawCircle(left, top, dp(9) * onlineProgress, Theme.dialogs_onlineCirclePaint);
                     Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider));
                     canvas.drawCircle(left, top, dp(5) * onlineProgress, Theme.dialogs_onlineCirclePaint);
@@ -5366,11 +5417,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         float scale = 1f - rightFragmentOpenedProgress;
                         canvas.scale(scale, scale, left, top);
                     }
-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider));
                     canvas.drawCircle(left, top, dp(11) * chatCallProgress * checkProgress, Theme.dialogs_onlineCirclePaint);
                     Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider));
                     canvas.drawCircle(left, top, dp(9) * chatCallProgress * checkProgress, Theme.dialogs_onlineCirclePaint);
-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider));
 
                     float size1;
                     float size2;
@@ -5488,7 +5539,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 int color = Theme.getColor(Theme.key_chats_pinnedOverlay, resourcesProvider);
                 counterPaintOutline.setColor(ColorUtils.blendARGB(
-                        Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider),
+                        Theme.getColor(Theme.key_chats_itemBackground, resourcesProvider),
                         ColorUtils.setAlphaComponent(color, 255),
                         Color.alpha(color) / 255f
                 ));
@@ -6434,9 +6485,23 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         public float typingProgres;
         public boolean typingOutToTop;
         public int lastKnownTypingType;
-        boolean waitngNewMessageFroTypingAnimation = false;
-        long startWaitingTime;
+        private boolean waitingForMessage;
+        private final Runnable endTypingWait = () -> {
+            waitingForMessage = false;
+            invalidate();
+        };
 
+        private void setWaitingForMessage(boolean wait) {
+            if (wait == waitingForMessage) {
+                return;
+            }
+            waitingForMessage = wait;
+            if (wait) {
+                postDelayed(endTypingWait, 100);
+            } else {
+                removeCallbacks(endTypingWait);
+            }
+        }
 
         public boolean update() {
             TLRPC.Dialog dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(currentDialogId);
@@ -6513,21 +6578,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
             if (lastDrawnDialogId != currentDialogId) {
                 typingProgres = printingType == null ? 0f : 1f;
-                waitngNewMessageFroTypingAnimation = false;
-            } else {
-                if (!Objects.equals(lastDrawnPrintingType, printingType) || waitngNewMessageFroTypingAnimation) {
-                    if (!waitngNewMessageFroTypingAnimation && printingType == null) {
-                        waitngNewMessageFroTypingAnimation = true;
-                        startWaitingTime = System.currentTimeMillis();
-                    } else if (waitngNewMessageFroTypingAnimation && lastDrawnMessageId != messageHash) {
-                        waitngNewMessageFroTypingAnimation = false;
-                    }
-                    if (lastDrawnMessageId != messageHash) {
-                        typingOutToTop = false;
-                    } else {
-                        typingOutToTop = true;
-                    }
-                }
+                setWaitingForMessage(false);
+            } else if (!Objects.equals(lastDrawnPrintingType, printingType) || waitingForMessage) {
+                typingOutToTop = lastDrawnMessageId == messageHash;
+                // Let an incoming message replace the typing line immediately. If
+                // it hasn't arrived yet, a single delayed wake-up ends the hold.
+                setWaitingForMessage(printingType == null && typingOutToTop && typingProgres > 0
+                        && visibleOnScreen && isAttachedToWindow() && rightFragmentOpenedProgress != 1f);
             }
             if (printingType != null) {
                 lastKnownTypingType = printingType;
@@ -6547,22 +6604,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return true;
         }
 
-        public void updateAnimationValues() {
-            if (!waitngNewMessageFroTypingAnimation) {
-                if (lastDrawnPrintingType != null && typingLayout != null && typingProgres != 1f) {
-                    typingProgres += 16f / 200f;
-                    invalidate();
-                } else if (lastDrawnPrintingType == null && typingProgres != 0) {
-                    typingProgres -= 16f / 200f;
-                    invalidate();
-                }
-                typingProgres = Utilities.clamp(typingProgres, 1f, 0f);
-            } else {
-                if (System.currentTimeMillis() - startWaitingTime > 100) {
-                    waitngNewMessageFroTypingAnimation = false;
-                }
-                invalidate();
+        private boolean updateAnimationValues(long elapsed) {
+            if (waitingForMessage || lastDrawnPrintingType != null && typingLayout == null) {
+                return false;
             }
+            boolean printing = lastDrawnPrintingType != null;
+            typingProgres = rowProgress(typingProgres, printing, elapsed, 200);
+            return typingProgres != (printing ? 1f : 0f);
         }
     }
 
@@ -6771,6 +6819,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private static void applyStaticColors(Theme.ResourcesProvider resourcesProvider) {
         Theme.dialogs_timePaint.setColor(Theme.getColor(Theme.key_chats_date, resourcesProvider));
+        Theme.dialogs_timePaintBold.setColor(Theme.getColor(Theme.key_chats_date_bold, resourcesProvider));
+        Theme.dialogs_timePaintBoldAccent.setColor(Theme.getColor(
+                me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                        ? Theme.key_chats_unreadCounter : Theme.key_telegram_color_text, resourcesProvider));
         Theme.setDrawableColor(Theme.dialogs_checkDrawable, Theme.getColor(Theme.key_chats_sentCheck, resourcesProvider));
         Theme.setDrawableColor(Theme.dialogs_checkReadDrawable, Theme.getColor(Theme.key_chats_sentReadCheck, resourcesProvider));
         Theme.setDrawableColor(Theme.dialogs_halfCheckDrawable, Theme.getColor(Theme.key_chats_sentReadCheck, resourcesProvider));

@@ -317,7 +317,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramChatsConfig.INSTANCE.getAutoPauseVideo())
                 .slug("videoAutoPause")
         );
-        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, applyNewSpan(getString(R.string.CP_MaxVideoQuality)))
+        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, getString(R.string.CP_MaxVideoQuality))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getMaxVideoQuality())
                 .slug("maxVideoQuality")
         );

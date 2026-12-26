@@ -31,6 +31,9 @@ start = profile.index("            peerResourcesProvider.profileCanvas = Interfa
 surface = profile[start:profile.index("            listView.invalidate();", start)]
 start = profile.index("            public void setTextColor(int color) {", profile.index("        onlineTextView = new AnimatedClickableSmallTextView"))
 status_setter = profile[start:profile.index("\n        };", start)]
+settings = (JAVA / "org/telegram/ui/SettingsActivity.java").read_text()
+start = settings.index("    private int bannerContentHeight;")
+banner_status = settings[start:settings.index("    private boolean actionBarVisible;", start)]
 android_utilities = (JAVA / "org/telegram/messenger/AndroidUtilities.java").read_text()
 start = android_utilities.index("    public static float computePerceivedBrightness(int color) {")
 brightness = android_utilities[start:android_utilities.index("\n    }", start) + 6]
@@ -46,6 +49,33 @@ navigation_refresh = "    private void updateProfileNavigationBarColor() {}\n" i
 start = profile.index("    private MessagesController.PeerColor getProfileTintColor(")
 profile_tint = profile[start:profile.index("\n    private MessagesController.PeerColor resolvePeerColor", start)]
 
+# The navigation regression job supplies a pre-fix ProfileActivity with its own Movie buffer.
+photo_class = JAVA / "me/s0nd3r/rustgram/presence/RustBannerPhoto.java"
+movie_class = JAVA / "me/s0nd3r/rustgram/presence/RustBannerMovie.java"
+if "rustBannerMovie.frame(" in overlay:
+    movie_fields = """
+    me.s0nd3r.rustgram.presence.RustBannerMovie rustBannerMovie;
+    float mediaHeaderAnimationProgress, headerBlurFactor;
+"""
+    movie_setup = """
+            rustBannerMovie=new me.s0nd3r.rustgram.presence.RustBannerMovie(new android.view.View() {
+                public boolean postDelayed(Runnable callback,long delay) {
+                    redraws++;return super.postDelayed(callback,delay);
+                }
+            },new Movie(),new Bitmap(320,800,0xffc8dcaa));
+"""
+else:
+    movie_fields = """
+    long rustBannerMovieStartMs;
+    Bitmap rustBannerMovieBmp;
+    Movie rustBannerMovie;
+    Canvas rustBannerMovieCanvas;
+"""
+    movie_setup = """
+            rustBannerMovie=new Movie();rustBannerMovieBmp=new Bitmap(320,800,0xffc8dcaa);
+            rustBannerMovieCanvas=new Canvas(0,0,0);
+"""
+
 SOURCES = {
     "android/graphics/Color.java": """
 package android.graphics;
@@ -56,24 +86,76 @@ public class Color {
     public static int blue(int c) { return c&255; }
 }
 """,
+    "android/os/Build.java": """
+package android.os;
+public class Build { public static class VERSION { public static int SDK_INT=35; } }
+""",
+    "android/graphics/Matrix.java": """
+package android.graphics;
+public class Matrix {
+    float sx=1,sy=1,dx,dy;
+    public void setScale(float x,float y) { sx=x;sy=y;dx=dy=0; }
+    public void postTranslate(float x,float y) { dx+=x;dy+=y; }
+}
+""",
+    "android/graphics/BitmapShader.java": """
+package android.graphics;
+public class BitmapShader extends Shader {
+    public static final int FILTER_MODE_LINEAR=2;
+    public static int created;
+    public static BitmapShader last;
+    final Bitmap bitmap;
+    public BitmapShader(Bitmap bitmap,TileMode x,TileMode y) { this.bitmap=bitmap;last=this;created++; }
+    public void setFilterMode(int mode) {}
+    public int at(float y) { return bitmap.color; }
+}
+""",
+    "android/graphics/ComposeShader.java": """
+package android.graphics;
+public class ComposeShader extends Shader {
+    public static int created;
+    final Shader dst,src;
+    final PorterDuff.Mode mode;
+    public ComposeShader(Shader dst,Shader src,PorterDuff.Mode mode) {
+        this.dst=dst;this.src=src;this.mode=mode;created++;
+    }
+    public int at(float y) {
+        int a=dst.at(y), b=src.at(y);
+        float retained=(a>>>24)*(1-(b>>>24)/255f);
+        if(mode==PorterDuff.Mode.DST_OUT) return (a&0xffffff)|(Math.round(retained)<<24);
+        if(mode!=PorterDuff.Mode.SRC_OVER) throw new AssertionError("Unexpected blend mode");
+        float opacity=(b>>>24)+retained;
+        int result=Math.round(opacity)<<24;
+        if(opacity>0) for(int shift=0;shift<=16;shift+=8) {
+            float color=((b>>>shift)&255)*(b>>>24)+((a>>>shift)&255)*retained;
+            result|=Math.round(color/opacity)<<shift;
+        }
+        return result;
+    }
+}
+""",
     "android/graphics/Shader.java": """
 package android.graphics;
 public abstract class Shader {
     public enum TileMode { CLAMP }
+    public float sx=1,sy=1,dx,dy;
+    public void setLocalMatrix(Matrix m) { sx=m.sx;sy=m.sy;dx=m.dx;dy=m.dy; }
     public abstract int at(float y);
 }
 """,
     "android/graphics/LinearGradient.java": """
 package android.graphics;
 public class LinearGradient extends Shader {
+    public static int created;
     final float top, bottom; final int[] colors; final float[] stops;
     public LinearGradient(float x1,float y1,float x2,float y2,int a,int b,TileMode mode) {
         this(x1,y1,x2,y2,new int[]{a,b},new float[]{0,1},mode);
     }
     public LinearGradient(float x1,float y1,float x2,float y2,int[] c,float[] s,TileMode mode) {
-        top=y1; bottom=y2; colors=c; stops=s;
+        created++; top=y1; bottom=y2; colors=c; stops=s;
     }
     public int at(float y) {
+        y=(y-dy)/sy;
         float p=Math.max(0,Math.min(1,(y-top)/(bottom-top)));
         int i=1; while(i<stops.length-1 && p>stops[i]) i++;
         float t=Math.max(0,Math.min(1,(p-stops[i-1])/(stops[i]-stops[i-1])));
@@ -88,7 +170,7 @@ public class LinearGradient extends Shader {
 """,
     "android/graphics/PorterDuff.java": """
 package android.graphics;
-public class PorterDuff { public enum Mode { DST_OUT, CLEAR } }
+public class PorterDuff { public enum Mode { DST_OUT, CLEAR, SRC_OVER } }
 """,
     "android/graphics/PorterDuffXfermode.java": """
 package android.graphics;
@@ -100,13 +182,14 @@ public class PorterDuffXfermode {
     "android/graphics/Paint.java": """
 package android.graphics;
 public class Paint {
-    public static final int ANTI_ALIAS_FLAG=1;
+    public static final int ANTI_ALIAS_FLAG=1, FILTER_BITMAP_FLAG=2, DITHER_FLAG=4;
     public int color=0xff000000, alpha=255; public Shader shader;
     public PorterDuffXfermode xfermode;
     public Paint(int flags) {}
     public void setColor(int value) { color=value; alpha=value>>>24; }
     public void setAlpha(int value) { alpha=value; }
     public void setShader(Shader value) { shader=value; }
+    public Shader getShader() { return shader; }
     public void setXfermode(PorterDuffXfermode value) { xfermode=value; }
     public void setFilterBitmap(boolean value) {}
     public void setDither(boolean value) {}
@@ -116,6 +199,12 @@ public class Paint {
 package android.graphics;
 public class RectF {
     public float left,top,right,bottom;
+    public float width() { return right-left; }
+    public float height() { return bottom-top; }
+    public void set(RectF r) { set(r.left,r.top,r.right,r.bottom); }
+    public boolean equals(Object other) {
+        return other instanceof RectF r && left==r.left && top==r.top && right==r.right && bottom==r.bottom;
+    }
     public void set(float l,float t,float r,float b) { left=l;top=t;right=r;bottom=b; }
 }
 """,
@@ -124,7 +213,9 @@ package android.graphics;
 public class Bitmap {
     public final int width,height,color;
     public Bitmap(int width,int height,int color) { this.width=width;this.height=height;this.color=color; }
-    public boolean isRecycled() { return false; }
+    boolean recycled;
+    public boolean isRecycled() { return recycled; }
+    public void recycle() { recycled = true; }
     public int getWidth() { return width; }
     public int getHeight() { return height; }
 }
@@ -135,24 +226,98 @@ public class Movie {
     public int duration() { return 1000; }
     public int width() { return 320; }
     public int height() { return 800; }
-    public void setTime(int time) {}
-    public void draw(Canvas canvas,float x,float y) {}
+    public int frames;
+    public boolean setTime(int time) { return true; }
+    public void draw(Canvas canvas,float x,float y) { frames++; }
 }
 """,
     "android/os/SystemClock.java": """
 package android.os;
-public class SystemClock { public static long uptimeMillis() { return 10; } }
+public class SystemClock { public static long now=10; public static long uptimeMillis() { return now; } }
+""",
+    "android/view/View.java": """
+package android.view;
+public class View {
+    public Runnable posted;
+    public int invalidations;
+    public boolean shown=true;
+    public boolean isShown() { return shown; }
+    public void invalidate() { invalidations++; }
+    public boolean postDelayed(Runnable task, long delay) {
+        if (posted != null || delay <= 0) throw new AssertionError("Duplicate/immediate GIF callback");
+        posted=task;return true;
+    }
+    public boolean removeCallbacks(Runnable task) {
+        if (posted==task) posted=null;
+        return true;
+    }
+    public void fire() { Runnable task=posted;posted=null;task.run(); }
+}
+""",
+    "BannerMovieTest.java": """
+import android.graphics.Bitmap;
+import android.graphics.Movie;
+import android.os.SystemClock;
+import android.view.View;
+import me.s0nd3r.rustgram.presence.RustBannerMovie;
+
+public class BannerMovieTest {
+    private static void require(boolean check, String message) {
+        if (!check) throw new AssertionError(message);
+    }
+    public static void main(String[] args) {
+        View host = new View();
+        Bitmap buffer = new Bitmap(10,20,0);
+        Movie gif = new Movie();
+        RustBannerMovie animation = new RustBannerMovie(host, gif, buffer);
+        SystemClock.now = 0;
+        for (int i=0;i<120;i++) require(animation.frame(true,false)==buffer, "Lost GIF frame");
+        require(gif.frames==1 && host.posted!=null,"Repeated draws decoded extra frames");
+        SystemClock.now = 33;
+        host.fire();
+        require(host.invalidations==1,"Missing GIF tick");
+        animation.frame(true,true);
+        require(gif.frames==1 && host.posted==null,"A capture advanced animation");
+        animation.frame(true,false);
+        require(gif.frames==2 && host.posted!=null,"GIF did not advance");
+        animation.pause();
+        require(host.posted==null,"Paused GIF kept its timer");
+        SystemClock.now = 500;
+        animation.frame(false,false);
+        require(gif.frames==2 && host.posted==null,"Hidden GIF kept decoding");
+        animation.frame(true,false);
+        host.shown=false;
+        host.fire();
+        require(host.invalidations==1,"Hidden GIF invalidated its parent");
+        host.shown=true;
+        animation.frame(true,false);
+        animation.release();
+        require(host.posted==null && buffer.isRecycled(),"Released GIF retained callback or buffer");
+        Movie still = new Movie() { public int duration() { return 0; } };
+        animation = new RustBannerMovie(host,still,new Bitmap(10,20,0));
+        animation.frame(true,false);
+        SystemClock.now += 1000;
+        animation.frame(true,false);
+        require(still.frames==1 && host.posted==null,"Static GIF started timer");
+        animation.release();
+        System.out.println("PASS GIF frame pacing, capture, pause/resume and release");
+    }
+}
 """,
     "android/graphics/Canvas.java": """
 package android.graphics;
 import java.util.ArrayDeque;
 public class Canvas {
-    private record State(float[] pixel,boolean visible,int alpha,boolean layer) {}
+    private record State(float[] pixel,boolean visible,int alpha,boolean layer,float scaleY) {}
+    private float scaleY=1f;
     private final ArrayDeque<State> stack=new ArrayDeque<>();
     private float[] pixel; private boolean visible=true;
     public final float x,y;
+    public boolean accelerated;
+    public boolean isHardwareAccelerated() { return accelerated; }
     public int layers; public float layerWidth,layerHeight;
     public boolean sampledInsideLayer; public float isolatedLayerAlpha=Float.NaN;
+    public Canvas(Bitmap bitmap) { this(0,0,bitmap.color); }
     public Canvas(float x,float y,int backdrop) { this.x=x;this.y=y;pixel=rgba(backdrop,1); }
     private static float[] rgba(int c,float alpha) {
         float a=(c>>>24)/255f*alpha;
@@ -164,12 +329,12 @@ public class Canvas {
         return out;
     }
     public int saveLayerAlpha(float l,float t,float r,float b,int alpha) {
-        stack.push(new State(pixel,visible,alpha,true));
+        stack.push(new State(pixel,visible,alpha,true,scaleY));
         pixel=new float[4]; clipRect(l,t,r,b);
         sampledInsideLayer=visible;
         layers++; layerWidth=r-l; layerHeight=b-t; return stack.size();
     }
-    public void save() { stack.push(new State(pixel.clone(),visible,255,false)); }
+    public void save() { stack.push(new State(pixel.clone(),visible,255,false,scaleY)); }
     public void restore() {
         State state=stack.pop();
         if(state.layer) {
@@ -178,11 +343,13 @@ public class Canvas {
             pixel=over(state.pixel,pixel);
         }
         visible=state.visible;
+        scaleY=state.scaleY;
     }
     public void clipRect(float l,float t,float r,float b) { visible &= x>=l && x<r && y>=t && y<b; }
     public void drawRect(float l,float t,float r,float b,Paint paint) {
-        if(!visible || x<l || x>=r || y<t || y>=b) return;
-        int color=paint.shader==null ? (paint.color|0xff000000) : paint.shader.at(y);
+        float localY=y/scaleY;
+        if(!visible || x<l || x>=r || localY<t || localY>=b) return;
+        int color=paint.shader==null ? (paint.color|0xff000000) : paint.shader.at(localY);
         float[] src=rgba(color,paint.alpha/255f);
         if(paint.xfermode!=null && paint.xfermode.mode==PorterDuff.Mode.DST_OUT) {
             for(int i=0;i<4;i++) pixel[i]*=1-src[3];
@@ -193,7 +360,7 @@ public class Canvas {
         drawRect(rect.left,rect.top,rect.right,rect.bottom,image);
     }
     public void drawColor(int color,PorterDuff.Mode mode) {}
-    public void scale(float x,float y) {}
+    public void scale(float x,float y) { scaleY*=y; }
     public int color() {
         int c=0; for(int i=0;i<4;i++) c|=Math.round(pixel[i]*255)<<(i==3?24:16-i*8); return c;
     }
@@ -207,6 +374,55 @@ public class RustPresenceSync {
     // A supplied decoded rectangle, not a replacement test for crop geometry.
     public static void computeBannerDrawRect(float w,float h,int bw,int bh,float scale,
             float x,float y,float parallax,RectF out) { out.set(0,0,w,h); }
+}
+""",
+    "SettingsBannerStatusTest.java": """
+class SettingsBase {
+    boolean lightTheme = true;
+    public boolean isLightStatusBar() { return lightTheme; }
+}
+class SettingsBannerStatusTest extends SettingsBase {
+    static class AndroidUtilities { static int statusBarHeight = 24; }
+    static class NotificationCenter {
+        static final int needCheckSystemBarColors = 1;
+        static final NotificationCenter instance = new NotificationCenter();
+        static NotificationCenter getGlobalInstance() { return instance; }
+        void postNotificationName(int id, boolean current) { }
+    }
+    static class Banner {
+        boolean darkIcons;
+        boolean getUseDarkStatusBarIcons() { return darkIcons; }
+    }
+    static class ListView {
+        int posts;
+        void postOnAnimation(Runnable task) { posts++; }
+        void removeCallbacks(Runnable task) { }
+    }
+    final ListView listView = new ListView();
+    final Banner rustBannerRenderer = new Banner();
+    float materialBarFactor;
+    int dp(int value) { return value; }
+""" + banner_status + """
+    void check(int height, float opacity, boolean darkIcons, int expectedPosts) {
+        bannerContentHeight = height;
+        materialBarFactor = opacity;
+        updateBannerStatusBar();
+        if (isLightStatusBar() != darkIcons || listView.posts != expectedPosts) {
+            throw new AssertionError("Wrong status icon contrast or redundant window refresh at height " + height);
+        }
+    }
+    public static void main(String[] args) {
+        SettingsBannerStatusTest page = new SettingsBannerStatusTest();
+        page.check(0, 0f, true, 0);
+        page.check(180, 0f, false, 1);
+        page.check(160, 0.3f, false, 1);
+        page.check(140, 0.6f, true, 2);
+        page.check(40, 0f, true, 2);
+        page.lightTheme = false;
+        page.rustBannerRenderer.darkIcons = true;
+        page.check(180, 0f, true, 3);
+        page.check(0, 0f, false, 4);
+    }
 }
 """,
     "ProfileBannerSurfaceTest.java": """
@@ -251,10 +467,8 @@ class TopView extends Base {
     boolean rustBannerVisible=true,hasColorById=true,hasEmoji,capturing,rustBannerActive=true;
     int rustBannerGradColor1=0xff17669a,rustBannerGradColor2=0xff153c61;
     float rustBannerScale=1,rustBannerOffsetX,rustBannerOffsetY;
-    long rustBannerMovieStartMs;
-    Bitmap rustBannerBitmap, rustBannerMovieBmp;
-    Movie rustBannerMovie;
-    Canvas rustBannerMovieCanvas;
+    Bitmap rustBannerBitmap;
+""" + movie_fields + """
     Video rustBannerVideoDrawable;
     Playback rustBannerPlayback=new Playback();
     int redraws;
@@ -266,11 +480,10 @@ class TopView extends Base {
 """ + overlay + """
     }
     void media(int kind) {
-        rustBannerBitmap=null;rustBannerMovie=null;rustBannerMovieBmp=null;rustBannerVideoDrawable=null;
+        rustBannerBitmap=null;rustBannerMovie=null;rustBannerVideoDrawable=null;
         if(kind==0) rustBannerBitmap=new Bitmap(320,800,0xffc8dcaa);
         if(kind==1) {
-            rustBannerMovie=new Movie();rustBannerMovieBmp=new Bitmap(320,800,0xffc8dcaa);
-            rustBannerMovieCanvas=new Canvas(0,0,0);
+""" + movie_setup + """
         }
         if(kind==2) rustBannerVideoDrawable=new Video();
         hasColorById=kind!=3;
@@ -528,8 +741,81 @@ public class ProfileBannerSurfaceTest {
             require(render(view,base,probe.layerHeight).color()==base,"Content escaped integer layer edge");
         }
     }
+    static void hardwareBannerCases(int kind) {
+        TopView view=new TopView(new Context());view.media(kind);
+        int base=0xff31547e;
+        int textures=BitmapShader.created,compositions=ComposeShader.created;
+        for(int h:new int[]{420,320,181,124,782,420}) {
+            view.y1=h;view.v=h;view.extraHeight=h-view.height;
+            for(boolean capture:new boolean[]{true,false}) for(float progress:new float[]{.4f,1f}) {
+                view.capturing=capture;view.playProfileAnimation=1;view.avatarAnimationProgress=progress;
+                for(float fraction:new float[]{0,.04f,.2f,.3f,.43f,.55f,.619f,.62f,.63f,.98f}) {
+                    float y=h*fraction;
+                    Canvas soft=render(view,base,y),fast=new Canvas(160,y,base);
+                    fast.accelerated=true;view.draw(fast);
+                    require(soft.layers==1 && fast.balanced() && fast.layers==0,"Banner used an extra layer for kind "+kind);
+                    require(near(soft.color(),fast.color()),"Mask or scrim changed for kind "+kind+" at "+y+" / "+h);
+                    if(kind==0) require(Math.abs(BitmapShader.last.sy-h/800f)<.0001f,"Stale photo scale");
+                }
+            }
+        }
+        android.os.Build.VERSION.SDK_INT=27;
+        Canvas legacy=new Canvas(160,64,base);legacy.accelerated=true;view.draw(legacy);
+        require(legacy.layers==1,"Unsupported shader composition before API 28");
+        android.os.Build.VERSION.SDK_INT=35;
+        if(kind==3) {
+            require(BitmapShader.created==textures && ComposeShader.created==compositions+1,
+                    "Resizing recreated a gradient shader");
+            view.rustBannerGradColor1=0xffeb2897;
+            Canvas updated=new Canvas(160,0,base);updated.accelerated=true;view.draw(updated);
+            require(updated.color()==view.rustBannerGradColor1 && ComposeShader.created==compositions+2,
+                    "An old theme gradient stayed in the mask");
+            return;
+        }
+        require(BitmapShader.created==textures+1 && ComposeShader.created==compositions+2,
+                "Resizing recreated a photo shader");
+        view.rustBannerBitmap=new Bitmap(320,500,0xff224488);
+        Canvas replaced=new Canvas(160,64,base);replaced.accelerated=true;view.draw(replaced);
+        require(near(replaced.color(),render(view,base,64).color()) && BitmapShader.created==textures+2,
+                "Previous photo retained");
+        var photo=new me.s0nd3r.rustgram.presence.RustBannerPhoto();
+        RectF crop=new RectF();crop.set(-10,2,350,500);
+        require(!photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255),
+                "Uncovered top edge stretched");
+        crop.set(-10,-12,350,248);
+        require(!photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255),
+                "Uncovered bottom edge stretched");
+        crop.set(-10,-12,350,488);
+        require(photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255)
+                && BitmapShader.last.dx==-10 && BitmapShader.last.dy==-12,"Lost photo offset");
+        photo.clear();textures=BitmapShader.created;
+        require(photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255)
+                && BitmapShader.created==textures+1,"Cleared photo kept a stale texture");
+    }
+    static void repeatedScroll() {
+        for(int kind=0;kind<4;kind++) {
+            TopView view=new TopView(new Context());view.media(kind);
+            int base=0xff326e7b;
+            render(view,base,120f);
+            int count=android.graphics.LinearGradient.created;
+            for(int i=0;i<120;i++) {
+                int h=420-i*2;
+                view.y1=h;view.v=h;view.extraHeight=h-view.height;
+                require(render(view,base,h*.30f).color()!=base,"Scroll hid banner");
+                require(render(view,base,h*.62f).color()==base,"Scroll shifted fade");
+            }
+            require(android.graphics.LinearGradient.created==count,"Scroll allocated gradients");
+            if(kind==3) {
+                view.rustBannerGradColor1=0xffff0000;
+                require(render(view,base,0f).color()==0xffff0000,"Stale gradient after theme change");
+            }
+        }
+    }
     public static void main(String[] args) {
         navigationCases();
+        if (""" + ("true" if "drawRustStaticPhoto(" in overlay else "false") + """) hardwareBannerCases(0);
+        if (""" + ("true" if "rustFadedGradient" in fields else "false") + """) hardwareBannerCases(3);
+        if (""" + ("true" if "drawRustBannerMask(" in overlay else "false") + """) repeatedScroll();
         statusCases();
         transparentTailCases();
         int[] backgrounds={0xff98463e,0xff16191d,0xfff4f4f4,0xff326e7b};
@@ -574,9 +860,390 @@ public class ProfileBannerSurfaceTest {
 """,
 }
 
+# The comparison job also supplies a revision predating the transition helpers.
+if "    private void drawTransitionText(" in profile:
+    def transition_method(signature):
+        start = profile.index("    private " + signature)
+        return profile[start:profile.index("\n    }", start) + 6]
+
+    SOURCES["ProfileTransitionTextTest.java"] = """
+public class ProfileTransitionTextTest {
+    static class Canvas {
+        int depth, clips, alpha, layers;
+        float dx;
+        int save() { return depth++; }
+        void translate(float x,float y) { dx=x; }
+        void saveLayerAlpha(int l,int t,int w,int h,int a) { depth++;layers++;alpha=a; }
+        void clipRect(int l,int t,int w,int h) { clips++; }
+        void restoreToCount(int count) { depth=count; }
+    }
+    static class View {
+        static final int VISIBLE=0;
+        int visibility, draws, width=180;
+        int getVisibility() { return visibility; }
+        int getMeasuredWidth() { return width; }
+        int getMeasuredHeight() { return 22; }
+        void draw(Canvas canvas) { draws++; }
+    }
+    static class SimpleTextView extends View {
+        Object icon;
+        Object getLeftDrawable() { return icon; }
+    }
+    static class ChatAvatarContainer {
+        boolean centered, different;
+        boolean[] statusMadeShorter={false};
+        View text;
+        View getSubtitleTextView() { return text; }
+        boolean isCentered() { return centered; }
+    }
+    View nameTextView=new View(),onlineTextView=new View();
+    Object cgPrevTitleRect,cgPrevSubtitleRect;
+    boolean cgPrevTitleCaptured,cgPrevSubtitleCaptured;
+    float transitionOnlineTextOffsetX=7;
+    boolean isPreviousTopicsSubtitleDifferent(ChatAvatarContainer header) { return header.different; }
+    void cgTranslateToTransitionText(Canvas c,View v,boolean captured,Object rect,boolean title) {
+        if(v!=(title?nameTextView:onlineTextView)) throw new AssertionError("Wrong target");
+    }
+""" + transition_method("void drawTransitionText(") + transition_method("boolean shouldCrossfadeSubtitle(") + """
+    public static void main(String[] args) {
+        var page=new ProfileTransitionTextTest();
+        var header=new ChatAvatarContainer();
+        var subtitle=new SimpleTextView();
+        if(page.shouldCrossfadeSubtitle(null) || page.shouldCrossfadeSubtitle(header)) throw new AssertionError("No header");
+        header.text=subtitle;
+        if(page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Static subtitle");
+        header.centered=true;
+        if(!page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Centered subtitle");
+        subtitle.visibility=8;
+        if(page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Hidden subtitle");
+        subtitle.icon=new Object();
+        if(!page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Status icon");
+        var canvas=new Canvas();
+        page.drawTransitionText(canvas,null,true,120);
+        page.drawTransitionText(canvas,subtitle,false,0);
+        subtitle.width=0;
+        page.drawTransitionText(canvas,subtitle,false,120);
+        if(subtitle.draws!=0 || canvas.layers!=0 || canvas.depth!=0) throw new AssertionError("Empty draw");
+        subtitle.width=180;
+        page.drawTransitionText(canvas,subtitle,true,255);
+        if(subtitle.draws!=1 || canvas.layers!=0 || canvas.clips!=1 || canvas.depth!=0) throw new AssertionError("Opaque title");
+        page.drawTransitionText(canvas,subtitle,false,112);
+        if(subtitle.draws!=2 || canvas.layers!=1 || canvas.alpha!=112 || canvas.dx!=7 || canvas.depth!=0)
+            throw new AssertionError("Subtitle transition");
+    }
+}
+"""
+
+avatar_source = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
+start = avatar_source.index("        public float getCircularPhotoRadius() {")
+avatar_mask = avatar_source[start:avatar_source.index("        public void setRoundRadiusForExpand", start)]
+gift_dir = JAVA / "uz/unnarsx/cherrygram/profile"
+effects = (gift_dir / "CGProfileAvatarEffectsLayout.java").read_text()
+start = effects.index("    private void setActive(boolean active) {")
+music_methods = effects[start:effects.index("    @Override\n    protected void dispatchDraw", start)].replace("    @Override\n", "")
+frame_update = next(line for line in effects.splitlines() if "updateMusicFrame();" in line)
+SOURCES["androidx/media3/common/C.java"] = """
+package androidx.media3.common;
+public class C {
+    public static final int ENCODING_PCM_8BIT=1, ENCODING_PCM_16BIT=2, ENCODING_PCM_24BIT=3,
+        ENCODING_PCM_32BIT=4, ENCODING_PCM_FLOAT=5;
+}
+"""
+SOURCES["ProfileMusicStateTest.java"] = """
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import uz.unnarsx.cherrygram.profile.CGProfileMusicBeat;
+public class ProfileMusicStateTest implements CGProfileMusicBeat.Listener {
+    static class SystemClock { static long now=1000; static long uptimeMillis(){ return now; } }
+    static class NotificationCenter {
+        static final NotificationCenter instance=new NotificationCenter();
+        static NotificationCenter getInstance(int account){return instance;}
+        int count;
+        void addObserver(Object target,int event){count++;}
+        void removeObserver(Object target,int event){count--;}
+    }
+    static class MessageObject { int currentAccount=1; boolean isMusic(){return true;} }
+    static class MediaController {
+        static final MediaController instance=new MediaController();
+        static MediaController getInstance(){ return instance; }
+        MessageObject track;
+        boolean paused,downloading;
+        int reads;
+        MessageObject getPlayingMessageObject(){reads++; return track;}
+        boolean isMessagePaused(){return paused;}
+        boolean isDownloadingCurrentMessage(){return downloading;}
+    }
+    static class Gifts {
+        float visibility=1f;
+        int beats;
+        float getMusicVisibility(){return visibility;}
+        void setMusicLevel(float l,float p){}
+        void onMusicBeat(float l){beats++;}
+    }
+    interface Callback { void run(boolean playing); }
+    static final int[] PLAYER_EVENTS={1,2,3};
+    int currentAccount=1, frames, callbacks;
+    int roundRadiusExpand,clipWidth,clipHeight,clipRadius;
+    float clipInset;
+""" + avatar_mask + """
+    boolean headerVisible=true,active,playing,listening;
+    float level,heldPeak,holdTime,presence,amplitude,musicVisibility;
+    long lastSampleTime,lastFrameTime;
+    Gifts giftsView=new Gifts();
+    ProfileMusicStateTest patternView=this;
+    Callback onPlayingChanged=playing -> callbacks++;
+    boolean isAttachedToWindow(){return true;}
+    void invalidate(){}
+    void postInvalidateOnAnimation(){frames++;}
+    void draw(){
+        SystemClock.now+=16;
+""" + frame_update + """
+    }
+""" + music_methods + """
+    static void check(boolean value,String message){ if (!value) throw new AssertionError(message); }
+    void settle(){
+        for(int i=0;i<300;i++){
+            int before=frames;
+            draw();
+            if (frames==before) return;
+        }
+        throw new AssertionError("Music animation never settled");
+    }
+    public static void main(String[] args){
+        var player=MediaController.instance;
+        var header=new ProfileMusicStateTest();
+        header.clipWidth=header.clipHeight=100;
+        header.roundRadiusExpand=50;
+        check(header.getCircularPhotoRadius()==0f,"Custom path got a circular reflection");
+        header.clipRadius=50;
+        check(header.getCircularPhotoRadius()==50f,"Circle lost the reflection");
+        header.clipInset=3.5f;
+        check(header.getCircularPhotoRadius()==46.5f,"Story inset ignored");
+        header.clipRadius=38;
+        check(header.getCircularPhotoRadius()==0f,"Rounded forum got a circular reflection");
+        header.clipRadius=50;
+        header.roundRadiusExpand=0;
+        check(header.getCircularPhotoRadius()==0f,"Expanded photo kept the reflection");
+        header.setActive(true);
+        int reads=player.reads;
+        header.draw();
+        check(player.reads==reads && !CGProfileMusicBeat.hasListeners(),"Idle draw polled player");
+        header.setActive(false);
+        player.track=new MessageObject();
+        header.setActive(true);
+        check(header.callbacks==2 && NotificationCenter.instance.count==3,"Duplicate activation");
+        header.settle();
+        check(header.presence==1f && CGProfileMusicBeat.hasListeners(),"Missing visible playback");
+        int settled=header.frames;
+        header.didReceivedNotification(1,1);
+        CGProfileMusicBeat.dispatch(0f);
+        check(header.frames==settled && header.callbacks==2,"Duplicate state woke idle view");
+        CGProfileMusicBeat.dispatch(0.8f);
+        header.draw();
+        check(header.level>0f && header.giftsView.beats==1,"Beat failed to wake view");
+        header.giftsView.visibility=0f;
+        header.draw();
+        check(header.level==0f && header.presence==0f && !CGProfileMusicBeat.hasListeners(),"Collapsed header listened");
+        header.giftsView.visibility=1f;
+        header.draw();
+        check(CGProfileMusicBeat.hasListeners() && header.level==0f,"Reopen kept stale beat");
+        player.paused=true;
+        header.didReceivedNotification(2,1);
+        header.settle();
+        check(!CGProfileMusicBeat.hasListeners() && header.presence==0f,"Pause left listeners");
+        player.paused=false;
+        player.downloading=true;
+        header.didReceivedNotification(2,1);
+        header.draw();
+        check(!header.playing,"Pending download treated as playback");
+        player.downloading=false;
+        header.didReceivedNotification(1,1);
+        header.draw();
+        player.track.currentAccount=2;
+        header.draw();
+        check(!CGProfileMusicBeat.hasListeners(),"Playback moved to another account");
+        player.track.currentAccount=1;
+        header.didReceivedNotification(1,1);
+        header.draw();
+        header.setActive(false);
+        check(!CGProfileMusicBeat.hasListeners() && NotificationCenter.instance.count==0,"Detached header leaked");
+
+        var detector=new CGProfileMusicBeat();
+        detector.configure(48000,1,androidx.media3.common.C.ENCODING_PCM_16BIT);
+        var silence=ByteBuffer.allocate(960);
+        var tone=ByteBuffer.allocate(960).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i=0;i<480;i++) tone.putShort(i*2,(short)(28000*Math.sin(i*Math.PI/240)));
+        check(detector.consume(silence)<0,"Silent audio scheduled work");
+        check(detector.consume(tone)>0 && tone.position()==0,"Lost pulse or consumed player buffer");
+        int ends=0;
+        for (int i=0;i<200;i++) if (detector.consume(silence)==0f) ends++;
+        check(ends==1 && detector.consume(silence)<0,"Repeated or missing fade signal");
+    }
+}
+"""
+
+# Exercise the real foreground draw and invalidation paths with a counted parent.
+base_gifts = (JAVA / "org/telegram/ui/Stars/ProfileGiftsView.java").read_text()
+carousel = (gift_dir / "CGProfileGiftsView.java").read_text()
+base_layer = base_gifts[base_gifts.index("    public View getFrontLayer() {"):base_gifts.index("    public float expandProgress,")]
+custom_layer = carousel[carousel.index("    public View getFrontLayer() {"):carousel.index("    void setMusicLevel(")]
+custom_draw = carousel[carousel.index("    protected void drawFrontLayer("):carousel.index("    private void drawAvatarLight(")]
+SOURCES["ProfileGiftLayerTest.java"] = """
+public class ProfileGiftLayerTest {
+    static class Canvas {
+        int saved, layers;
+        void saveLayerAlpha(int l,int t,int r,int b,int alpha){ saved++; layers++; }
+        void restore(){ saved--; }
+    }
+    static class View {
+        static final int IMPORTANT_FOR_ACCESSIBILITY_NO=2;
+        int invalidations;
+        float alpha=1f;
+        View parent;
+        View(){}
+        View(Object context){}
+        Object getContext(){ return null; }
+        View getParent(){ return parent; }
+        int getWidth(){ return 540; }
+        int getHeight(){ return 1140; }
+        void setImportantForAccessibility(int value){}
+        void setAlpha(float value){ alpha=value; }
+        float getAlpha(){ return alpha; }
+        void invalidate(){ invalidations++; }
+        protected void onDraw(Canvas canvas){}
+    }
+    static class CGProfileAvatarEffectsLayout extends View {
+        float getAvatarScale(){ return 1.08f; }
+    }
+    static class TelegramGifts extends View {
+        boolean bubbles, visible=true;
+        int draws;
+        private View frontLayer;
+        boolean canDrawGifts(){ return visible; }
+        void stopOrbitInteraction(){}
+        void syncEmojiObservers(){}
+        void drawBubbles(Canvas canvas,boolean front){ if (front) draws++; }
+""" + base_layer.replace("@NonNull ", "") + """
+    }
+    static class Carousel extends TelegramGifts {
+        final java.util.List<Integer> drawOrder=new java.util.ArrayList<>();
+        float scale;
+        boolean canDrawBubbles(){ return visible; }
+        void drawAvatarLight(Canvas canvas,float value){ scale=value; }
+        void drawLayer(Canvas canvas,boolean front){ if (front) draws++; }
+""" + custom_layer + custom_draw.replace("@NonNull ", "") + """
+    }
+    public static void main(String[] args){
+        var canvas=new Canvas();
+        var flat=new TelegramGifts();
+        if (flat.getFrontLayer()!=null) throw new AssertionError("Flat gifts requested a layer");
+        flat.bubbles=true;
+        flat.setAlpha(0.5f);
+        flat.getFrontLayer().onDraw(canvas);
+        if (canvas.saved!=0 || canvas.layers!=1 || flat.draws!=1) throw new AssertionError("Telegram transparency");
+        var host=new CGProfileAvatarEffectsLayout();
+        var carousel=new Carousel();
+        carousel.parent=host;
+        var front=carousel.getFrontLayer();
+        if (front!=carousel.getFrontLayer()) throw new AssertionError("Reallocated foreground");
+        carousel.invalidate();
+        if (carousel.invalidations!=1 || front.invalidations!=1 || host.invalidations!=0) throw new AssertionError("Invalidated header");
+        front.onDraw(canvas);
+        carousel.drawOrder.add(1);
+        carousel.visible=false;
+        front.onDraw(canvas);
+        if (carousel.draws!=0 || carousel.scale!=0f) throw new AssertionError("Drew hidden or empty layer");
+        carousel.visible=true;
+        front.onDraw(canvas);
+        if (carousel.draws!=1 || carousel.scale!=1.08f || canvas.layers!=1) throw new AssertionError("Lost foreground or music scale");
+    }
+}
+"""
+
+start = avatar_source.index("    private ViewTreeObserver headerDrawObserver;")
+header_methods = avatar_source[start:avatar_source.index("    private void setupHeaderGlass()", start)]
+start = avatar_source.index("    private void setProfileMediaActive(")
+media_methods = avatar_source[start:avatar_source.index("    private void updateRustBannerPlayback()", start)]
+SOURCES["ProfileHeaderLifecycleTest.java"] = """
+public class ProfileHeaderLifecycleTest {
+    static class ViewTreeObserver {
+        interface OnPreDrawListener { boolean onPreDraw(); }
+        final java.util.List<OnPreDrawListener> callbacks = new java.util.ArrayList<>();
+        boolean alive = true;
+        boolean isAlive(){ return alive; }
+        void addOnPreDrawListener(OnPreDrawListener listener){ callbacks.add(listener); }
+        void removeOnPreDrawListener(OnPreDrawListener listener){
+            if (!alive || !callbacks.remove(listener)) throw new AssertionError("Wrong observer");
+        }
+        void draw(){ for (var callback: callbacks) if (!callback.onPreDraw()) throw new AssertionError("Draw cancelled"); }
+    }
+    static class View {
+        boolean shown=true, attached, paused;
+        ViewTreeObserver window = new ViewTreeObserver();
+        boolean isShown(){ return shown; }
+        boolean isAttachedToWindow(){ return attached; }
+        ViewTreeObserver getViewTreeObserver(){ return window; }
+        void setRenderingPaused(boolean value){ paused=value; }
+        void setPaused(boolean value){ paused=value; }
+    }
+    boolean isPaused=true, isFinished, rustBannerActive, playing;
+    View contentView=new View(), fragmentView=contentView, giftsView=new View(), rustBannerParticles=new View();
+    int checks, layouts, colors, heights, views;
+    void checkListViewScroll(){ checks++; }
+    void needLayout(boolean force){ if (force) layouts++; }
+    void updateHeaderBlurHeight(){ heights++; }
+    void updateHeaderBlurViews(){ views++; }
+    void updateHeaderButtonsColors(){ colors++; }
+    void updateRustBannerPlayback(){ playing=rustBannerActive; }
+""" + header_methods + media_methods + """
+    void exercise(ViewTreeObserver window){
+        contentView.window=window;
+        observeHeaderDraws(contentView);
+        contentView.attached=true;
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty()) throw new AssertionError("Preloaded tab retained a listener");
+        isPaused=false;
+        observeHeaderDraws(contentView);
+        observeHeaderDraws(contentView);
+        if (window.callbacks.size()!=1) throw new AssertionError("Duplicate header observer");
+        fixLayout(); fixLayout();
+        contentView.shown=false;
+        window.draw();
+        if (heights+checks+layouts+colors+views!=0) throw new AssertionError("Hidden profile did work");
+        contentView.shown=true;
+        window.draw(); window.draw();
+        if (heights!=2 || colors!=2 || views!=2 || checks!=1 || layouts!=1) throw new AssertionError("Lost or repeated layout");
+        setProfileMediaActive(false);
+        if (!giftsView.paused || !rustBannerParticles.paused || playing) throw new AssertionError("Hidden media still running");
+        isPaused=true;
+        observeHeaderDraws(null);
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty()) throw new AssertionError("Cancelled swipe leaked listener");
+        isPaused=false;
+        observeHeaderDraws(contentView);
+        setProfileMediaActive(true);
+        if (giftsView.paused || rustBannerParticles.paused || !playing) throw new AssertionError("Media remained paused");
+        var replacement=contentView.window=new ViewTreeObserver();
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty() || replacement.callbacks.size()!=1) throw new AssertionError("Window changed");
+        replacement.alive=false;
+        observeHeaderDraws(null);
+        replacement.draw();
+        isFinished=true;
+        contentView.window=window;
+        observeHeaderDraws(contentView);
+        if (!window.callbacks.isEmpty() || colors!=2) throw new AssertionError("Finished profile still updates");
+    }
+    public static void main(String[] args){
+        var window=new ViewTreeObserver();
+        for (int i=0;i<100;i++) new ProfileHeaderLifecycleTest().exercise(window);
+    }
+}
+"""
+
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
-    sources = []
+    sources = [str(movie_class), str(photo_class), str(gift_dir / "CGProfileMusicBeat.java")]
     for name, text in SOURCES.items():
         path = tmp / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -584,6 +1251,13 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
         sources.append(str(path))
     subprocess.run(["javac", "--release", "17", "-d", str(tmp / "classes"), *sources], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileBannerSurfaceTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerMovieTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "SettingsBannerStatusTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileMusicStateTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileGiftLayerTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileHeaderLifecycleTest"], check=True)
+    if "ProfileTransitionTextTest.java" in SOURCES:
+        subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileTransitionTextTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")
     if android_jar:
         # Compile the same production fields, constructor and drawing block against
@@ -595,7 +1269,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
         target.write_text(text)
         command = ["javac", "--release", "17", "-classpath", android_jar,
                    "-d", str(tmp / "android-classes"), str(target),
-                   str(tmp / "me/s0nd3r/rustgram/presence/RustPresenceSync.java")]
+                   str(movie_class), str(photo_class), str(tmp / "me/s0nd3r/rustgram/presence/RustPresenceSync.java")]
         print("Android API subset compile:", " ".join(command), flush=True)
         subprocess.run(command, check=True)
         print("Production banner block compiles against real android.jar; full ProfileActivity/APK not compiled here.")

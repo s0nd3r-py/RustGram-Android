@@ -742,13 +742,17 @@ public class AlertsCreator {
     }
 
     public static AlertDialog.Builder createLanguageAlert(LaunchActivity activity, final TLRPC.TL_langPackLanguage language) {
-        if (language == null) {
+        return createLanguageAlert(activity, language, false, null);
+    }
+
+    public static AlertDialog.Builder createLanguageAlert(LaunchActivity activity, final TLRPC.TL_langPackLanguage language, boolean ios, Runnable onApply) {
+        if (language == null || TextUtils.isEmpty(language.lang_code)) {
             return null;
         }
-        language.lang_code = language.lang_code.replace('-', '_').toLowerCase();
-        language.plural_code = language.plural_code.replace('-', '_').toLowerCase();
+        language.lang_code = language.lang_code.replace('-', '_').toLowerCase(Locale.ROOT);
+        language.plural_code = TextUtils.isEmpty(language.plural_code) ? "en" : language.plural_code.replace('-', '_').toLowerCase(Locale.ROOT);
         if (language.base_lang_code != null) {
-            language.base_lang_code = language.base_lang_code.replace('-', '_').toLowerCase();
+            language.base_lang_code = language.base_lang_code.replace('-', '_').toLowerCase(Locale.ROOT);
         }
 
         SpannableStringBuilder spanned;
@@ -756,7 +760,7 @@ public class AlertsCreator {
         AlertDialog.Builder builder = new AlertDialog.Builder(activity);
         LocaleController.LocaleInfo currentInfo = LocaleController.getInstance().getCurrentLocaleInfo();
         String str;
-        if (currentInfo.shortName.equals(language.lang_code)) {
+        if (!ios && currentInfo.shortName.equals(language.lang_code)) {
             builder.setTitle(LocaleController.getString(R.string.Language));
             str = LocaleController.formatString("LanguageSame", R.string.LanguageSame, language.name);
             builder.setNegativeButton(LocaleController.getString(R.string.OK), null);
@@ -774,32 +778,17 @@ public class AlertsCreator {
                     str = LocaleController.formatString("LanguageCustomAlert", R.string.LanguageCustomAlert, language.name, (int) Math.ceil(language.translated_count / (float) language.strings_count * 100));
                 }
                 builder.setPositiveButton(LocaleController.getString(R.string.Change), (dialogInterface, i) -> {
-                    String key;
-                    if (language.official) {
-                        key = "remote_" + language.lang_code;
+                    if (onApply != null) {
+                        onApply.run();
                     } else {
-                        key = "unofficial_" + language.lang_code;
+                        applyLanguage(activity, language, UserConfig.selectedAccount);
                     }
-                    LocaleController.LocaleInfo localeInfo = LocaleController.getInstance().getLanguageFromDict(key);
-                    if (localeInfo == null) {
-                        localeInfo = new LocaleController.LocaleInfo();
-                        localeInfo.name = language.native_name;
-                        localeInfo.nameEnglish = language.name;
-                        localeInfo.shortName = language.lang_code;
-                        localeInfo.baseLangCode = language.base_lang_code;
-                        localeInfo.pluralLangCode = language.plural_code;
-                        localeInfo.isRtl = language.rtl;
-                        if (language.official) {
-                            localeInfo.pathToFile = "remote";
-                        } else {
-                            localeInfo.pathToFile = "unofficial";
-                        }
-                    }
-                    LocaleController.getInstance().applyLanguage(localeInfo, true, false, false, true, UserConfig.selectedAccount, null);
-                    activity.rebuildAllFragments(true);
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
             }
+        }
+        if (ios) {
+            builder.setTitle(LocaleController.getString(R.string.LanguageTitle) + " · iOS");
         }
 
         spanned = new SpannableStringBuilder(replaceTags(str));
@@ -837,6 +826,23 @@ public class AlertsCreator {
         builder.setView(message);
 
         return builder;
+    }
+
+    public static void applyLanguage(LaunchActivity activity, TLRPC.TL_langPackLanguage language, int currentAccount) {
+        String key = language.official ? language.lang_code : "unofficial_" + language.lang_code;
+        LocaleController.LocaleInfo localeInfo = LocaleController.getInstance().getLanguageFromDict(key);
+        if (localeInfo == null) {
+            localeInfo = new LocaleController.LocaleInfo();
+            localeInfo.name = language.native_name;
+            localeInfo.nameEnglish = language.name;
+            localeInfo.shortName = language.lang_code;
+            localeInfo.baseLangCode = language.base_lang_code;
+            localeInfo.pluralLangCode = language.plural_code;
+            localeInfo.isRtl = language.rtl;
+            localeInfo.pathToFile = language.official ? "remote" : "unofficial";
+        }
+        LocaleController.getInstance().applyLanguage(localeInfo, true, false, false, true, currentAccount, null);
+        activity.rebuildAllFragments(true);
     }
 
     public static boolean checkSlowMode(Context context, int currentAccount, long did, boolean few) {

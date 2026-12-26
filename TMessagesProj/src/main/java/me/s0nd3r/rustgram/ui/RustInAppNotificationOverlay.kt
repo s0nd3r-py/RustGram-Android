@@ -287,7 +287,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         } else {
             BlurredBackgroundDrawableViewFactory(colorSource)
         }
-        factory.setLiquidGlassEffectAllowed(!InterfaceStyle.isMaterial())
+        factory.setLiquidGlassEffectAllowed(!InterfaceStyle.isModern())
         factory.setGlassEngine(engine)
         factory.setOutset(AndroidUtilities.dp(8f))
         glassEngine = engine
@@ -417,8 +417,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
     fun updateColors() {
         // This host survives style changes. Restore the iOS opt-in after a
-        // Material launch; the engine's effective settings gate it on every style.
-        if (!InterfaceStyle.isMaterial()) {
+        // Material You or MIUIX launch; the engine's effective settings gate it on every style.
+        if (!InterfaceStyle.isModern()) {
             glassDrawable?.setLiquidGlassEffectAllowed()
         }
         cardBgPaint.color = Theme.getColor(Theme.key_windowBackgroundWhite)

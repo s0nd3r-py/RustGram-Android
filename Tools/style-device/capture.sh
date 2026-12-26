@@ -102,7 +102,11 @@ last_checkpoint=''
 # Include the slower remaining stages and completed keyboard scenarios in one bound.
 probe_timeout=22m
 if [[ $viewport == android16 ]]; then probe_timeout=26m; fi
-timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
+ios_lang_args=()
+if [[ ${RUSTGRAM_VERIFY_IOS_LANG:-0} == 1 ]]; then ios_lang_args=(-e iosLang 1); fi
+ios_theme_args=()
+if [[ ${RUSTGRAM_VERIFY_IOS_THEME:-0} == 1 ]]; then ios_theme_args=(-e iosTheme 1); fi
+timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_lang_args[@]}" "${ios_theme_args[@]}" me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
     tee device-results/instrumentation.txt |
     tee device-results/status.txt |
     while IFS= read -r line; do
@@ -128,14 +132,53 @@ for phase in prepare verify; do
     grep -qx 'INSTRUMENTATION_CODE: -1' "device-results/restart-$phase.txt"
 done
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
-for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
-    {1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
+if [[ ${RUSTGRAM_VERIFY_IOS_LANG:-0} == 1 ]]; then
+    python3 - <<'PY'
+import json
+from pathlib import Path
+result = json.loads(Path('device-results/ios-lang-runtime.json').read_text())
+assert result.get('passed') is True, result
+PY
+    test -s device-results/ios-lang-dialog.png
+fi
+if [[ ${RUSTGRAM_VERIFY_IOS_THEME:-0} == 1 ]]; then
+    python3 - <<'PY'
+import json
+from pathlib import Path
+result = json.loads(Path('device-results/ios-theme-runtime.json').read_text())
+assert result.get('passed') is True and result.get('restored') is True, result
+assert result.get('preferencesUnchanged') is True and result.get('stagedFilesRemoved') is True, result
+fixtures = result.get('fixtures', [])
+assert len(fixtures) == 3, result
+transition = result.get('gradientTransition', {})
+assert transition.get('passed') is True and transition.get('gradientToSolid') is True, transition
+assert transition.get('clearedNativeShaders', 0) >= 2, transition
+night = result.get('nightPattern', {})
+zero = result.get('zeroPattern', {})
+assert night.get('intensity') == -34 and night.get('hasMask') is True, night
+assert zero.get('intensity') == 0 and zero.get('hasMask') is False and len(zero.get('angleSamples', [])) == 4, zero
+photo = result.get('cachedPhoto', {})
+assert photo.get('photoSlug') == 'bi4aC5DLQFMUAAAAxtTgH0UOmOU' and photo.get('photoCenter'), photo
+for fixture in fixtures + [transition, night, zero, photo]:
+    assert fixture.get('passed') is True, fixture
+    shots = fixture.get('screenshots', [])
+    assert len(shots) == 2, fixture
+    for name in shots:
+        assert Path(name).name == name and name.startswith('ios-theme-') and name.endswith('.png'), name
+        assert (Path('device-results') / name).stat().st_size > 0, name
+transition_shot = transition.get('transitionScreenshot')
+assert transition_shot == 'ios-theme-gradient-to-solid.png', transition
+assert (Path('device-results') / transition_shot).stat().st_size > 0
+PY
+fi
+for shot in {0,1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
+    {0,1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{0,1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
     {,dark-}3-{appearance-nested,appearance-tabs,appearance-messages,chat-overflow,chat-attachment} \
     {,dark-}3-{rust_auto,material_monochrome,material_mint}-{settings,chat}; do
     test -s "device-results/$shot.png"
 done
 for mode in '' dark-; do
-    for style in 1 3 2; do
+    for style in 0 1 3 2; do
         for page in ThemeActivity PrivacySettingsActivity NotificationsSettingsActivity DataSettingsActivity FiltersSetupActivity SessionsActivity LiteModeSettingsActivity LanguageSelectActivity; do
             for state in '' -scrolled; do
                 test -s "device-results/${mode}${style}-telegram-${page}${state}.png"

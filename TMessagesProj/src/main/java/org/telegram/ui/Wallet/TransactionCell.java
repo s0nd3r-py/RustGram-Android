@@ -86,6 +86,10 @@ public class TransactionCell extends FrameLayout implements Theme.Colorable {
     private final Drawable giftDrawable;
     private final WalletTransactionAmountView transactionAmount;
     private final Paint pendingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private android.graphics.LinearGradient pendingShimmerShader;
+    private final android.graphics.Matrix pendingShimmerMatrix = new android.graphics.Matrix();
+    private int pendingShimmerBlue;
+    private float pendingShimmerBand = -1f;
     private final Path avatarCutout = new Path();
     private final GradientDrawable rowBackground = new GradientDrawable();
     private float pendingProgress;
@@ -749,9 +753,16 @@ public class TransactionCell extends FrameLayout implements Theme.Colorable {
         final float wave = (time % 1600) / 1600f;
         final float band = getWidth() * .5f;
         final float x = -band + wave * (getWidth() + 2 * band);
-        pendingPaint.setShader(new LinearGradient(x - band / 2, 0, x + band / 2, 0,
-                new int[]{blue & 0x00ffffff, blue, 0xFF8FE6FF, blue & 0x00ffffff},
-                new float[]{0f, .45f, .6f, 1f}, Shader.TileMode.CLAMP));
+        if (pendingShimmerShader == null || pendingShimmerBlue != blue || pendingShimmerBand != band) {
+            pendingShimmerBlue = blue;
+            pendingShimmerBand = band;
+            pendingShimmerShader = new LinearGradient(-band / 2, 0, band / 2, 0,
+                    new int[]{blue & 0x00ffffff, blue, 0xFF8FE6FF, blue & 0x00ffffff},
+                    new float[]{0f, .45f, .6f, 1f}, Shader.TileMode.CLAMP);
+        }
+        pendingShimmerMatrix.setTranslate(x, 0);
+        pendingShimmerShader.setLocalMatrix(pendingShimmerMatrix);
+        pendingPaint.setShader(pendingShimmerShader);
         pendingPaint.setAlpha(Math.round(150 * p * (float) Math.sin(wave * Math.PI)));
         pendingPaint.setStrokeWidth(dp(1.5f));
         canvas.drawRoundRect(dp(1), dp(1), getWidth() - dp(1), getHeight() - dp(1), dp(16), dp(16), pendingPaint);

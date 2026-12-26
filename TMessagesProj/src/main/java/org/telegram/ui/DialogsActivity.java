@@ -291,7 +291,6 @@ import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 import uz.unnarsx.cherrygram.core.ui.folders.FoldersHelper;
 import uz.unnarsx.cherrygram.core.ui.mainTabs.MainTabsManager;
 import uz.unnarsx.cherrygram.misc.Constants;
@@ -378,6 +377,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public class ViewPage extends FrameLayout {
+        private final me.s0nd3r.rustgram.cosmetics.CosmeticsViewport cosmeticsViewport = new me.s0nd3r.rustgram.cosmetics.CosmeticsViewport();
         public int pageAdditionalOffset;
         public DialogsRecyclerView listView;
         public RecyclerListViewScroller scroller;
@@ -906,6 +906,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private final float[] topBlurRadii = new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f};
         private float topBlurCornerRadius = 0f;
         private final Paint topBlurCornerFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint topBlurCornerScrimPaint = new Paint();
+        private int lastTopBlurScrimColor;
+        private int lastTopBlurScrimAlpha;
         private float topBlurFadeRadius;
         private final android.graphics.Path topBlurCornerRegions = new android.graphics.Path();
 
@@ -934,6 +937,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 canvas.clipPath(topBlurCornerRegions);
                 canvas.saveLayer(cx - radius, y, cx + radius, y + radius, null);
                 iBlur3SourceGlassFrosted.draw(canvas, cx - radius, y, cx + radius, y + radius);
+                if (lastTopBlurScrimAlpha > 0) {
+                    topBlurCornerScrimPaint.setColor(lastTopBlurScrimColor);
+                    topBlurCornerScrimPaint.setAlpha(Math.min(255, (int) (lastTopBlurScrimAlpha * 0.85f)));
+                    canvas.drawRect(cx - radius, y, cx + radius, y + radius, topBlurCornerScrimPaint);
+                }
                 canvas.translate(cx, y);
                 canvas.drawCircle(0, 0, radius, topBlurCornerFadePaint);
                 canvas.restore();
@@ -1003,8 +1011,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             drawBlurRect(canvas, y, rectTmp, blurScrimPaint, true);
         }
 
+        private final me.s0nd3r.rustgram.ui.styles.MiuixTopFade miuixTopFade =
+                new me.s0nd3r.rustgram.ui.styles.MiuixTopFade();
+        private Object topBarGlass;
+
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
             if (top) {
+                lastTopBlurScrimColor = blurScrimPaint.getColor();
+                lastTopBlurScrimAlpha = blurScrimPaint.getAlpha();
                 updateTopBlurClipPath(rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom);
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canBlurChatHeader() || iBlur3SourceGlassFrosted == null) {
@@ -1020,15 +1034,51 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
 
             final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();
+            if (top && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && canvas.isHardwareAccelerated()
+                    && !me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix()
+                    && !me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()
+                    && org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer.isAvailable()) {
+                if (topBarGlass == null) {
+                    topBarGlass = new org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer();
+                }
+                final org.telegram.utils.glass.source.GlassSource glassSource =
+                        iBlur3SourceGlass != null ? iBlur3SourceGlass : iBlur3SourceGlassFrosted;
+                final int tintColor = androidx.core.graphics.ColorUtils.setAlphaComponent(
+                        blurScrimPaint.getColor(), isThemeLight ? 178 : 168);
+                final boolean drawn = ((org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer) topBarGlass).draw(
+                        canvas,
+                        glassSource,
+                        rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom,
+                        y,
+                        topBlurCornerRadius,
+                        tintColor,
+                        dp(22),
+                        dp(18),
+                        0.10f,
+                        isThemeLight ? 0.45f : 0.05f,
+                        0.55f
+                );
+                if (drawn) {
+                    return;
+                }
+            }
+
             int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;
             canvas.save();
             if (top && topBlurCornerRadius > 0.5f) {
                 canvas.clipPath(topBlurClipPath);
             }
+            final boolean fade = top && !rectTmp.isEmpty() && canvas.isHardwareAccelerated()
+                    && me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix();
+            final int layer = fade ? miuixTopFade.begin(canvas, rectTmp) : 0;
             canvas.save();
             canvas.translate(0, -y);
             iBlur3SourceGlassFrosted.draw(canvas, rectTmp.left, rectTmp.top + y, rectTmp.right, rectTmp.bottom + y);
             canvas.restore();
+            if (fade) {
+                miuixTopFade.end(canvas, rectTmp, layer);
+            }
 
             final int oldScrimAlpha = blurScrimPaint.getAlpha();
             blurScrimPaint.setAlpha(blurAlpha);
@@ -1040,6 +1090,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         @Override
         protected void dispatchDraw(Canvas canvas) {
             actionBarDefaultPaint.setColor(getThemedColor(me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()
+                    || Theme.hasThemeKey(Theme.key_chats_listBackground)
                     ? Theme.key_glass_targetMainTopPanel : Theme.key_windowBackgroundWhite));
             if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
                 invalidateScrollY = false;
@@ -1218,7 +1269,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             if (!hasMainTabs && communityId == 0) {
-                AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
+                AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_chats_listBackground), navigationBarHeight);
             }
             wasDrawn = true;
         }
@@ -1713,6 +1764,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (statusDrawable != null) {
                 statusDrawable.detach();
             }
+            if (topBarGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ((org.telegram.ui.Components.blur3.LiquidGlassTopBarRenderer) topBarGlass).discard();
+            }
         }
 
         /** RustGram start */
@@ -2097,7 +2151,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (drawMovingViewsOverlayed()) {
-                paint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                paint.setColor(getThemedColor(Theme.key_chats_itemBackground));
                 for (int i = 0; i < getChildCount(); i++) {
                     View view = getChildAt(i);
 
@@ -2563,7 +2617,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         return 0;
                     }
                     movingView = (DialogCell) viewHolder.itemView;
-                    ThemeBind.backgroundColor(movingView, Theme.key_windowBackgroundWhite, DialogsActivity.this.getResourceProvider());
+                    ThemeBind.backgroundColor(movingView, Theme.key_chats_itemBackground, DialogsActivity.this.getResourceProvider());
                     swipeFolderBack = false;
                     return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
                 } else {
@@ -2588,7 +2642,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         dialogCell.setSliding(false);
                     } else {
                         dialogCell.setSliding(true);
-                        return makeMovementFlags(0, ItemTouchHelper.LEFT);
+                        return makeMovementFlags(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
                     }
                 }
             }
@@ -2648,6 +2702,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
                 TLRPC.Dialog dialog = getMessagesController().dialogs_dict.get(dialogId);
                 if (dialog == null) {
+                    return;
+                }
+
+                if (direction == ItemTouchHelper.RIGHT && !getMessagesController().isPromoDialog(dialogId, false) && folderId == 0) {
+                    ArrayList<Long> selectedDialogs = new ArrayList<>();
+                    selectedDialogs.add(dialogId);
+                    canReadCount = dialog.unread_count > 0 || dialog.unread_mark ? 1 : 0;
+                    performSelectedDialogsAction(selectedDialogs, canReadCount > 0 ? read : pin, true, false);
                     return;
                 }
 
@@ -2836,7 +2898,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public DialogsActivity(Bundle args) {
         super(args);
 
-        iBlur3SourceColor = glassEngine.createThemedColorSource(() -> getThemedColor(Theme.key_windowBackgroundWhite));
+        iBlur3SourceColor = glassEngine.createThemedColorSource(() -> getThemedColor(Theme.key_chats_listBackground));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
 
@@ -3040,14 +3102,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (getMessagesController().savedViewAsChats) {
             getMessagesController().getSavedMessagesController().preloadDialogs(true);
-        }
-
-        if (getUserConfig() != null) {
-            FirebaseCrashlyticsHelper.INSTANCE.updateUser(getUserConfig().getCurrentUser());
-
-            if (CherrygramCoreConfig.INSTANCE.getCheckContent() && getContext() != null) {
-                FirebaseCrashlyticsHelper.INSTANCE.logToCrashlytics(getContext(), getUserConfig().clientUserId);
-            }
         }
 
         if (communityId != 0) {
@@ -4187,6 +4241,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         ContentView contentView = new ContentView(context);
         fragmentView = contentView;
+        ThemeBind.backgroundColor(contentView, Theme.key_chats_listBackground, getResourceProvider());
 
         final PointF tmpPoint = new PointF();
         iBlur3Capture = (canvas, position) -> {
@@ -4695,20 +4750,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
                     viewPage.dialogsItemAnimator.onListScroll(-dy);
-                    int firstVisiblePosition = -1;
-                    int lastVisiblePosition = -1;
-                    for (int i = 0; i < recyclerView.getChildCount(); i++) {
-                        int position = recyclerView.getChildAdapterPosition(recyclerView.getChildAt(i));
-                        if (position >= 0) {
-                            if (lastVisiblePosition == -1 || position > lastVisiblePosition) {
-                                lastVisiblePosition = position;
-                            }
-                            if (firstVisiblePosition == -1 || position < firstVisiblePosition) {
-                                firstVisiblePosition = position;
-                            }
-                        }
-                    }
-                    checkListLoad(viewPage);
+                    // This callback only needs the first visible position. Query it directly instead
+                    // of scanning every attached child to recompute both endpoints.
+                    int firstVisiblePosition = viewPage.layoutManager.findFirstVisibleItemPosition();
+                    int lastVisiblePosition = viewPage.layoutManager.findLastVisibleItemPosition();
+                    checkListLoad(viewPage, firstVisiblePosition, lastVisiblePosition);
                     invalidateScrollY = true;
                     if (fragmentView != null) {
                         fragmentView.invalidate();
@@ -4894,7 +4940,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         topBubblesFadeView = new DialogsActivityTopBubblesFadeView(context);
-        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        topBubblesFadeView.setColor(Theme.getColor(Theme.key_chats_listBackground));
         contentView.addView(topBubblesFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 100, Gravity.TOP));
 
         searchViewPagerIndex = contentView.getChildCount();
@@ -6056,7 +6102,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public boolean isPremiumRestoreHintVisible() {
         /*if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && folderId == 0 && communityId == 0) {
-            return MessagesController.getInstance(currentAccount).pendingSuggestions.contains("PREMIUM_RESTORE") && !getUserConfig().isPremium() && MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount(false) != null;
+            return MessagesController.getInstance(currentAccount).pendingSuggestions.contains("PREMIUM_RESTORE") && !getUserConfig().isPremium() && MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount() != null;
         }*/
         return false;
     }
@@ -6071,7 +6117,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public boolean isPremiumHintVisible() {
         /*if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && folderId == 0 && communityId == 0) {
             if (MessagesController.getInstance(currentAccount).pendingSuggestions.contains("PREMIUM_UPGRADE") && getUserConfig().isPremium() || MessagesController.getInstance(currentAccount).pendingSuggestions.contains("PREMIUM_ANNUAL") && !getUserConfig().isPremium()) {
-                if (UserConfig.getInstance(currentAccount).isPremium() ? !BuildVars.useInvoiceBilling() && MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount(true) != null : MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount(false) != null) {
+                if (!getUserConfig().isPremium() && MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount() != null) {
                     isPremiumHintUpgrade = MessagesController.getInstance(currentAccount).pendingSuggestions.contains("PREMIUM_UPGRADE");
                     return true;
                 }
@@ -6469,7 +6515,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             });
             dialogsHintCell.setText(
                     AndroidUtilities.replaceSingleTag(
-                            LocaleController.formatString(R.string.RestorePremiumHintTitle, MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount(false)),
+                            LocaleController.formatString(R.string.RestorePremiumHintTitle, MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount()),
                             Theme.key_windowBackgroundWhiteValueText,
                             AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
                             null
@@ -6487,7 +6533,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             });
             dialogsHintCell.setText(
                     AndroidUtilities.replaceSingleTag(
-                            LocaleController.formatString(isPremiumHintUpgrade ? R.string.SaveOnAnnualPremiumTitle : R.string.UpgradePremiumTitle, MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount(false)),
+                            LocaleController.formatString(isPremiumHintUpgrade ? R.string.SaveOnAnnualPremiumTitle : R.string.UpgradePremiumTitle, MediaDataController.getInstance(currentAccount).getPremiumHintAnnualDiscount()),
                             Theme.key_windowBackgroundWhiteValueText,
                             AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
                             null
@@ -7348,6 +7394,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void endListViews() {
+        if (viewPages != null) {
+            for (ViewPage page : viewPages) if (page != null) page.cosmeticsViewport.stop();
+        }
         AndroidUtilities.cancelRunOnUIThread(listViewTick);
         listViews.moved();
     }
@@ -7357,6 +7406,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         super.onResume();
         updateGhostButton();
         listViewTick();
+        if (viewPages != null) {
+            for (ViewPage page : viewPages) if (page != null) page.cosmeticsViewport.start(currentAccount, page.listView, true);
+        }
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }
@@ -7496,7 +7548,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         }
                     }
                 })
-                .setNegativeButton(getString(R.string.ContactsPermissionAlertNotNow), (dialog, which) -> MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askedAboutFSILockscreen", true).commit())
+                .setNegativeButton(getString(R.string.ContactsPermissionAlertNotNow), (dialog, which) -> MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askedAboutFSILockscreen", true).apply())
                 .create());
         }
         showFiltersHint();
@@ -15180,12 +15232,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         floatingButtonStories.updateColors();
                     }
 
-                    iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                    iBlur3SourceColor.setColor(getThemedColor(Theme.key_chats_listBackground));
                     if (topPanelLayout != null) {
                         topPanelLayout.updateColors();
                     }
                     if (topBubblesFadeView != null) {
-                        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        topBubblesFadeView.setColor(Theme.getColor(Theme.key_chats_listBackground));
                     }
                     if (fragmentContextView != null) {
                         fragmentContextView.updateColors();

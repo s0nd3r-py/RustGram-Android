@@ -14,45 +14,31 @@
 
 package uz.unnarsx.cherrygram.preferences;
 
-import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
-import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.View;
-import android.widget.LinearLayout;
+
+import org.telegram.messenger.R;
+import org.telegram.ui.Components.UItem;
+import org.telegram.ui.Components.UniversalAdapter;
 
 import java.util.ArrayList;
 
-import me.s0nd3r.rustgram.presence.RemoteBadgeInfo;
-import me.s0nd3r.rustgram.presence.RustPresenceSync;
-import org.telegram.messenger.MessagesController;
-import org.telegram.messenger.NotificationCenter;
-import org.telegram.messenger.R;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.ui.ActionBar.AlertDialog;
-import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.BulletinFactory;
-import org.telegram.ui.Components.EditTextBoldCursor;
-import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.UItem;
-import org.telegram.ui.Components.UniversalAdapter;
+import kotlin.Unit;
+import me.s0nd3r.rustgram.cosmetics.PricingConfig;
+import me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager;
+import me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
-import uz.unnarsx.cherrygram.donates.SupporterBadgeSheet;
 import uz.unnarsx.cherrygram.misc.Constants;
-import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
-public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements NotificationCenter.NotificationCenterDelegate {
-
-    private final int heroRow = 1;
-    private final int starsSupportRow = 2;
-    private final int giftSupportRow = 3;
-    private final int nftSupportRow = 4;
-    private final int claimStarsRow = 5;
-    private final int claimGiftRow = 6;
-    private final int claimNftRow = 7;
-    private final int removeBadgeRow = 8;
-    private me.s0nd3r.rustgram.presence.RemoteBadgeInfo lastRenderedBadge;
+public class DonatesPreferencesEntry extends BaseCGPreferencesEntry {
+    private static final int CHANNEL = 2;
+    private static final int RETRY = 3;
+    private static final int VERIFY = 5;
+    private PricingConfig prices;
+    private boolean loading;
+    private int generation;
 
     @SuppressWarnings("unused")
     public DonatesPreferencesEntry forceShowDonates(boolean force) {
@@ -70,124 +56,80 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
     }
 
     @Override
-    public boolean onFragmentCreate() {
-        getNotificationCenter().addObserver(this, NotificationCenter.updateInterfaces);
-        TLRPC.User me = getUserConfig().getCurrentUser();
-        lastRenderedBadge = me != null ? RustPresenceSync.getCachedBadge(me.id) : null;
-        RustPresenceSync.refreshSelfBadgeAsync(currentAccount);
-        return super.onFragmentCreate();
-    }
-
-    @Override
-    public void onFragmentDestroy() {
-        super.onFragmentDestroy();
-        getNotificationCenter().removeObserver(this, NotificationCenter.updateInterfaces);
-    }
-
-    @Override
-    public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.updateInterfaces && listView != null && listView.adapter != null) {
-            TLRPC.User me = getUserConfig().getCurrentUser();
-            me.s0nd3r.rustgram.presence.RemoteBadgeInfo cur = me != null ? RustPresenceSync.getCachedBadge(me.id) : null;
-            if (!java.util.Objects.equals(lastRenderedBadge, cur)) {
-                lastRenderedBadge = cur;
-                listView.adapter.update(true);
-            }
+    public void onResume() {
+        super.onResume();
+        if (RustCosmeticsManager.isEnabled()) {
+            RustCosmeticsManager.prepareAccount(currentAccount);
+            loadPrices();
+        } else {
+            prices = null;
+            updateRows(false);
         }
+    }
+
+    @Override
+    public void onPause() {
+        generation++;
+        loading = false;
+        super.onPause();
+    }
+
+    private void loadPrices() {
+        if (loading || !RustCosmeticsManager.isEnabled()) return;
+        int request = ++generation;
+        long uid = getUserConfig().getClientUserId();
+        loading = true;
+        prices = null;
+        updateRows(false);
+        RustCosmeticsManager.refreshCatalog(ready -> {
+            if (request == generation && !isFinished && !isPaused() && uid == getUserConfig().getClientUserId()) {
+                loading = false;
+                if (ready) prices = RustCosmeticsManager.INSTANCE.getCurrentCatalog().getPricing();
+                refreshStatus();
+            }
+            return Unit.INSTANCE;
+        });
+    }
+
+    private Unit refreshStatus() {
+        if (!isFinished && !isPaused()) updateRows(false);
+        return Unit.INSTANCE;
     }
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
-        items.add(SettingsHelper.asTextDetail(
-                starsSupportRow,
-                R.drawable.filled_star_plus,
-                getString(R.string.RG_Support_Stars_Title),
-                getString(R.string.RG_Support_Stars_Desc)
-        ));
-        items.add(SettingsHelper.asTextDetail(
-                giftSupportRow,
-                R.drawable.msg_gift_premium,
-                getString(R.string.RG_Support_Gift_Title),
-                getString(R.string.RG_Support_Gift_Desc)
-        ));
-        items.add(SettingsHelper.asTextDetail(
-                nftSupportRow,
-                R.drawable.menu_gift,
-                getString(R.string.RG_Support_Nft_Title),
-                getString(R.string.RG_Support_Nft_Desc)
-        ));
-        items.add(UItem.asShadow(getString(R.string.RG_Support_Hero_Desc)));
+        items.add(UItem.asButton(CHANNEL, R.drawable.msg_channel, getString(R.string.ViewChannel),
+                "@" + Constants.CG_CHANNEL_USERNAME));
+        if (!RustCosmeticsManager.isEnabled()) {
+            items.add(UItem.asShadow(getString(R.string.RG_CosmeticsChannel)));
+            return;
+        }
+        if (prices != null) {
+            items.add(UItem.asShadow(formatString(R.string.RG_CosmeticsReaction, prices.getReactionStarsMin()) + "\n"
+                    + formatString(R.string.RG_CosmeticsGift, prices.getGiftStarsMin()) + "\n"
+                    + formatString(R.string.RG_CosmeticsNft, prices.getNftFloorStarsMin()) + "\n\n"
+                    + formatString(R.string.RG_CosmeticsHelp, prices.getMinUahEquivalent())));
+        } else if (loading) {
+            items.add(UItem.asShadow(getString(R.string.Loading)));
+        } else {
+            items.add(UItem.asShadow(getString(R.string.RG_CosmeticsQuoteUnavailable)));
+            items.add(UItem.asButton(RETRY, R.drawable.msg_retry_solar, getString(R.string.Retry)));
+        }
+        items.add(UItem.asButton(VERIFY, R.drawable.filled_star_plus, getString(R.string.RG_CosmeticsSupport),
+                RustCosmeticsManager.isSelfPro(currentAccount) ? getString(R.string.RG_CosmeticsActive) : "")
+                .slug("verifySupport"));
+        items.add(UItem.asShadow(null));
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.id == starsSupportRow || item.id == giftSupportRow || item.id == nftSupportRow) {
-            MessagesController.getInstance(currentAccount).openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
+        if (item.id == VERIFY) {
+            RustCosmeticsSheets.showSupportSheet(this, this::refreshStatus);
+        } else if (item.id == RETRY) {
+            loadPrices();
+        } else if (item.id == CHANNEL) {
+            getMessagesController().openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
         }
-    }
-
-    private void showClaimDialog(String tier, String method, String title) {
-        if (getParentActivity() == null) return;
-        Theme.ResourcesProvider rp = getResourceProvider();
-        LinearLayout box = new LinearLayout(getParentActivity());
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(22), dp(8), dp(22), dp(4));
-
-        EditTextBoldCursor edit = new EditTextBoldCursor(getParentActivity());
-        edit.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        edit.setHint(getString(R.string.RG_Support_Claim_Dialog_Hint));
-        edit.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint, rp));
-        edit.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, rp));
-        edit.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack, rp));
-        edit.setCursorSize(dp(20));
-        edit.setSingleLine(true);
-        edit.setBackground(Theme.createEditTextDrawable(getParentActivity(), true));
-        box.addView(edit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46));
-
-        new AlertDialog.Builder(getParentActivity(), rp)
-                .setTitle(title)
-                .setView(box)
-                .setPositiveButton(getString(R.string.OK), (d, w) -> {
-                    String rawInput = edit.getText() != null ? edit.getText().toString().trim() : "";
-                    String ref = rawInput.contains("t.me/") ? rawInput : "";
-                    String note = ref.isEmpty() ? rawInput : "";
-                    RustPresenceSync.claimSupporterBadgeAsync(currentAccount, tier, method, ref, note, (ok, badge) -> {
-                        if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
-                        if (ok && badge != null) {
-                            BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.RG_Support_Claim_Success)).show();
-                            if (listView != null && listView.adapter != null) {
-                                listView.adapter.update(true);
-                            }
-                        } else {
-                            BulletinFactory.of(this).createSimpleBulletin(R.raw.error, getString(R.string.RG_Support_Claim_Failed)).show();
-                        }
-                        return kotlin.Unit.INSTANCE;
-                    });
-                })
-                .setNegativeButton(getString(R.string.Cancel), null)
-                .show();
-    }
-
-    private String badgeDescription(RemoteBadgeInfo badge) {
-        if (badge == null) {
-            return getString(R.string.RG_Badge_Support_Action);
-        }
-        String description;
-        switch (badge.getTier()) {
-            case "nft":
-                description = getString(R.string.RG_Badge_Reason_Nft);
-                break;
-            case "stars":
-                description = getString(R.string.RG_Badge_Reason_Stars);
-                break;
-            case "gift":
-                description = getString(R.string.RG_Badge_Reason_Gift);
-                break;
-            default:
-                description = getString(R.string.RG_Badge_Reason_Supporter);
-                break;
-        }
-        return TextUtils.isEmpty(badge.getNote()) ? description : description + " · " + badge.getNote();
     }
 }

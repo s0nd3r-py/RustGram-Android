@@ -102,7 +102,7 @@ public final class RustTypingEffect {
         text.setSpan(reveal, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ValueAnimator nextAnimator = ValueAnimator.ofFloat(0f, 1f);
         animator = nextAnimator;
-        nextAnimator.setDuration(300);
+        nextAnimator.setDuration(450);
         nextAnimator.addUpdateListener(value -> { if (animator == value) tick(); });
         nextAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -175,13 +175,14 @@ public final class RustTypingEffect {
         final float initialAlpha;
 
         Reveal(int style) {
-            duration = style == 2 ? 240 : style == 3 ? 280 : 180;
-            initialAlpha = style == 2 ? .55f : style == 3 ? .72f : .35f;
+            duration = style == 2 ? 380 : style == 3 ? 420 : 320;
+            initialAlpha = style == 2 ? .12f : style == 3 ? .18f : .08f;
         }
 
         @Override public void updateDrawState(TextPaint paint) {
             float t = Math.min(1f, (SystemClock.uptimeMillis() - started) / (float) duration);
-            float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+            float inv = 1f - t;
+            float eased = 1f - inv * inv;
             paint.setAlpha(Math.round(paint.getAlpha() * (initialAlpha + (1f - initialAlpha) * eased)));
         }
     }

@@ -37,7 +37,6 @@ import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
 
 import org.json.JSONObject;
-import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
@@ -57,8 +56,6 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramExperimentalConfig;
 import uz.unnarsx.cherrygram.core.memory.MemoryMonitor;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
 import uz.unnarsx.cherrygram.misc.widgets.KaboomWidget;
 
@@ -263,21 +260,6 @@ public class ApplicationLoader extends Application {
 
         SharedConfig.loadConfig();
         hasPlayServices = checkPlayServices();
-        /*if (!CherrygramCoreConfig.isPlayStoreBuild()) {
-            Continuation<Object> suspendResult = new Continuation<>() {
-                @NonNull
-                @Override
-                public CoroutineContext getContext() {
-                    return EmptyCoroutineContext.INSTANCE;
-                }
-
-                @Override
-                public void resumeWith(@NonNull Object o) {
-
-                }
-            };
-            KotlinFragmentsManager.INSTANCE.checkConnection(suspendResult);
-        }*/
         SharedPrefsHelper.init(applicationContext);
         final int activeAccount = UserConfig.selectedAccount;
         UserConfig.getInstance(activeAccount).loadConfig();
@@ -320,7 +302,6 @@ public class ApplicationLoader extends Application {
             DownloadController.getInstance(a);
         }
         app.initPushServices();
-        BillingController.getInstance().startConnection();
         app.initCG();
         AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
                 () -> {
@@ -394,7 +375,7 @@ public class ApplicationLoader extends Application {
         try {
             ConnectionsManager.native_setJava(false);
         } catch (UnsatisfiedLinkError error) {
-            FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(error);
+            org.telegram.messenger.FileLog.e(error, false);
 //            throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
         }
         new ForegroundDetector(this) {
@@ -841,7 +822,6 @@ public class ApplicationLoader extends Application {
 
     private void initCG() {
         KaboomWidget.forceUpdateKaboomWidgets(applicationContext);
-        FirebaseAnalyticsHelper.INSTANCE.init(applicationContext);
         if (CherrygramChatsConfig.INSTANCE.getMuteSystemSounds()) {
             AudioEnhance.recoverSystemSounds(applicationContext);
         }

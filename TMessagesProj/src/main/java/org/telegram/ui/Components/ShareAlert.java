@@ -265,6 +265,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         private Paint paint;
         private RectF rect;
         private int lastColor;
+        private int lastWidth;
 
         public SwitchView(Context context) {
             super(context);
@@ -294,7 +295,9 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
 
                     int color0 = AndroidUtilities.getOffsetColor(color01, color11, getTranslationX() / getMeasuredWidth(), 1.0f);
                     int color1 = AndroidUtilities.getOffsetColor(color02, color12, getTranslationX() / getMeasuredWidth(), 1.0f);
-                    if (color0 != lastColor) {
+                    if (color0 != lastColor || lastWidth != getMeasuredWidth()) {
+                        lastColor = color0;
+                        lastWidth = getMeasuredWidth();
                         linearGradient = new LinearGradient(0, 0, getMeasuredWidth(), 0, new int[]{color0, color1}, null, Shader.TileMode.CLAMP);
                         paint.setShader(linearGradient);
                     }

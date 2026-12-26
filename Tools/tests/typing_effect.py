@@ -157,10 +157,10 @@ public class TypingEffectTest {
    check(host.text.spans.size()==2,"Rapid input cancelled previous character");
    check(alpha(first)>initial,"Previous character restarted");
    int previous=alpha(first);
-   int duration=style==2?240:style==3?280:180;
+   int duration=style==2?380:style==3?420:320;
    for(int t=61;t<=duration;t++){SystemClock.now=t;int next=alpha(first);check(next>=previous,"Non-monotonic fade");previous=next;}
    int updates=host.text.updates;ValueAnimator.last.step();check(host.text.updates>updates,"Hardware text cache not refreshed");check(host.text.spans.size()==1,"Premature cleanup of later character");
-   SystemClock.now=400;ValueAnimator.last.step();check(host.text.spans.isEmpty(),"Spans leaked after completion");
+   SystemClock.now=520;ValueAnimator.last.step();check(host.text.spans.isEmpty(),"Spans leaked after completion");
    int[] draws={0};effect.draw(new android.graphics.Canvas(),()->draws[0]++);check(draws[0]==1,"Editor drawn repeatedly");
     host.text.text="abc";host.text.composing=true;effect.inserted(2,0,1);host.flush();
     check(host.text.spans.size()==1&&host.text.composing&&host.text.text.equals("abc"),"Composing append changed IME/text or did not animate");effect.stop();
@@ -190,7 +190,7 @@ public class TypingEffectTest {
     RustChatEffectsConfig.setTypingStyle(style);ValueAnimator.scale=.5f;SystemClock.now=0;
     EditText scaled=new EditText();RustTypingEffect scaledEffect=new RustTypingEffect(scaled);
     scaled.text.text="a";scaledEffect.inserted(0,0,1);scaled.flush();ValueAnimator old=ValueAnimator.last;
-    CharacterStyle fading=(CharacterStyle)scaled.text.spans.keySet().iterator().next();SystemClock.now=150;
+    CharacterStyle fading=(CharacterStyle)scaled.text.spans.keySet().iterator().next();SystemClock.now=225;
     check(alpha(fading)<255,"Regression did not exercise unfinished wall-clock fade");old.step();
     check(scaled.text.spans.isEmpty()&&!old.running,"Natural scaled end left partial opacity span");
     scaled.text.text="ab";scaledEffect.inserted(1,0,1);scaled.flush();ValueAnimator current=ValueAnimator.last;

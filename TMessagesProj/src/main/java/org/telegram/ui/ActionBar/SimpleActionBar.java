@@ -859,9 +859,11 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
         final float menuWidth = menu != null && menu.getVisibility() != GONE ? menu.getTargetPillWidth() : 0;
         final float doneSpace = getDoneButtonSpace(true);
+        final int rightInset = menuWidth > 0 || doneSpace > 0 ? (int) (menuWidth + doneSpace) + dp(10 + 14) : dp(16);
         int titleSide = Math.max(hasBack ? dp(70) : dp(20), menuWidth > 0 || doneSpace > 0 ? (int) (menuWidth + doneSpace) + dp(10 + 14) : 0);
         titleSide = Math.max(titleSide, titleMinSideInset);
         titleLayout.setSideInset(titleSide);
+        titleLayout.setRightInset(rightInset);
         titleLayout.setLeftInset(hasBack ? dp(64) : dp(18));
         setMargins(titleLayout, 0, rowTop, 0);
         titleLayout.getLayoutParams().height = rowHeight;
@@ -2303,6 +2305,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             view.setDrawablePadding(dp(4));
             view.setPadding(0, dp(8), 0, dp(8));
             view.setRightDrawableTopPadding(-dp(1));
+            view.setScrollNonFitText(true);
             titleViews[i] = view;
             if (arrow != TITLE_ARROW_NONE) {
                 applyArrow(i);
@@ -2439,7 +2442,10 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             final int width = MeasureSpec.getSize(widthMeasureSpec);
             final int height = MeasureSpec.getSize(heightMeasureSpec);
-            final int available = Math.max(0, width - sideInset * 2);
+            final boolean leftAligned = me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix() || getCenterTitleFactor() < 0.01f;
+            final int available = leftAligned
+                ? Math.max(0, width - Math.max(leftInset, dp(18)) - rightInset)
+                : Math.max(0, width - sideInset * 2);
             for (SimpleTextView view : titleViews) {
                 if (view != null && view.getVisibility() != GONE) {
                     view.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST),
@@ -2506,6 +2512,14 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
         /** Cherrygram start */
         private int leftInset;
+        private int rightInset;
+
+        void setRightInset(int value) {
+            if (rightInset != value) {
+                rightInset = value;
+                requestLayout();
+            }
+        }
 
         void setLeftInset(int value) {
             if (leftInset != value) {

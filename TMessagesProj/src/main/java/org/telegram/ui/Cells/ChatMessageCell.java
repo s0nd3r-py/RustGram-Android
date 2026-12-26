@@ -38,7 +38,6 @@ import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.CornerPathEffect;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -70,9 +69,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.CharacterStyle;
 import android.text.style.ClickableSpan;
-import android.text.style.DynamicDrawableSpan;
 import android.text.style.LeadingMarginSpan;
-import android.text.style.StrikethroughSpan;
 import android.text.style.URLSpan;
 import android.util.Pair;
 import android.util.Property;
@@ -111,7 +108,6 @@ import org.telegram.messenger.BotForumHelper;
 import org.telegram.messenger.BotInlineKeyboard;
 import org.telegram.messenger.ChatMessageSharedResources;
 import org.telegram.messenger.ChatObject;
-import org.telegram.utils.code.highlight.CodeHighlighting;
 import org.telegram.utils.file.pkpass.PkPass;
 import org.telegram.utils.file.pkpass.PkPassCard;
 import org.telegram.utils.file.pkpass.PkPassLoader;
@@ -147,8 +143,6 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.WebFile;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.utils.Choreographer60FpsContent;
-import org.telegram.messenger.utils.CountdownTimer;
-import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.messenger.video.OldVideoPlayerRewinder;
@@ -174,15 +168,12 @@ import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.AnimationProperties;
 import org.telegram.ui.Components.AudioVisualizerDrawable;
 import org.telegram.ui.Components.AvatarDrawable;
-import org.telegram.ui.Components.AvatarsDrawable;
-import org.telegram.ui.Components.BackgroundGradientDrawable;
 import org.telegram.ui.Components.ButtonBounce;
 import org.telegram.ui.Components.CheckBoxBase;
 import org.telegram.ui.Components.ClipRoundedDrawable;
 import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.CombinedDrawable;
 import org.telegram.ui.Components.CubicBezierInterpolator;
-import org.telegram.ui.Components.EmptyStubSpan;
 import org.telegram.ui.Components.FloatSeekBarAccessibilityDelegate;
 import org.telegram.ui.Components.ForegroundColorSpanThemable;
 import org.telegram.ui.Components.FormattedDateSpan;
@@ -193,7 +184,6 @@ import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.LoadingDrawable;
 import org.telegram.ui.Components.MediaActionDrawable;
 import org.telegram.ui.Components.MessageBackgroundDrawable;
-import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.MsgClockDrawable;
 import org.telegram.ui.Components.PostRunnableHolder;
 import org.telegram.ui.Components.Premium.boosts.BoostCounterSpan;
@@ -231,14 +221,9 @@ import org.telegram.ui.Components.URLSpanMono;
 import org.telegram.ui.Components.URLSpanNoUnderline;
 import org.telegram.ui.Components.VectorAvatarThumbDrawable;
 import org.telegram.ui.Components.VideoForwardDrawable;
-import org.telegram.ui.Components.AvatarsListDrawable;
 import org.telegram.ui.Components.chat.ChatActivityDraftMessageMeasureController;
 import org.telegram.ui.Components.poll.PollAttachedMediaPack;
-import org.telegram.ui.Components.poll.PollUtils;
-import org.telegram.ui.Components.poll.buttons.PollAddButtonDrawable;
 import org.telegram.ui.Components.poll.buttons.PollButtonDrawable;
-import org.telegram.ui.Components.poll.PollContentDrawable;
-import org.telegram.ui.Components.poll.buttons.PollInstantButtonDrawable;
 import org.telegram.ui.Components.spoilers.SpoilerEffect;
 import org.telegram.ui.Components.spoilers.SpoilerEffect2;
 import org.telegram.ui.GradientClip;
@@ -259,7 +244,6 @@ import org.telegram.ui.Stories.recorder.DominantColors;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -267,6 +251,9 @@ import java.util.Locale;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicReference;
 
+import me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager;
+import me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper;
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics;
 import uz.unnarsx.cherrygram.chats.filters.MessagesFilterHelper;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
@@ -389,16 +376,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     avatarImage.setForUserOrChat(currentChat, avatarDrawable);
                 }
             } else if (messageObject.isSponsored()) {
-                /*if (messageObject.isAdsGram) {
-                    String iconUrl = messageObject.bannerData.getAsset("icon");
-                    if (iconUrl != null) {
-                        avatarImage.setImage(ImageLocation.getForPath(iconUrl), "100_100", null, null, null, 0);
-                    }
-                } else {
-                    if (messageObject.sponsoredPhoto != null) {
-                        avatarImage.setImage(ImageLocation.getForPhoto(FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredPhoto.sizes, dp(50), false, null, true), messageObject.sponsoredPhoto), "50_50", avatarDrawable, null, null, 0);
-                    }
-                }*/
                 if (messageObject.sponsoredPhoto != null) {
                     avatarImage.setImage(ImageLocation.getForPhoto(FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredPhoto.sizes, dp(50), false, null, true), messageObject.sponsoredPhoto), "50_50", avatarDrawable, null, null, 0);
                 }
@@ -1678,6 +1655,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private float summarizeButtonX, summarizeButtonY;
 
     StaticLayout nameLayout;
+    private boolean usesSenderStyle;
+    private Typeface senderNameTypeface;
+    private int senderNameColor, senderNameColor2;
     private int nameLayoutWidth;
     boolean adminLayoutIsAdmin, adminLayoutIsOwner, adminLayoutIsTag;
     private StaticLayout adminLayout;
@@ -6629,6 +6609,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             currentViaBotUser = null;
             instantViewLayout = null;
             drawNameLayout = false;
+            usesSenderStyle = false;
+            senderNameTypeface = null;
             drawNameAvatar = false;
             linkPreviewAbove = false;
             captionAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media || groupedMessages != null && groupedMessages.captionAbove;
@@ -10099,8 +10081,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                 h = photoHeight;
                                 scale2 /= h;
                                 w = (int) (w / scale2);
-                            } else if (h < dp(120)) {
-                                h = dp(120);
+                            } else if (h < dp(48)) {
+                                h = dp(48);
                                 float hScale = (float) attribute.h / h;
                                 if (attribute.w / hScale < photoWidth) {
                                     w = (int) (attribute.w / hScale);
@@ -10331,12 +10313,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     captionLayout.bounceFrom(prevCaptionLayout);
                     if (fixPhotoWidth) {
                         captionWidth = captionLayout.textWidth;
-                        // feature: blur on sides, instead of cropping photo
-//                                if (!currentMessageObject.isVideo() && !currentMessageObject.isGif() && captionWidth > photoWidth - dp(10)) {
-//                                    fitPhotoImage = true;
-//                                    photoImage.setAspectFit(true);
-//                                    photoImage.setRoundRadiusEnabled(false);
-//                                }
+                        if (!currentMessageObject.isVideo() && !currentMessageObject.isGif() && captionWidth > photoWidth - dp(10)) {
+                            fitPhotoImage = true;
+                            photoImage.setAspectFit(true);
+                        }
                         if (captionWidth > widthForCaption) {
                             captionWidth = widthForCaption;
                         }
@@ -12434,6 +12414,20 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return additionalPaddingHeight;
     }
 
+
+    /** Avatar-only updates read their new shape in ImageReceiver without rebuilding the message. */
+    public void refreshSenderCosmetics() {
+        if (usesSenderStyle && nameLayout != null && drawNameLayout && currentMessageObject != null && currentUser != null) {
+            UserCosmetics style = RustCosmeticsManager.getCachedFast(currentUser.id, currentAccount);
+            // Compare the actual face, including the transition from a fallback after asynchronous loading.
+            if (senderNameTypeface != RustNameStyleHelper.nameTypeface(style)
+                    || senderNameColor != (style == null ? 0 : style.getNameColor())
+                    || senderNameColor2 != (style == null ? 0 : style.getNameColor2())) {
+                forceResetMessageObject();
+            }
+        }
+        invalidate();
+    }
 
     public void forceResetMessageObject() {
         MessageObject messageObject = messageObjectToSet != null ? messageObjectToSet : currentMessageObject;
@@ -16368,7 +16362,21 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (adminString != null) {
                 nameWidth -= dp(8);
             }
-            nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, nameWidth + additionalWidth - (viaBot ? viaWidth : 0), TextUtils.TruncateAt.END);
+            final int authorWidth = nameWidth + additionalWidth - (viaBot ? viaWidth : 0);
+            usesSenderStyle = false;
+            if (needAuthorName && !viaGuestBot && !messageObject.isSponsored()) {
+                usesSenderStyle = messageObject.customName == null && currentUser != null;
+                UserCosmetics style = messageObject.customName != null ? getPreviewNameStyle() :
+                        currentUser == null ? null : RustCosmeticsManager.getCachedFast(currentUser.id, currentAccount);
+                senderNameTypeface = RustNameStyleHelper.nameTypeface(style);
+                senderNameColor = style == null ? 0 : style.getNameColor();
+                senderNameColor2 = style == null ? 0 : style.getNameColor2();
+                if (style != null) {
+                    nameStringFinal = RustNameStyleHelper.styledName(
+                            nameStringFinal, style, Theme.chat_namePaint, authorWidth, senderNameTypeface);
+                }
+            }
+            nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, authorWidth, TextUtils.TruncateAt.END);
 
             if (viaGuestBot) {
                 int colorKey;
@@ -16394,7 +16402,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 nameStringFinal = stringBuilder;
                 nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, nameWidth + additionalWidth, TextUtils.TruncateAt.END);
             } else if (viaBot) {
-                viaNameWidth = (int) Math.ceil(Theme.chat_namePaint.measureText(nameStringFinal, 0, nameStringFinal.length()));
+                viaNameWidth = (int) Math.ceil(Layout.getDesiredWidth(nameStringFinal, Theme.chat_namePaint));
                 if (viaNameWidth != 0) {
                     viaNameWidth += dp(4);
                 }
@@ -17360,6 +17368,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return name;
     }
 
+    /** A detached sample cell can preview a draft without modifying the account or shared cache. */
+    protected me.s0nd3r.rustgram.cosmetics.UserCosmetics getPreviewNameStyle() {
+        return null;
+    }
+
     protected boolean isNeedAuthorName() {
         if (currentMessageObject.forceAvatar || currentMessageObject.getDialogId() == UserObject.VERIFY && currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.fwd_from != null) {
             return true;
@@ -17777,7 +17790,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
         if (shouldMakeMessageTransparent()) {
-            canvas.saveLayerAlpha(null, (int) (255 * 0.75f), Canvas.ALL_SAVE_FLAG);
+            canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (255 * 0.75f), Canvas.ALL_SAVE_FLAG);
         }
         if (!wasLayout) {
             onLayout(false, getLeft(), getTop(), getRight(), getBottom());
@@ -18509,6 +18522,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         canvas.save();
                         canvas.translate(pinnedBottomOffset, 0);
                         canvas.clipRect(rect.left - dp(6), rect.bottom - dp(16), rect.left + dp(6 + 12), rect.bottom);
+                        int w = parentWidth;
+                        int h = parentHeight;
+                        if (h == 0) {
+                            w = getParentWidth();
+                            h = AndroidUtilities.displaySize.y;
+                            if (getParent() instanceof View) {
+                                View view = (View) getParent();
+                                w = view.getMeasuredWidth();
+                                h = view.getMeasuredHeight();
+                            }
+                        }
+                        drawable.setTop((int) (getY() + parentViewTopOffset), w, h, (int) parentViewTopOffset, blurredViewTopOffset, blurredViewBottomOffset, pinnedTop, pinnedBottom);
+                        drawable.setBotButtonsBottom(hasInlineBotButtons());
                         drawable.draw(canvas);
                         drawable.setAlpha(255);
                         canvas.restore();
@@ -24022,8 +24048,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             h = photoHeight;
             scale2 /= h;
             w = (int) (w / scale2);
-        } else if (h < dp(120)) {
-            h = dp(120);
+        } else if (h < dp(48)) {
+            h = dp(48);
             float hScale = (float) imageH / h;
             if (imageW / hScale < photoWidth) {
                 w = (int) (imageW / hScale);
