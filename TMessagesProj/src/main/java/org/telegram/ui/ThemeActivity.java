@@ -706,12 +706,15 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
         defaultThemes.clear();
         darkThemes.clear();
+        final boolean activeDark = Theme.isCurrentThemeDark();
         for (int a = 0, N = Theme.themes.size(); a < N; a++) {
             Theme.ThemeInfo themeInfo = Theme.themes.get(a);
             if (currentType != THEME_TYPE_BASIC) {
                 if (themeInfo.isLight() || themeInfo.info != null && themeInfo.info.document == null) {
                     continue;
                 }
+            } else if (themeInfo.isDark() != activeDark) {
+                continue;
             }
             if (themeInfo.pathToFile != null) {
                 darkThemes.add(themeInfo);

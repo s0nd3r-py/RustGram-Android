@@ -409,7 +409,10 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     }
 
     private static final class PalettePreview extends Theme.ThemeInfo {
+        private final boolean paletteDark;
+
         PalettePreview(PickerPresetItem preset) {
+            paletteDark = preset.getDark();
             name = preset.getName();
             previewParsed = true;
             setPreviewBackgroundColor(preset.getCanvasArgb());
@@ -419,6 +422,11 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             previewBackgroundGradientColor2 = preset.getWallpaperGradient2();
             previewBackgroundGradientColor3 = preset.getWallpaperGradient3();
             Theme.fillPaletteWallpaper(this, preset.getUseBaseWallpaper(), preset.getDark());
+        }
+
+        @Override
+        public boolean isDark() {
+            return paletteDark;
         }
     }
 
@@ -514,27 +522,22 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 builtCloud.add(new ChatThemeBottomSheet.ChatThemeItem(item.chatTheme));
             }
         }
-        // Group themes cleanly: light stock & presets first, then dark stock & presets, then cloud & imported.
-        List<ChatThemeBottomSheet.ChatThemeItem> lightStock = new ArrayList<>();
-        List<ChatThemeBottomSheet.ChatThemeItem> darkStock = new ArrayList<>();
+        // Strictly separate light and dark themes by the active mode.
+        List<ChatThemeBottomSheet.ChatThemeItem> items = new ArrayList<>(stockItems.size() + paletteItems.size() + builtCloud.size());
         for (int i = 0; i < builtStock.size(); i++) {
             LocalThemeItem item = stockItems.get(i);
-            if (item.info.isDark()) darkStock.add(item); else lightStock.add(item);
+            if (item.info.isDark() == dark) items.add(item);
         }
-        List<ChatThemeBottomSheet.ChatThemeItem> lightPresets = new ArrayList<>();
-        List<ChatThemeBottomSheet.ChatThemeItem> darkPresets = new ArrayList<>();
         for (LocalThemeItem item : paletteItems) {
-            if (item.info.isDark()) darkPresets.add(item); else lightPresets.add(item);
+            if (item.info.isDark() == dark) items.add(item);
         }
-        List<ChatThemeBottomSheet.ChatThemeItem> items = new ArrayList<>(stockItems.size() + paletteItems.size() + builtCloud.size());
-        items.addAll(lightStock);
-        items.addAll(lightPresets);
-        items.addAll(darkStock);
-        items.addAll(darkPresets);
         for (ChatThemeBottomSheet.ChatThemeItem item : builtCloud) {
             if (!HOME_EMOJI.equals(item.chatTheme.getEmoticon())) items.add(item);
         }
-        items.addAll(stockItems.subList(builtStock.size(), stockItems.size()));
+        for (int i = builtStock.size(); i < stockItems.size(); i++) {
+            LocalThemeItem item = stockItems.get(i);
+            if (item.info.isDark() == dark) items.add(item);
+        }
         adapter.setItems(items);
         previewRow.setVisibility(items.isEmpty() ? GONE : VISIBLE);
         return true;

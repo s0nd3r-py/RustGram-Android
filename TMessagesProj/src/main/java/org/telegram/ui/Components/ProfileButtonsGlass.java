@@ -120,8 +120,10 @@ public final class ProfileButtonsGlass {
         headerSource = new Source(new SettingsSource(simpleGlass.factory));
 
         final boolean allowLiquidGlass = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
-                && org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS);
+                && (me.s0nd3r.rustgram.design.InterfaceStyle.isIos()
+                    || org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS));
         actionsFactory = createFactory(engine, actionsSource);
+        actionsFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
         headerFactory = createFactory(engine, headerSource);
         headerFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
 
@@ -130,6 +132,7 @@ public final class ProfileButtonsGlass {
         menuFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
 
         tabsFactory = createFactory(engine, new TabsSource(new SettingsSource(simpleGlass.factory)));
+        tabsFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
     }
 
     private BlurredBackgroundDrawableViewFactory createFactory(GlassEngine engine, GlassSource source) {

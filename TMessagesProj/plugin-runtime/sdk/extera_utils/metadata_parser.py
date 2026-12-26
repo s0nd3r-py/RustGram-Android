@@ -89,14 +89,58 @@ def get_metadata(source):
             raise ValueError('invalid label')
     if 'min_version' in metadata:
         metadata.setdefault('app_version', '>=' + metadata['min_version'])
-    # Capability hints for the confirmation sheet. The UID boundary is enforced independently by Android.
+    # Static capability & security analysis hints for the confirmation sheet.
+    # The isolated Android UID boundary is enforced independently by the OS.
     modules = set()
+    dynamic_calls = set()
+    capabilities = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(a.name.split('.')[0] for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             modules.add(node.module.split('.')[0])
-    unavailable = modules.intersection({'java', 'android', 'org', 'com', 'dalvik', 'hook_utils',
-                                        'ctypes', 'socket', 'requests', 'subprocess', 'multiprocessing', 'jnius'})
+        elif isinstance(node, ast.Call):
+            fn_name = None
+            if isinstance(node.func, ast.Name):
+                fn_name = node.func.id
+            elif isinstance(node.func, ast.Attribute):
+                fn_name = node.func.attr
+            if fn_name in ('__import__', 'import_module', 'eval', 'exec', 'compile'):
+                dynamic_calls.add(fn_name)
+            elif fn_name in ('add_on_send_message_hook', 'on_send_message_hook'):
+                capabilities.add('send_hook')
+            elif fn_name in ('add_hook', 'pre_request_hook', 'post_request_hook'):
+                capabilities.add('request_hook')
+            elif fn_name in ('on_update_hook', 'on_updates_hook'):
+                capabilities.add('update_hook')
+            elif fn_name == 'add_menu_item':
+                capabilities.add('menu_item')
+            elif fn_name == 'copy_to_clipboard':
+                capabilities.add('clipboard')
+            elif fn_name == 'send_message':
+                capabilities.add('draft')
+            elif fn_name in ('run_on_ui_thread', 'run_on_queue', 'set_timeout'):
+                capabilities.add('timer')
+            elif fn_name == 'create_settings':
+                capabilities.add('settings')
+    unavailable = modules.intersection({
+        'java', 'android', 'org', 'com', 'dalvik', 'hook_utils', 'jnius',
+        'ctypes', 'socket', 'ssl', 'requests', 'httpx', 'urllib', 'http',
+        'ftplib', 'smtplib', 'subprocess', 'multiprocessing', 'sqlite3',
+        'shutil', 'pathlib', 'os', 'signal', 'threading', 'asyncio', 'gc',
+    })
+    if 'base64' in modules and dynamic_calls:
+        dynamic_calls.add('obfuscated_code')
     metadata['unsupported'] = sorted(unavailable)
+    metadata['capabilities'] = sorted(capabilities)
+    metadata['warnings'] = sorted(dynamic_calls)
+    if unavailable:
+        risk = 'incompatible'
+    elif dynamic_calls or 'send_hook' in capabilities or 'request_hook' in capabilities:
+        risk = 'high' if dynamic_calls else 'medium'
+    elif capabilities:
+        risk = 'low'
+    else:
+        risk = 'low'
+    metadata['risk'] = risk
     return metadata

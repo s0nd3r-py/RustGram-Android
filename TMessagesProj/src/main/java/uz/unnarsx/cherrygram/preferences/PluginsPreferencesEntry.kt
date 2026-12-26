@@ -95,13 +95,19 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         val installed = plugins.withIndex().filter { !RustPluginController.isBuiltIn(it.value.id) }
         val builtIn = plugins.withIndex().filter { RustPluginController.isBuiltIn(it.value.id) }
 
+        items.add(UItem.asHeader(getString(R.string.RGPluginCatalog)))
+        items.add(SettingsHelper.asTextDetail(2, R.drawable.msg_search, getString(R.string.RGPluginCatalog), getString(R.string.RGPluginCatalogSubtitle)))
+        items.add(UItem.asShadow(null))
+
         items.add(UItem.asHeader(getString(R.string.RG_Plugins_Installed)))
         if (installed.isEmpty()) {
             items.add(UItem.asButton(1, R.drawable.msg_add, getString(R.string.RG_Plugins_Actions)))
         } else {
             for ((index, info) in installed) {
                 val failed = PluginHost.failed(info.id)
-                val meta = listOf(info.version.take(24), info.author.take(60))
+                val risk = PluginHost.metadata(info.id)?.optString("risk", "low") ?: "low"
+                val riskTag = if (risk != "low") me.s0nd3r.rustgram.core.RustPluginInstallSheet.riskLabel(risk) else ""
+                val meta = listOf(info.version.take(24), info.author.take(60), riskTag)
                     .filter { it.isNotBlank() }.joinToString(" · ")
                 val detail = if (failed) {
                     listOf(getString(R.string.RGPluginFailed), meta).filter { it.isNotBlank() }.joinToString(" · ")
@@ -131,6 +137,7 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
             1 -> showAddSheet()
+            2 -> presentFragment(PluginCatalogActivity())
             else -> plugins.getOrNull(item.id - 100)?.let { presentFragment(RustPluginSettingsActivity(it)) }
         }
     }

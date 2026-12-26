@@ -73,7 +73,7 @@ object M3EThemeController {
             if (dark) 0xFFA8C7FA.toInt() else 0xFF0B57D0.toInt()
         }
 
-        val isNight = dark || ((context?.resources?.configuration?.uiMode ?: 0) and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val isNight = dark
         return if (isNight) {
             val primaryContainer = ColorUtils.blendARGB(0xFF082E6F.toInt(), dynamicPrimary, 0.35f)
             val tertiary = ColorUtils.blendARGB(dynamicPrimary, 0xFF6DD58C.toInt(), 0.55f)

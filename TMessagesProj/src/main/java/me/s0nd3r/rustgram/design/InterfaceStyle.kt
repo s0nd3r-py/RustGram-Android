@@ -63,6 +63,7 @@ object InterfaceStyle {
         return normalize(Appearance.uiStyle).also { active = it }
     }
     @JvmStatic fun isMiuix() = current() == Appearance.UI_STYLE_MIUIX
+    @JvmStatic fun isIos() = current() == Appearance.UI_STYLE_AIOS
     @JvmStatic fun isMaterial() = current() == Appearance.UI_STYLE_MATERIAL3
     @JvmStatic fun isModern() = when (current()) {
         Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3 -> true

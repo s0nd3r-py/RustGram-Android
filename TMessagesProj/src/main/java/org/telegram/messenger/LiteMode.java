@@ -274,8 +274,15 @@ public class LiteMode {
             defaultValue = PRESET_MEDIUM;
             batteryDefaultValue = BATTERY_MEDIUM;
         }
-        // Keep frosted blur enabled by default, but require explicit opt-in for liquid glass refraction.
-        defaultValue &= ~FLAG_LIQUID_GLASS;
+        // Enable Liquid Glass refraction by default only in iOS style on API 33+ capable devices.
+        // Material You and MIUIX remain strictly blur-only via GlassEngine & BlurredBackgroundDrawable.
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && SharedConfig.getDevicePerformanceClass() != SharedConfig.PERFORMANCE_CLASS_LOW
+                && me.s0nd3r.rustgram.design.InterfaceStyle.isIos()) {
+            defaultValue |= FLAG_LIQUID_GLASS;
+        } else {
+            defaultValue &= ~FLAG_LIQUID_GLASS;
+        }
 
         final SharedPreferences preferences = MessagesController.getGlobalMainSettings();
         if (!preferences.contains("lite_mode6")) {

@@ -369,9 +369,13 @@ public class ThemeSetUrlActivity extends BaseFragment implements NotificationCen
                 builder.setCustomView(container);
 
                 ArrayList<Theme.ThemeInfo> themes = new ArrayList<>();
+                final boolean activeDark = Theme.isCurrentThemeDark();
                 for (int a = 0, N = Theme.themes.size(); a < N; a++) {
                     Theme.ThemeInfo themeInfo = Theme.themes.get(a);
                     if (themeInfo.info != null && themeInfo.info.document == null) {
+                        continue;
+                    }
+                    if (themeInfo.isDark() != activeDark) {
                         continue;
                     }
                     themes.add(themeInfo);

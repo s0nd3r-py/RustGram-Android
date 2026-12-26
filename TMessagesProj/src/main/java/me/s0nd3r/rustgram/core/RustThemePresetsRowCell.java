@@ -48,9 +48,11 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
 
     private static final class PresetInfo extends Theme.ThemeInfo {
         final String id;
+        private final boolean presetDark;
 
         PresetInfo(PickerPresetItem item) {
             id = item.getId();
+            presetDark = item.getDark();
             name = item.getName();
             previewParsed = true;
             setPreviewBackgroundColor(item.getCanvasArgb());
@@ -60,6 +62,10 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
             previewBackgroundGradientColor2 = item.getWallpaperGradient2();
             previewBackgroundGradientColor3 = item.getWallpaperGradient3();
             Theme.fillPaletteWallpaper(this, item.getUseBaseWallpaper(), item.getDark());
+        }
+
+        @Override public boolean isDark() {
+            return presetDark;
         }
 
         @Override public String getName() {

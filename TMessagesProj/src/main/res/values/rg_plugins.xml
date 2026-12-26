@@ -22,4 +22,24 @@
     <string name="RGPluginSource">Plugin source</string>
     <string name="RGPluginActions">Plugin actions</string>
     <string name="RGPluginMenu">Plugin menu</string>
+    <string name="RGPluginCatalog">Plugin catalog</string>
+    <string name="RGPluginCatalogSubtitle">Browse verified plugins and install by link</string>
+    <string name="RGPluginCatalogEmpty">No plugins found. You can add a custom catalog URL.</string>
+    <string name="RGPluginCatalogCustomUrl">Load catalog from URL</string>
+    <string name="RGPluginRiskLow">Risk: Low</string>
+    <string name="RGPluginRiskMedium">Risk: Medium</string>
+    <string name="RGPluginRiskHigh">Risk: High</string>
+    <string name="RGPluginRiskIncompatible">Incompatible</string>
+    <string name="RGPluginCapabilities">Capabilities: %1$s</string>
+    <string name="RGPluginWarnings">Warnings: %1$s</string>
+    <string name="RGPluginSha256">SHA-256: %1$s</string>
+    <string name="RGPluginEnableConfirm">Enable %1$s?\n\n%2$s</string>
+    <string name="RGPluginEnableAnyway">Enable anyway</string>
+    <string name="RGPluginInstallAnyway">Install anyway</string>
+    <string name="RGPluginCopiedBy">%1$s copied text to clipboard</string>
+    <string name="RGPluginDraftBy">%1$s filled your draft</string>
+    <string name="RGPluginBlockedBy">Message blocked by %1$s</string>
+    <string name="RGPluginDiagnostics">Diagnostics</string>
+    <string name="RGPluginAnalysis">Security analysis</string>
+    <string name="RGPluginNoDiagnostics">No recent errors</string>
 </resources>

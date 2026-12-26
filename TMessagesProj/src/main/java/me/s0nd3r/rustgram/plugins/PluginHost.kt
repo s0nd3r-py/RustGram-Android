@@ -165,8 +165,15 @@ object PluginHost {
         }
     }
 
-    private fun fail(id: String) {
+    private val diagnostics = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    @JvmStatic fun lastDiagnostic(id: String): String = diagnostics[id].orEmpty()
+
+    @JvmStatic fun metadata(id: String): JSONObject? = store[id]?.meta
+
+    private fun fail(id: String, reason: String = "runtime_error") {
         retire(id)?.bridge?.close()
+        diagnostics[id] = "${reason.take(64)} @ ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}"
         val entry = store[id] ?: return
         runCatching { store.write(entry.copy(enabled = false, error = true)) }
         publish()
@@ -268,16 +275,31 @@ object PluginHost {
         }
         if (op == "click" || op == "menu" || op == "change") {
             reply.optString("copy").takeIf { it.isNotEmpty() }?.take(4096)?.let { text ->
-                main.post { AndroidUtilities.addToClipboard(text) }
+                val title = store[id]?.meta?.optString("name")?.take(40) ?: id
+                main.post {
+                    AndroidUtilities.addToClipboard(text)
+                    if (LaunchActivity.getSafeLastFragment() != null) {
+                        BulletinFactory.global().createCopyBulletin(
+                            LocaleController.formatString(R.string.RGPluginCopiedBy, title)
+                        ).show()
+                    }
+                }
             }
         }
         if (reply.has("notice") && SystemClock.uptimeMillis() - lastNotice >= 2000L) {
             lastNotice = SystemClock.uptimeMillis()
             val notice = reply.optString("notice").take(200)
+            val kind = reply.optString("notice_kind", "info")
             val title = store[id]?.meta?.optString("name")?.take(40) ?: id
             main.post {
                 if (LaunchActivity.getSafeLastFragment() != null) {
-                    BulletinFactory.global().createSuccessBulletin("$title · $notice").show()
+                    val factory = BulletinFactory.global()
+                    val msg = "$title · $notice"
+                    when (kind) {
+                        "error" -> factory.createErrorBulletin(msg).show()
+                        "info", "two_line" -> factory.createSimpleBulletin(R.raw.info, msg).show()
+                        else -> factory.createSuccessBulletin(msg).show()
+                    }
                 }
             }
         }
@@ -429,7 +451,18 @@ object PluginHost {
                     if (finished.get()) break
                     offerDraft(reply, account, owner, peer)
                     when (reply.optString("strategy")) {
-                        "CANCEL" -> { cancelled = true; break }
+                        "CANCEL" -> {
+                            cancelled = true
+                            val title = store[session.id]?.meta?.optString("name")?.take(40) ?: session.id
+                            main.post {
+                                if (LaunchActivity.getSafeLastFragment() != null) {
+                                    BulletinFactory.global().createErrorBulletin(
+                                        LocaleController.formatString(R.string.RGPluginBlockedBy, title)
+                                    ).show()
+                                }
+                            }
+                            break
+                        }
                         "MODIFY", "MODIFY_FINAL" -> {
                             val proposal = reply.optString("text")
                             if (proposal.length in 1..4096) next = proposal

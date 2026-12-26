@@ -62,6 +62,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private BackupImageView backupImageView;
     private Theme.ResourcesProvider resourcesProvider;
     private final Paint paintCounterBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paintIosLensRim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final AnimatedTextView.AnimatedTextDrawable counter;
 
     private static final int ANIMATOR_ID_IS_SELECTED = 0;
@@ -173,6 +174,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             canvas.save();
             canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
             canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            if (!isMaterialMainTab() && InterfaceStyle.isIos()) {
+                paintIosLensRim.setStyle(Paint.Style.STROKE);
+                paintIosLensRim.setStrokeWidth(dpf2(0.85f));
+                paintIosLensRim.setColor(Theme.multAlpha(isDarkTab ? 0x33FFFFFF : 0x55FFFFFF, alpha));
+                canvas.drawRoundRect(tmpRectF, r, r, paintIosLensRim);
+            }
             canvas.restore();
         }
 

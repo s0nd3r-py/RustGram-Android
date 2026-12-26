@@ -207,7 +207,7 @@ def _run(req, source):
         reply['menus'] = [{'id': key, 'type': m.menu_type.value, 'text': m.text, 'icon': m.icon,
                            'subtext': m.subtext, 'priority': m.priority, 'condition': m.condition,
                            'long': callable(m.on_long_click)} for key, m in _instance._menus.items()]
-        for key in ('copy', 'draft', 'notice', 'reload', 'schedule'):
+        for key in ('copy', 'draft', 'notice', 'notice_kind', 'reload', 'schedule'):
             if _current.get(key):
                 reply[key] = _current[key]
             _current.pop(key, None)

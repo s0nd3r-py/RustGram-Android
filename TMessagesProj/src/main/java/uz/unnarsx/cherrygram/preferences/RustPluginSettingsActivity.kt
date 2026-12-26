@@ -137,6 +137,12 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
         }
         if (path.isEmpty()) {
             if (rows.length() > 0) items.add(UItem.asShadow(null))
+            if (!builtIn) {
+                items.add(UItem.asHeader(getString(R.string.RGPluginDiagnostics)))
+                items.add(UItem.asButton(4, getString(R.string.RGPluginAnalysis)))
+                val diag = PluginHost.lastDiagnostic(plugin.id).ifBlank { getString(R.string.RGPluginNoDiagnostics) }
+                items.add(UItem.asShadow(diag))
+            }
             items.add(UItem.asButton(2, getString(R.string.Reset)))
             if (!builtIn) items.add(UItem.asButton(3, getString(R.string.Delete)).red())
             items.add(UItem.asShadow(null))
@@ -161,7 +167,37 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
         if (path.isEmpty()) when (item.id) {
             1 -> {
                 val info = plugin
-                manage { PluginHost.toggle(info.id, !info.enabled) }
+                if (!info.enabled && !builtIn) {
+                    val context = parentActivity ?: return
+                    val meta = PluginHost.metadata(info.id) ?: JSONObject().put("id", info.id)
+                    val risk = meta.optString("risk", "low")
+                    val risky = risk == "high" || risk == "incompatible"
+                    val summary = me.s0nd3r.rustgram.core.RustPluginInstallSheet.formatMetadataSummary(meta)
+                    val dialog = AlertDialog.Builder(context, resourceProvider)
+                        .setTitle(getString(R.string.RGPluginEnable))
+                        .setMessage(formatString(R.string.RGPluginEnableConfirm, info.name.take(80), summary))
+                        .setNegativeButton(getString(R.string.Cancel), null)
+                        .setPositiveButton(getString(if (risky) R.string.RGPluginEnableAnyway else R.string.RGPluginEnable)) { _, _ ->
+                            manage { PluginHost.toggle(info.id, true) }
+                        }.create()
+                    showDialog(dialog)
+                    if (risky) {
+                        (dialog.getButton(AlertDialog.BUTTON_POSITIVE) as? android.widget.TextView)
+                            ?.setTextColor(org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_text_RedBold, resourceProvider))
+                    }
+                } else {
+                    manage { PluginHost.toggle(info.id, !info.enabled) }
+                }
+                return
+            }
+            4 -> {
+                val context = parentActivity ?: return
+                val meta = PluginHost.metadata(plugin.id) ?: JSONObject().put("id", plugin.id)
+                val summary = me.s0nd3r.rustgram.core.RustPluginInstallSheet.formatMetadataSummary(meta)
+                showDialog(AlertDialog.Builder(context, resourceProvider)
+                    .setTitle(getString(R.string.RGPluginAnalysis))
+                    .setMessage(summary)
+                    .setPositiveButton(getString(R.string.OK), null).create())
                 return
             }
             2, 3 -> { confirm(item.id == 3); return }
