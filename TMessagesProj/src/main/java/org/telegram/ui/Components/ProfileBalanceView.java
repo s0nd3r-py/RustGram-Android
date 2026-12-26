@@ -61,6 +61,11 @@ public class ProfileBalanceView extends ProfileMusicView {
     }
 
     @Override
+    protected float getPillHeight() {
+        return dp(20);
+    }
+
+    @Override
     protected float getContentWidth(float maxWidth) {
         label.ellipsize(-1);
         amount.ellipsize(-1);

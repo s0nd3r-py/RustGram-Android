@@ -402,6 +402,7 @@ object InterfaceStyle {
         put(primary, Theme.key_windowBackgroundWhiteBlueIcon, Theme.key_switchTrackChecked,
             Theme.key_chat_messagePanelCursor, Theme.key_chat_messagePanelSend, Theme.key_windowBackgroundWhiteInputFieldActivated,
             Theme.key_chats_unreadCounter, Theme.key_chats_actionBackground, Theme.key_featuredStickers_addButton,
+            Theme.key_chat_goDownButtonCounterBackground,
             Theme.key_checkbox, Theme.key_radioBackgroundChecked, Theme.key_actionBarTabLine, Theme.key_profile_tabSelectedLine,
             Theme.key_chat_inReplyLine, Theme.key_chat_inPreviewLine, Theme.key_chats_sentCheck, Theme.key_chats_sentReadCheck,
             Theme.key_chat_emojiPanelIconSelected, Theme.key_chat_inAudioSeekbarFill, Theme.key_chat_inVoiceSeekbarFill,
@@ -410,7 +411,8 @@ object InterfaceStyle {
         put(if (scheme != null) primary else Color(primary).readableOn(Color(inverse)).toArgb(), Theme.key_dialogButton)
         put(roles?.outline ?: (scheme?.outline ?: mi.outline).toArgb(), Theme.key_radioBackground, Theme.key_dialogRadioBackground)
         put(inverse, Theme.key_featuredStickers_buttonText, Theme.key_checkboxCheck, Theme.key_chats_actionIcon,
-            Theme.key_chats_unreadCounterText, Theme.key_chats_verifiedCheck, Theme.key_profile_verifiedCheck)
+            Theme.key_chats_unreadCounterText, Theme.key_chats_verifiedCheck, Theme.key_profile_verifiedCheck,
+            Theme.key_chat_goDownButtonCounter)
         put(ColorUtils.setAlphaComponent(text, 26), Theme.key_listSelector, Theme.key_settings_listSelector,
             Theme.key_actionBarDefaultSelector, Theme.key_actionBarTabSelector, Theme.key_dialogButtonSelector,
             Theme.key_profile_actionPressedBackground, Theme.key_windowBackgroundWhiteLinkSelection)

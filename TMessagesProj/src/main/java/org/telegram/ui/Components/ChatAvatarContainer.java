@@ -856,7 +856,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             unreadCounterExtraPadding = actionBar.getBackPillGrowth();
         }
 
-        final int availableWidth = width - dp(((avatarImageView.getVisibility() == VISIBLE || isCentered()) ? 54 : 0) + 16) - unreadCounterExtraPadding;
+        final int availableWidth = width - dp(((avatarImageView.getVisibility() == VISIBLE || isCentered()) ? 54 : 0) + (glassMode ? 24 : 16)) - unreadCounterExtraPadding;
 
         int textMaxWidth = availableWidth - padding;
         if (isCentered() && !isPreviewMode()) {

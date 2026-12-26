@@ -73,7 +73,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        return getString(R.string.CGP_AdvancedSettings);
+        return getString(R.string.CG_AppName);
     }
 
     @Override
