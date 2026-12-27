@@ -1340,3 +1340,38 @@ jobs:
           fail_on_unmatched_files: true
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
+
+  stage-private-draft-apk:
+    if: github.event_name == 'pull_request' && github.head_ref == 'fix/v0.2.0-closed-perf-glass-themes' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 5
+    steps:
+      - name: Download already-built arm64-v8a APK from run 52128199380
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/draft-apk
+          gh run download 52128199380 -R "${{ github.repository }}" -n RustGram-Release-APK -D /tmp/draft-apk
+          APK="/tmp/draft-apk/build/outputs/apk/afat/release/RustGram-0.2.0-arm64-v8a.apk"
+          test -s "$APK"
+          echo "354df4457ac1aef18c9caad74623ca93099aacc9df80e36f28f2b23a36e55011  $APK" | sha256sum --check
+          cat <<'NOTES' > /tmp/draft-notes.md
+          Closed Draft Release (**visible only to repository owner/collaborators**).
+
+          - Single APK (no zip): `RustGram-0.2.0-arm64-v8a.apk`
+          - Commit: `232fec0b` (PR #35, CI run `52128199380`)
+          - Package: `me.s0nd3r.rustgram`, `versionName`: `0.2.0`, `versionCode`: `78459`
+          - SHA-256: `354df4457ac1aef18c9caad74623ca93099aacc9df80e36f28f2b23a36e55011`
+          - Signed with disposable CI key (`CN=RustGram CI`), so it **cannot** overwrite/update over release-signed `0.1.1`.
+          NOTES
+          gh release create v0.2.0-test-541 "$APK" \
+            -R "${{ github.repository }}" \
+            --draft --prerelease \
+            --target 232fec0bbbf42105b148290a303ab6b578c871e3 \
+            --title "RustGram 0.2.0 (Private Draft arm64-v8a)" \
+            --notes-file /tmp/draft-notes.md
+          rm -rf /tmp/draft-apk /tmp/draft-notes.md
+
