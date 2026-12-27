@@ -242,19 +242,19 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
-        PluginHost.listen(pluginListener, true);
+        PluginHost.INSTANCE.listen(pluginListener, true);
         if (listView != null && !searchActive) updateRows(false);
     }
 
     @Override
     public void onPause() {
-        PluginHost.listen(pluginListener, false);
+        PluginHost.INSTANCE.listen(pluginListener, false);
         super.onPause();
     }
 
     @Override
     public void onFragmentDestroy() {
-        PluginHost.listen(pluginListener, false);
+        PluginHost.INSTANCE.listen(pluginListener, false);
         super.onFragmentDestroy();
     }
 
