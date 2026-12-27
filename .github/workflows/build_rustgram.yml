@@ -1501,7 +1501,7 @@ jobs:
 
   stage-private-draft-apk:
     needs: build-android
-    if: github.event_name == 'pull_request' && github.head_ref == 'fix/v0.2.0-on-5ffa958a' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/v0.2.0-on-5ffa958a'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1516,7 +1516,7 @@ jobs:
       - name: Upload standalone arm64-v8a APK to private Draft Release
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
