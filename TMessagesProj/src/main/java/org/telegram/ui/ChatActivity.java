@@ -50714,7 +50714,9 @@ public class ChatActivity extends BaseFragment implements
         if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS)) {
             GlassPositionsArray glassPositionsArray = glassEngine.getAllVisibleDrawablesWithDisplayListPositionsMerged();
             glassPositionsArray.outset(dp(48), dp(48));
-            glassPositionsArray.clip(0, chatListView.getY(), chatListView.getWidth(), chatListView.getY() + chatListView.getHeight());
+            if (chatListView != null && chatListView.getWidth() > 0 && chatListView.getHeight() > 0) {
+                glassPositionsArray.clip(0, chatListView.getY(), chatListView.getWidth(), chatListView.getY() + chatListView.getHeight());
+            }
             scrollableViewNoiseSuppressor.setupRenderNodes(glassPositionsArray);
         }
 

@@ -49,6 +49,7 @@ object RustThemeController {
     fun selectedPickerId(): String = CherrygramAppearanceConfig.effectiveColorSchemeId
 
     private fun family(id: String) = StylePalettes.find(InterfaceStyle.current(), id)
+        ?: if (CherrygramAppearanceConfig.uiStyle == UI_STYLE_MIUIX) StylePalettes.find(UI_STYLE_MIUIX, id) else null
 
     private fun displayName(preset: StylePalettes.Preset) =
         if (LocaleController.getInstance().currentLocale.language == "ru") preset.ruName else preset.name
@@ -125,7 +126,7 @@ object RustThemeController {
                 return
             }
         }
-        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
+        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeDark())
     }
 
     @JvmStatic
@@ -134,8 +135,15 @@ object RustThemeController {
         if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST || family(rawPresetId) != null) {
             return -1
         }
-        val preset = RustEventDispatcher.themePreset(rawPresetId) ?: return -1
-        return if (preset.dark) 1 else 0
+        val preset = RustEventDispatcher.themePreset(rawPresetId)
+        if (preset != null) {
+            return if (preset.dark) 1 else 0
+        }
+        return when (rawPresetId) {
+            "oled_black" -> 1
+            "github_light" -> 0
+            else -> -1
+        }
     }
 
     @JvmStatic
@@ -182,7 +190,7 @@ object RustThemeController {
         if (keepDayNight) {
             // Palette and day/night policy are independent. Preserve the current theme's
             // wallpaper, schedule and manual day/night choice when switching families.
-            targetDark = Theme.isCurrentThemeNight()
+            targetDark = Theme.isCurrentThemeDark()
             targetTheme = Theme.getActiveTheme()
         } else if (presetId.isEmpty()) {
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
@@ -231,7 +239,7 @@ object RustThemeController {
     fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
         CherrygramAppearanceConfig.savePalette(selectedPickerId().ifEmpty { SCHEME_AUTO_RUST }, accentArgb)
         val activeTheme = Theme.getActiveTheme() ?: Theme.resolveTargetThemeForDark(Theme.isCurrentThemeDark()) ?: return
-        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
+        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeDark())
     }
 
     @JvmStatic
@@ -364,47 +372,105 @@ object RustThemeController {
         val rawPresetId = selectedPickerId()
         val customAccent = CherrygramAppearanceConfig.effectiveCustomAccentArgb
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
-            if (currentDark) "oled_black" else "catppuccin_latte"
+            if (currentDark) "oled_black" else "github_light"
         } else {
             rawPresetId
         }
         if (presetId.isEmpty() && customAccent == 0) {
             return
         }
-        if (!RustEventDispatcher.ensureInitialized()) {
-            return
-        }
-        val effectiveDark = if (rawPresetId != SCHEME_AUTO_RUST && presetId.isNotEmpty()) {
-            RustEventDispatcher.themePreset(presetId)?.dark ?: currentDark
+        val sheet = if (RustEventDispatcher.ensureInitialized()) {
+            val effectiveDark = if (rawPresetId != SCHEME_AUTO_RUST && presetId.isNotEmpty()) {
+                RustEventDispatcher.themePreset(presetId)?.dark ?: currentDark
+            } else {
+                currentDark
+            }
+            // Explicit schemes and accents retain the same palette across interface styles.
+            val explicitPalette = customAccent != 0 || (rawPresetId.isNotEmpty() && rawPresetId != SCHEME_AUTO_RUST)
+            RustEventDispatcher.compileStyleSheet(
+                if (explicitPalette) UI_STYLE_AIOS else InterfaceStyle.current(),
+                effectiveDark,
+                presetId,
+                customAccent
+            )
         } else {
-            currentDark
+            null
         }
-        // Explicit schemes and accents retain the same palette across interface styles.
-        val explicitPalette = customAccent != 0 || (rawPresetId.isNotEmpty() && rawPresetId != SCHEME_AUTO_RUST)
-        val sheet = RustEventDispatcher.compileStyleSheet(
-            if (explicitPalette) UI_STYLE_AIOS else InterfaceStyle.current(),
-            effectiveDark,
-            presetId,
-            customAccent
-        ) ?: return
 
-        val canvas = sheet.canvasArgb.toInt()
-        val surface = sheet.surfaceArgb.toInt()
-        val card = sheet.cardArgb.toInt()
-        val textPrimary = sheet.textPrimaryArgb.toInt()
-        val textSecondary = sheet.textSecondaryArgb.toInt()
-        val accent = sheet.accentArgb.toInt()
-        val bubbleOut = sheet.bubbleOutArgb.toInt()
-        val bubbleIn = sheet.bubbleInArgb.toInt()
-        val actionBar = sheet.actionBarArgb.toInt()
-        val divider = sheet.dividerArgb.toInt()
-        val badgeText = sheet.badgeTextArgb.toInt()
-        val wpTop = sheet.wallpaperTopArgb.toInt()
-        val wpBottom = sheet.wallpaperBottomArgb.toInt()
-        val inputBg = sheet.inputBgArgb.toInt()
-        val selector = sheet.selectorArgb.toInt()
-        val tabActive = sheet.tabActiveArgb.toInt()
-        val tabInactive = sheet.tabInactiveArgb.toInt()
+        val canvas: Int
+        val surface: Int
+        val card: Int
+        val textPrimary: Int
+        val textSecondary: Int
+        val accent: Int
+        val bubbleOut: Int
+        val bubbleIn: Int
+        val actionBar: Int
+        val divider: Int
+        val badgeText: Int
+        val wpTop: Int
+        val wpBottom: Int
+        val inputBg: Int
+        val selector: Int
+        val tabActive: Int
+        val tabInactive: Int
+        if (sheet != null) {
+            canvas = sheet.canvasArgb.toInt()
+            surface = sheet.surfaceArgb.toInt()
+            card = sheet.cardArgb.toInt()
+            textPrimary = sheet.textPrimaryArgb.toInt()
+            textSecondary = sheet.textSecondaryArgb.toInt()
+            accent = sheet.accentArgb.toInt()
+            bubbleOut = sheet.bubbleOutArgb.toInt()
+            bubbleIn = sheet.bubbleInArgb.toInt()
+            actionBar = sheet.actionBarArgb.toInt()
+            divider = sheet.dividerArgb.toInt()
+            badgeText = sheet.badgeTextArgb.toInt()
+            wpTop = sheet.wallpaperTopArgb.toInt()
+            wpBottom = sheet.wallpaperBottomArgb.toInt()
+            inputBg = sheet.inputBgArgb.toInt()
+            selector = sheet.selectorArgb.toInt()
+            tabActive = sheet.tabActiveArgb.toInt()
+            tabInactive = sheet.tabInactiveArgb.toInt()
+        } else if (currentDark) {
+            // Fallback brand dark orange (oled_black) when native core isn't initialized yet.
+            canvas = 0xFF000000.toInt()
+            surface = 0xFF0B0B0E.toInt()
+            card = 0xFF17171B.toInt()
+            textPrimary = 0xFFFFFFFF.toInt()
+            textSecondary = 0xFF9A9AA0.toInt()
+            accent = if (customAccent != 0) customAccent else 0xFFF48444.toInt()
+            bubbleOut = 0xFF9C3E10.toInt()
+            bubbleIn = 0xFF1E1E23.toInt()
+            actionBar = 0xFF000000.toInt()
+            divider = 0xFF2A2A30.toInt()
+            badgeText = 0xFF000000.toInt()
+            wpTop = 0xFF0B0B0E.toInt()
+            wpBottom = 0xFF000000.toInt()
+            inputBg = 0xFF17171B.toInt()
+            selector = 0x1AFFFFFF
+            tabActive = accent
+            tabInactive = 0xFF9A9AA0.toInt()
+        } else {
+            // Fallback GitHub Light when native core isn't initialized yet.
+            canvas = 0xFFF0F3F6.toInt()
+            surface = 0xFFFFFFFF.toInt()
+            card = 0xFFFFFFFF.toInt()
+            textPrimary = 0xFF1F2328.toInt()
+            textSecondary = 0xFF57606A.toInt()
+            accent = if (customAccent != 0) customAccent else 0xFF0969DA.toInt()
+            bubbleOut = 0xFFDDEEFF.toInt()
+            bubbleIn = 0xFFFFFFFF.toInt()
+            actionBar = 0xFFF6F8FA.toInt()
+            divider = 0xFFD0D7DE.toInt()
+            badgeText = 0xFFFFFFFF.toInt()
+            wpTop = 0xFFF6F8FA.toInt()
+            wpBottom = 0xFFEAF0F6.toInt()
+            inputBg = 0xFFEEF1F4.toInt()
+            selector = 0x14000000
+            tabActive = accent
+            tabInactive = 0xFF57606A.toInt()
+        }
 
         if (presetId.isEmpty()) {
             colors.put(Theme.key_windowBackgroundWhite, surface)

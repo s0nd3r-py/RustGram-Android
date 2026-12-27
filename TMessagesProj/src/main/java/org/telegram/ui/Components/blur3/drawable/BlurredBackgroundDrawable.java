@@ -774,6 +774,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
     @Override
     public boolean shouldHaveDisplayList() {
+        checkGlassSettings();
         return resolveImpl() == renderNodeImpl && renderNodeImpl != null;
     }
 
@@ -784,10 +785,12 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
     @Override
     public boolean hasDisplayList() {
+        checkGlassSettings();
         return resolveImpl() != renderNodeImpl || renderNodeImpl == null || renderNodeImpl.hasDisplayList();
     }
 
     public void updateDisplayList() {
+        checkGlassSettings();
         if (resolveImpl() == renderNodeImpl && renderNodeImpl != null) {
             renderNodeImpl.record();
         }

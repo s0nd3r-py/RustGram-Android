@@ -1184,6 +1184,23 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (animationInProgress) {
+                if (backAnimator != null) {
+                    backAnimator.end();
+                    backAnimator = null;
+                } else if (currentSpringAnimation != null) {
+                    currentSpringAnimation.cancel();
+                    currentSpringAnimation = null;
+                }
+            } else if (transitionAnimationInProgress && (delayedOpenAnimationRunnable != null || animationProgress >= 0.45f)) {
+                if (delayedOpenAnimationRunnable != null) {
+                    AndroidUtilities.cancelRunOnUIThread(delayedOpenAnimationRunnable);
+                    delayedOpenAnimationRunnable = null;
+                }
+                onAnimationEndCheck(true);
+            }
+        }
         return animationInProgress || checkTransitionAnimation() || onTouchEvent(ev);
     }
 
@@ -1867,6 +1884,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                                 .setStiffness(SPRING_STIFFNESS)
                                 .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
             }
+            currentSpringAnimation.setMinimumVisibleChange(4.0f);
             currentSpringAnimation.addUpdateListener((animation, value, velocity) -> {
                 float progress = value / SPRING_MULTIPLIER;
                 updateTransitionProgress(progress * containerView.getMeasuredWidth(), progress, backAnimation);
@@ -1954,6 +1972,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public void onBackPressed() {
+        if (delayedOpenAnimationRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(delayedOpenAnimationRunnable);
+            delayedOpenAnimationRunnable = null;
+            onAnimationEndCheck(true);
+        }
         if (transitionAnimationPreviewMode || startedTracking || checkTransitionAnimation() || fragmentsStack.isEmpty()) {
             return;
         }
@@ -2049,7 +2072,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
         if (transitionAnimationInProgress && (transitionAnimationStartTime < System.currentTimeMillis() - 1500 || inPreviewMode
                 || USE_SPRING_ANIMATION && currentSpringAnimation != null && animationProgress >= FINISH_EARLY_PROGRESS
-                || USE_PIXEL_ANIMATION && animationRunnable != null && PIXEL_INTERPOLATOR.getInterpolation(animationProgress) >= FINISH_EARLY_PROGRESS)
+                || USE_PIXEL_ANIMATION && animationRunnable != null && PIXEL_INTERPOLATOR.getInterpolation(animationProgress) >= FINISH_EARLY_PROGRESS
+                || !USE_SPRING_ANIMATION && !USE_PIXEL_ANIMATION && animationRunnable != null && animationProgress >= FINISH_EARLY_PROGRESS)
         ) {
             onAnimationEndCheck(true);
         }
@@ -2125,6 +2149,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     .setSpring(new SpringForce(SPRING_MULTIPLIER)
                             .setStiffness(preview ? open ? SPRING_STIFFNESS_PREVIEW : SPRING_STIFFNESS_PREVIEW_OUT : SPRING_STIFFNESS)
                             .setDampingRatio(preview ? 0.6f : 1f));
+            currentSpringAnimation.setMinimumVisibleChange(4.0f);
             currentSpringAnimation.addUpdateListener((animation, value, velocity) -> {
                 animationProgress = value / SPRING_MULTIPLIER;
                 if (USE_ACTIONBAR_CROSSFADE) {
@@ -2216,8 +2241,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 long dt = newTime - lastFrameTime;
                 if (dt > 40 && first) {
                     dt = 0;
-                } else if (dt > 18) {
-                    dt = 18;
+                } else if (dt > 50) {
+                    dt = 50;
                 }
                 lastFrameTime = newTime;
                 float duration = preview ? (open ? 190.0f : 150.0f) : (USE_PIXEL_ANIMATION ? PIXEL_DURATION : 150.0f);
@@ -4119,7 +4144,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private final float SPRING_STIFFNESS_PREVIEW_OUT = 800f;
     private final float SPRING_STIFFNESS_PREVIEW_EXPAND = 750f;
     private final float SPRING_MULTIPLIER = 1000f;
-    private static final float FINISH_EARLY_PROGRESS = 0.90f;
+    private static final float FINISH_EARLY_PROGRESS = 0.72f;
     private boolean USE_ACTIONBAR_CROSSFADE;
 
     private boolean USE_PIXEL_ANIMATION;

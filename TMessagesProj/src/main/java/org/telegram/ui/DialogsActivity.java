@@ -1429,7 +1429,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (shouldIgnoreTabsGesture(ev)) {
                 return false;
             }
-            return checkTabsAnimationInProgress() || filterTabsView != null && filterTabsView.isAnimatingIndicator() || onTouchEvent(ev);
+            return checkTabsAnimationInProgress() || onTouchEvent(ev);
         }
 
         @Override

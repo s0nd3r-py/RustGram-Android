@@ -298,6 +298,7 @@ public class RustThemePresetsRowCell extends LinearLayout implements Theme.Color
         private final RectF cardRect = new RectF();
         private final RectF bubbleRect = new RectF();
         private final Path clipPath = new Path();
+        private float lastClipW = -1f, lastClipH = -1f;
         private PickerPresetItem item;
         private float selectProgress;
         private ObjectAnimator selectAnimator;
@@ -349,8 +350,12 @@ public class RustThemePresetsRowCell extends LinearLayout implements Theme.Color
 
             cardRect.set(inset, inset, w - inset, h - inset);
 
-            clipPath.reset();
-            clipPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW);
+            if (w != lastClipW || h != lastClipH) {
+                lastClipW = w;
+                lastClipH = h;
+                clipPath.reset();
+                clipPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW);
+            }
 
             int save = canvas.save();
             canvas.clipPath(clipPath);

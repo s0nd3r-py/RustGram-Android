@@ -325,8 +325,9 @@ public class GlassEngine {
 
     private void onDraw() {
         int flags = 0;
-        if (lastGlassSettingsGenerationId != glassSettingsGenerationId) {
-            lastGlassSettingsGenerationId = glassSettingsGenerationId;
+        final int currentGlassSettingsGenerationId = getGlassSettingsGenerationId();
+        if (lastGlassSettingsGenerationId != currentGlassSettingsGenerationId) {
+            lastGlassSettingsGenerationId = currentGlassSettingsGenerationId;
             flags |= FLAG_INVALIDATED_LITE_MODE;
             // a glass may go over to a source without a capture and back
             externalCapturePositionInvalidated = true;
@@ -338,9 +339,11 @@ public class GlassEngine {
             flags |= FLAG_INVALIDATED_THEMED;
         }
 
-        for (RecyclerListView recyclerListView : recyclerListViews) {
-            if (recyclerListView.isAnimating()) {
+        for (int a = 0, N = recyclerListViews.size(); a < N; a++) {
+            final RecyclerListView recyclerListView = recyclerListViews.get(a);
+            if (recyclerListView != null && recyclerListView.isAnimating()) {
                 otherGenerationId++;
+                break;
             }
         }
 
@@ -487,6 +490,11 @@ public class GlassEngine {
         for (int a = 0, N = viewPositionStates.size(); a < N; a++) {
             final ViewPositionState state = viewPositionStates.get(a);
             if (!ViewPositionWatcher.computeRectInParent(state.view, rootView, tmpPositionRect)) {
+                if (state.visible) {
+                    state.visible = false
+                    state.invalidated = true
+                    hasInvalidatedPositionsOrVisibility = true
+                }
                 continue;
             }
 

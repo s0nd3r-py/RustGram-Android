@@ -124,16 +124,22 @@ object InterfaceStyle {
 
     @JvmStatic fun autoPreview(dark: Boolean): AutoPreview? {
         if (!isModern()) {
-            val preset = me.s0nd3r.rustgram.core.RustEventDispatcher.themePreset(if (dark) "oled_black" else "catppuccin_latte")
-                ?: return null
-            return AutoPreview(preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.bubbleOutArgb.toInt(), preset.accentArgb.toInt())
+            val preset = me.s0nd3r.rustgram.core.RustEventDispatcher.themePreset(if (dark) "oled_black" else "github_light")
+            if (preset != null) {
+                return AutoPreview(preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.bubbleOutArgb.toInt(), preset.accentArgb.toInt())
+            }
+            return if (dark) {
+                AutoPreview(0xff000000.toInt(), 0xff0b0b0e.toInt(), 0xff9c3e10.toInt(), 0xfff48444.toInt())
+            } else {
+                AutoPreview(0xfff0f3f6.toInt(), 0xffffffff.toInt(), 0xffddeeff.toInt(), 0xff0969da.toInt())
+            }
         }
         if (isMiuix()) {
             val colors = if (dark) miDark() else miLight()
             return AutoPreview(colors.surface.toArgb(), colors.surfaceContainer.toArgb(),
                 colors.tertiaryContainer.toArgb(), colors.primary.toArgb())
         }
-        return materialPreview(dark, true)
+        return materialPreview(dark, false)
     }
 
     @JvmStatic fun materialPreview(dark: Boolean, dynamic: Boolean): AutoPreview {
@@ -231,7 +237,7 @@ object InterfaceStyle {
         val custom = if (accent != 0 && roles != null) Color(accent).readableOn(Color(roles.surface)) else null
         val onCustom = custom?.let { Color.White.readableOn(it) }
         val scheme = if (!isMaterial()) null else if (roles == null) {
-            materialColors(ApplicationLoader.applicationContext, dark, true)
+            materialColors(ApplicationLoader.applicationContext, dark, false)
         } else materialPalette(roles, dark).let { base ->
             if (custom == null) base else base.copy(primary = custom, onPrimary = requireNotNull(onCustom), surfaceTint = custom)
         }
