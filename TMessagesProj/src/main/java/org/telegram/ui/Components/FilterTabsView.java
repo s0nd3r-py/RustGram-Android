@@ -1455,7 +1455,6 @@ public class FilterTabsView extends FrameLayout {
         animationTime = 0;
         animatingIndicatorProgress = 0;
         animatingIndicator = true;
-        setEnabled(false);
 
         AndroidUtilities.runOnUIThread(animationRunnable, 16);
 

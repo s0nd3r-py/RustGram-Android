@@ -289,7 +289,48 @@ pub fn all_theme_presets() -> Vec<RustThemePreset> {
 }
 
 pub fn find_theme_preset(id: &str) -> Option<RustThemePreset> {
-    all_theme_presets().into_iter().find(|p| p.id == id)
+    cached_theme_presets().iter().find(|p| p.id == id).cloned()
+}
+
+fn cached_theme_presets() -> &'static [RustThemePreset] {
+    static PRESETS: std::sync::OnceLock<Vec<RustThemePreset>> = std::sync::OnceLock::new();
+    PRESETS.get_or_init(all_theme_presets)
+}
+
+fn default_preset_for_polarity(dark: bool) -> RustThemePreset {
+    if dark {
+        RustThemePreset {
+            id: "oled_black".to_string(),
+            name: "OLED Black".to_string(),
+            dark: true,
+            canvas_argb: 0xFF00_0000,
+            surface_argb: 0xFF0B_0B0E,
+            card_argb: 0xFF17_171B,
+            text_primary_argb: 0xFFFF_FFFF,
+            text_secondary_argb: 0xFF9A_9AA0,
+            accent_argb: 0xFFF4_8444,
+            bubble_out_argb: 0xFF9C_3E10,
+            bubble_in_argb: 0xFF1E_1E23,
+            action_bar_argb: 0xFF00_0000,
+            divider_argb: 0xFF2A_2A30,
+        }
+    } else {
+        RustThemePreset {
+            id: "github_light".to_string(),
+            name: "GitHub Light".to_string(),
+            dark: false,
+            canvas_argb: 0xFFF0_F3F6,
+            surface_argb: 0xFFFF_FFFF,
+            card_argb: 0xFFFF_FFFF,
+            text_primary_argb: 0xFF1F_2328,
+            text_secondary_argb: 0xFF57_606A,
+            accent_argb: 0xFF09_69DA,
+            bubble_out_argb: 0xFFDD_EEFF,
+            bubble_in_argb: 0xFFFF_FFFF,
+            action_bar_argb: 0xFFF6_F8FA,
+            divider_argb: 0xFFD0_D7DE,
+        }
+    }
 }
 
 pub fn compile_style_sheet(
@@ -298,41 +339,11 @@ pub fn compile_style_sheet(
     preset_id: &str,
     custom_accent_argb: u32,
 ) -> RustThemeStyleSheet {
-    let base_preset = find_theme_preset(preset_id).unwrap_or_else(|| {
-        if dark {
-            RustThemePreset {
-                id: "default_dark".to_string(),
-                name: "Default Dark".to_string(),
-                dark: true,
-                canvas_argb: 0xFF11_161E,
-                surface_argb: 0xFF1D_2733,
-                card_argb: 0xFF21_2D3B,
-                text_primary_argb: 0xFFFF_FFFF,
-                text_secondary_argb: 0xFF96_A5B8,
-                accent_argb: 0xFF5E_A8E8,
-                bubble_out_argb: 0xFF2E_5B8E,
-                bubble_in_argb: 0xFF24_3242,
-                action_bar_argb: 0xFF1D_2733,
-                divider_argb: 0xFF2B_3A4B,
-            }
-        } else {
-            RustThemePreset {
-                id: "default_light".to_string(),
-                name: "Default Light".to_string(),
-                dark: false,
-                canvas_argb: 0xFFE6_E9EF,
-                surface_argb: 0xFFFF_FFFF,
-                card_argb: 0xFFF7_F9FC,
-                text_primary_argb: 0xFF22_2222,
-                text_secondary_argb: 0xFF59_595E,
-                accent_argb: 0xFF1C_72B8,
-                bubble_out_argb: 0xFFDB_F5C4,
-                bubble_in_argb: 0xFFFF_FFFF,
-                action_bar_argb: 0xFF44_6F94,
-                divider_argb: 0xFFD5_D8DE,
-            }
-        }
-    });
+    let base_preset = if preset_id.is_empty() || preset_id == "rust_auto" {
+        default_preset_for_polarity(dark)
+    } else {
+        find_theme_preset(preset_id).unwrap_or_else(|| default_preset_for_polarity(dark))
+    };
 
     let accent = if custom_accent_argb != 0 {
         custom_accent_argb

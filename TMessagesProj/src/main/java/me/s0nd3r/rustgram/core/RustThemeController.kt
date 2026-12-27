@@ -125,7 +125,7 @@ object RustThemeController {
                 Theme.getColor(Theme.key_chat_outBubble), Theme.getColor(Theme.key_windowBackgroundWhiteBlueText))
     }
 
-    private fun autoPresetId(dark: Boolean) = if (dark) "oled_black" else "catppuccin_latte"
+    private fun autoPresetId(dark: Boolean) = if (dark) "oled_black" else "github_light"
 
     // Telegram deliberately skips palette overlays on imported .attheme files. Move to a stock
     // base of the same brightness when the user explicitly switches away from an imported file.
@@ -180,7 +180,7 @@ object RustThemeController {
                 return
             }
         }
-        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
+        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeDark())
     }
 
     @JvmStatic
@@ -189,8 +189,15 @@ object RustThemeController {
         if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST || family(rawPresetId) != null) {
             return -1
         }
-        val preset = RustEventDispatcher.themePreset(rawPresetId) ?: return -1
-        return if (preset.dark) 1 else 0
+        val preset = RustEventDispatcher.themePreset(rawPresetId)
+        if (preset != null) {
+            return if (preset.dark) 1 else 0
+        }
+        return when (rawPresetId) {
+            "oled_black" -> 1
+            "github_light" -> 0
+            else -> -1
+        }
     }
 
     @JvmStatic
@@ -237,7 +244,7 @@ object RustThemeController {
         if (keepDayNight) {
             // Palette and day/night policy are independent. Preserve the current theme's
             // wallpaper, schedule and manual day/night choice when switching families.
-            targetDark = Theme.isCurrentThemeNight()
+            targetDark = Theme.isCurrentThemeDark()
             targetTheme = baseForPalette()
         } else if (presetId.isEmpty()) {
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
@@ -286,7 +293,7 @@ object RustThemeController {
     fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
         CherrygramAppearanceConfig.savePalette(selectedPickerId().ifEmpty { SCHEME_AUTO_RUST }, accentArgb)
         val activeTheme = baseForPalette() ?: return
-        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
+        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeDark())
     }
 
     @JvmStatic
@@ -428,41 +435,98 @@ object RustThemeController {
         if (presetId.isEmpty() && customAccent == 0) {
             return
         }
-        if (!RustEventDispatcher.ensureInitialized()) {
-            return
-        }
-        val effectiveDark = if (rawPresetId != SCHEME_AUTO_RUST && presetId.isNotEmpty()) {
-            RustEventDispatcher.themePreset(presetId)?.dark ?: currentDark
+        val sheet = if (RustEventDispatcher.ensureInitialized()) {
+            val effectiveDark = if (rawPresetId != SCHEME_AUTO_RUST && presetId.isNotEmpty()) {
+                RustEventDispatcher.themePreset(presetId)?.dark ?: currentDark
+            } else {
+                currentDark
+            }
+            // Explicit schemes and accents retain the same palette across interface styles.
+            val explicitPalette = customAccent != 0 || (rawPresetId.isNotEmpty() && rawPresetId != SCHEME_AUTO_RUST)
+            RustEventDispatcher.compileStyleSheet(
+                if (explicitPalette) UI_STYLE_AIOS else InterfaceStyle.current(),
+                effectiveDark,
+                presetId,
+                customAccent
+            )
         } else {
-            currentDark
+            null
         }
-        // Explicit schemes and accents retain the same palette across interface styles.
-        val explicitPalette = customAccent != 0 || (rawPresetId.isNotEmpty() && rawPresetId != SCHEME_AUTO_RUST)
-        val sheet = RustEventDispatcher.compileStyleSheet(
-            if (explicitPalette) UI_STYLE_AIOS else InterfaceStyle.current(),
-            effectiveDark,
-            presetId,
-            customAccent
-        ) ?: return
 
-        val canvas = sheet.canvasArgb.toInt()
-        val surface = sheet.surfaceArgb.toInt()
-        val card = sheet.cardArgb.toInt()
-        val textPrimary = ThemeHairline.readableText(sheet.textPrimaryArgb.toInt(), surface)
-        val textSecondary = ThemeHairline.readableText(sheet.textSecondaryArgb.toInt(), surface)
-        val accent = sheet.accentArgb.toInt()
+        val isDark = sheet?.dark ?: currentDark
+        val canvas: Int
+        val surface: Int
+        val card: Int
+        val textPrimary: Int
+        val textSecondary: Int
+        val accent: Int
+        val bubbleOut: Int
+        val bubbleIn: Int
+        val actionBar: Int
+        val divider: Int
+        val badgeText: Int
+        val wpTop: Int
+        val wpBottom: Int
+        val inputBg: Int
+        val selector: Int
+        val tabActive: Int
+        val tabInactive: Int
+        if (sheet != null) {
+            canvas = sheet.canvasArgb.toInt()
+            surface = sheet.surfaceArgb.toInt()
+            card = sheet.cardArgb.toInt()
+            textPrimary = ThemeHairline.readableText(sheet.textPrimaryArgb.toInt(), surface)
+            textSecondary = ThemeHairline.readableText(sheet.textSecondaryArgb.toInt(), surface)
+            accent = sheet.accentArgb.toInt()
+            bubbleOut = sheet.bubbleOutArgb.toInt()
+            bubbleIn = sheet.bubbleInArgb.toInt()
+            actionBar = sheet.actionBarArgb.toInt()
+            divider = sheet.dividerArgb.toInt()
+            badgeText = sheet.badgeTextArgb.toInt()
+            wpTop = sheet.wallpaperTopArgb.toInt()
+            wpBottom = sheet.wallpaperBottomArgb.toInt()
+            inputBg = sheet.inputBgArgb.toInt()
+            selector = sheet.selectorArgb.toInt()
+            tabActive = sheet.tabActiveArgb.toInt()
+            tabInactive = sheet.tabInactiveArgb.toInt()
+        } else if (currentDark) {
+            canvas = 0xFF000000.toInt()
+            surface = 0xFF0B0B0E.toInt()
+            card = 0xFF17171B.toInt()
+            textPrimary = 0xFFFFFFFF.toInt()
+            textSecondary = 0xFF9A9AA0.toInt()
+            accent = if (customAccent != 0) customAccent else 0xFFF48444.toInt()
+            bubbleOut = 0xFF9C3E10.toInt()
+            bubbleIn = 0xFF1E1E23.toInt()
+            actionBar = 0xFF000000.toInt()
+            divider = 0xFF2A2A30.toInt()
+            badgeText = 0xFF000000.toInt()
+            wpTop = 0xFF0B0B0E.toInt()
+            wpBottom = 0xFF000000.toInt()
+            inputBg = 0xFF17171B.toInt()
+            selector = 0x1AFFFFFF
+            tabActive = accent
+            tabInactive = 0xFF9A9AA0.toInt()
+        } else {
+            canvas = 0xFFF0F3F6.toInt()
+            surface = 0xFFFFFFFF.toInt()
+            card = 0xFFFFFFFF.toInt()
+            textPrimary = 0xFF1F2328.toInt()
+            textSecondary = 0xFF57606A.toInt()
+            accent = if (customAccent != 0) customAccent else 0xFF0969DA.toInt()
+            bubbleOut = 0xFFDDEEFF.toInt()
+            bubbleIn = 0xFFFFFFFF.toInt()
+            actionBar = 0xFFF6F8FA.toInt()
+            divider = 0xFFD0D7DE.toInt()
+            badgeText = 0xFFFFFFFF.toInt()
+            wpTop = 0xFFF6F8FA.toInt()
+            wpBottom = 0xFFEAF0F6.toInt()
+            inputBg = 0xFFEEF1F4.toInt()
+            selector = 0x14000000
+            tabActive = accent
+            tabInactive = 0xFF57606A.toInt()
+        }
         val accentText = ThemeHairline.readableText(accent, surface)
-        val bubbleOut = sheet.bubbleOutArgb.toInt()
-        val bubbleIn = sheet.bubbleInArgb.toInt()
-        val actionBar = sheet.actionBarArgb.toInt()
-        val divider = sheet.dividerArgb.toInt()
-        val badgeText = sheet.badgeTextArgb.toInt()
-        val wpTop = sheet.wallpaperTopArgb.toInt()
-        val wpBottom = sheet.wallpaperBottomArgb.toInt()
-        val inputBg = sheet.inputBgArgb.toInt()
-        val selector = sheet.selectorArgb.toInt()
-        val tabActive = sheet.tabActiveArgb.toInt()
-        val tabInactive = sheet.tabInactiveArgb.toInt()
 
         if (presetId.isEmpty()) {
             colors.put(Theme.key_windowBackgroundWhite, surface)
@@ -552,12 +616,12 @@ object RustThemeController {
         colors.put(Theme.key_chat_topPanelBackground, actionBar)
         colors.put(Theme.key_glass_targetMainTabs, surface)
         colors.put(Theme.key_glass_targetMainTopPanel, surface)
-        val glassHairline = if (sheet.dark) 0x2EFFFFFF else 0x1F000000
-        val glassSubtle = if (sheet.dark) 0x1EFFFFFF else 0x14000000
-        val glassInputOutline = if (sheet.dark) 0x2CFFFFFF else 0x1E000000
+        val glassHairline = if (isDark) 0x2EFFFFFF else 0x1F000000
+        val glassSubtle = if (isDark) 0x1EFFFFFF else 0x14000000
+        val glassInputOutline = if (isDark) 0x2CFFFFFF else 0x1E000000
         colors.put(Theme.key_chat_compact_glassOutline, glassHairline)
         colors.put(Theme.key_chat_compact_glassHairline, glassSubtle)
-        colors.put(Theme.key_chat_compact_glassShadow, if (sheet.dark) 0x28000000 else 0x16000000)
+        colors.put(Theme.key_chat_compact_glassShadow, if (isDark) 0x28000000 else 0x16000000)
         colors.put(Theme.key_chat_compact_inputGlassOutline, glassInputOutline)
 
         colors.put(Theme.key_windowBackgroundWhite, surface)
@@ -592,8 +656,8 @@ object RustThemeController {
         colors.put(Theme.key_windowBackgroundWhiteInputFieldActivated, accent)
         colors.put(Theme.key_emptyListPlaceholder, textSecondary)
 
-        val actionBarText = ThemeHairline.readableText(if (sheet.dark) -1 else 0xFF1C1C1E.toInt(), actionBar)
-        val actionBarSubText = ThemeHairline.readableText(if (sheet.dark) 0xB8FFFFFF.toInt() else textSecondary, actionBar)
+        val actionBarText = ThemeHairline.readableText(if (isDark) -1 else 0xFF1C1C1E.toInt(), actionBar)
+        val actionBarSubText = ThemeHairline.readableText(if (isDark) 0xB8FFFFFF.toInt() else textSecondary, actionBar)
 
         colors.put(Theme.key_actionBarDefault, actionBar)
         colors.put(Theme.key_actionBarDefaultArchived, actionBar)
@@ -653,7 +717,7 @@ object RustThemeController {
         colors.put(Theme.key_windowBackgroundCheckText, badgeText)
 
         val mutedBadgeBg = textSecondary
-        val draftColor = if (sheet.dark) 0xFFFF6961.toInt() else 0xFFC62828.toInt()
+        val draftColor = if (isDark) 0xFFFF6961.toInt() else 0xFFC62828.toInt()
         colors.put(Theme.key_chats_name, textPrimary)
         colors.put(Theme.key_chats_secretName, accentText)
         colors.put(Theme.key_chats_nameArchived, textSecondary)
@@ -719,15 +783,15 @@ object RustThemeController {
         colors.put(Theme.key_chats_archivePinBackground, textSecondary)
         colors.put(Theme.key_chat_inAudioSeekbar, Theme.multAlpha(textSecondary, 0.35f))
         colors.put(Theme.key_chat_inAudioSeekbarFill, accent)
-        colors.put(Theme.key_chat_outAudioSeekbar, Theme.multAlpha(if (sheet.dark) 0xFFFFFFFF.toInt() else accent, 0.35f))
-        colors.put(Theme.key_chat_outAudioSeekbarFill, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outAudioSeekbar, Theme.multAlpha(if (isDark) 0xFFFFFFFF.toInt() else accent, 0.35f))
+        colors.put(Theme.key_chat_outAudioSeekbarFill, if (isDark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_inVoiceSeekbar, Theme.multAlpha(textSecondary, 0.35f))
         colors.put(Theme.key_chat_inVoiceSeekbarFill, accent)
-        colors.put(Theme.key_chat_outVoiceSeekbar, Theme.multAlpha(if (sheet.dark) 0xFFFFFFFF.toInt() else accent, 0.35f))
-        colors.put(Theme.key_chat_outVoiceSeekbarFill, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outVoiceSeekbar, Theme.multAlpha(if (isDark) 0xFFFFFFFF.toInt() else accent, 0.35f))
+        colors.put(Theme.key_chat_outVoiceSeekbarFill, if (isDark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_recordedVoiceBackground, accent)
         colors.put(Theme.key_chat_inLoader, accent)
-        colors.put(Theme.key_chat_outLoader, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outLoader, if (isDark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_serviceBackground, Theme.multAlpha(card, 0.82f))
         colors.put(Theme.key_chat_serviceText, textPrimary)
         colors.put(Theme.key_avatar_backgroundActionBarBlue, actionBar)
@@ -735,11 +799,11 @@ object RustThemeController {
         colors.put(Theme.key_avatar_subtitleInProfileBlue, textSecondary)
 
         val inTextColor = ThemeHairline.readableText(textPrimary, bubbleIn)
-        val outTextColor = ThemeHairline.readableText(if (sheet.dark) -1 else textPrimary, bubbleOut)
+        val outTextColor = ThemeHairline.readableText(if (isDark) -1 else textPrimary, bubbleOut)
         val inLinkColor = ThemeHairline.readableText(accent, bubbleIn)
         val outLinkColor = ThemeHairline.readableText(accent, bubbleOut)
         val inSubTextColor = ThemeHairline.readableText(textSecondary, bubbleIn)
-        val outSubTextColor = ThemeHairline.readableText(if (sheet.dark) 0xCCFFFFFF.toInt() else textSecondary, bubbleOut)
+        val outSubTextColor = ThemeHairline.readableText(if (isDark) 0xCCFFFFFF.toInt() else textSecondary, bubbleOut)
 
         colors.put(Theme.key_chat_wallpaper, canvas)
         colors.put(Theme.key_chat_wallpaper_gradient_to1, wpTop)

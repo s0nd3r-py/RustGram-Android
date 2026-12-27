@@ -108,18 +108,36 @@ public class LiquidGlassEffect {
         int downsample
     ) {
         final boolean arrow = arrowHeight > 0;
-        if (width > 0 && height > 0 && thickness > 0 && intensity > 0 && !(arrow ? arrowUnsupported : plainUnsupported)) {
+        final boolean inputsValid = downsample > 0
+            && Float.isFinite(width) && width > 0
+            && Float.isFinite(height) && height > 0
+            && Float.isFinite(thickness) && thickness > 0
+            && Float.isFinite(intensity) && intensity > 0
+            && Float.isFinite(bodyX) && Float.isFinite(bodyY)
+            && Float.isFinite(nodeOffsetX) && Float.isFinite(nodeOffsetY)
+            && Float.isFinite(radiusLeftTop) && Float.isFinite(radiusRightTop)
+            && Float.isFinite(radiusRightBottom) && Float.isFinite(radiusLeftBottom);
+        if (inputsValid && !(arrow ? arrowUnsupported : plainUnsupported)) {
+            RuntimeShader compiled = null;
             try {
-                apply(getShader(arrow), width, height, bodyX, bodyY,
-                    radiusLeftTop, radiusRightTop, radiusRightBottom, radiusLeftBottom,
-                    thickness, intensity, highlightTop, highlightBottom, foregroundColor,
-                    nodeOffsetX, nodeOffsetY, downsample);
-                return true;
+                compiled = getShader(arrow);
             } catch (RuntimeException e) {
-                // A device can reject the program when binding uniforms or constructing the effect too.
                 if (arrow) arrowUnsupported = true;
                 else plainUnsupported = true;
                 FileLog.e(e);
+            }
+            if (compiled != null) {
+                try {
+                    apply(compiled, width, height, bodyX, bodyY,
+                        radiusLeftTop, radiusRightTop, radiusRightBottom, radiusLeftBottom,
+                        thickness, intensity, highlightTop, highlightBottom, foregroundColor,
+                        nodeOffsetX, nodeOffsetY, downsample);
+                    return true;
+                } catch (RuntimeException e) {
+                    // Reset local shader/effect cache so the next frame retries instead of
+                    // disabling Liquid Glass for the entire process on a transient failure.
+                    FileLog.e(e);
+                }
             }
         }
         if (effect != null) node.setRenderEffect(null);

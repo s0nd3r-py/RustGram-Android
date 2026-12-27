@@ -168,15 +168,21 @@ object InterfaceStyle {
 
     @JvmStatic fun autoPreview(dark: Boolean): AutoPreview? {
         if (!isModern()) {
-            val preset = me.s0nd3r.rustgram.core.RustEventDispatcher.themePreset(if (dark) "oled_black" else "catppuccin_latte")
-                ?: return null
-            return AutoPreview(preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.bubbleOutArgb.toInt(), preset.accentArgb.toInt())
+            val preset = me.s0nd3r.rustgram.core.RustEventDispatcher.themePreset(if (dark) "oled_black" else "github_light")
+            if (preset != null) {
+                return AutoPreview(preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.bubbleOutArgb.toInt(), preset.accentArgb.toInt())
+            }
+            return if (dark) {
+                AutoPreview(0xff000000.toInt(), 0xff0b0b0e.toInt(), 0xff9c3e10.toInt(), 0xfff48444.toInt())
+            } else {
+                AutoPreview(0xfff0f3f6.toInt(), 0xffffffff.toInt(), 0xffddeeff.toInt(), 0xff0969da.toInt())
+            }
         }
         if (isMiuix()) {
             val colors = automaticMiuix(dark)
             return AutoPreview(colors.surface, colors.surfaceContainer, colors.tertiaryContainer, colors.primary)
         }
-        return materialPreview(dark, true)
+        return materialPreview(dark, false)
     }
 
     @JvmStatic fun materialPreview(dark: Boolean, dynamic: Boolean): AutoPreview {
@@ -280,7 +286,7 @@ object InterfaceStyle {
     }
 
     internal fun autoMaterialRoles(dark: Boolean): StylePalettes.Roles {
-        val scheme = materialColors(ApplicationLoader.applicationContext, dark, true)
+        val scheme = materialColors(ApplicationLoader.applicationContext, dark, false)
         return scheme.nativeRoles(dark, scheme.surfaceContainer.toArgb())
     }
 

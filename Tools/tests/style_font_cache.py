@@ -125,6 +125,7 @@ object Theme {
  fun resolveTargetThemeForDark(dark: Boolean) = Info()
  fun applyTheme(info: Info, save: Boolean, dark: Boolean) {}
  fun isCurrentThemeNight() = false
+ fun isCurrentThemeDark() = false
 }
 object RustThemeController {
  var fixedPolarity = -1

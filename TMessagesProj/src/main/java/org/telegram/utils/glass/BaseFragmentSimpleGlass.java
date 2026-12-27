@@ -89,18 +89,16 @@ public class BaseFragmentSimpleGlass {
             frostedSourceRenderNode.setUnderSource(glassBackgroundSourceColor);
             frostedSourceRenderNode.setGlassCaptureSourceCanvas(glassCaptureSourceCanvas, GlassCaptureSourceCanvas.SourceIndex.FROSTED_GLASS);
 
-            final boolean allowLiquidGlass = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
-                    && org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS);
             factory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
             factory.setGlassEngine(glassEngine);
-            factory.setLiquidGlassEffectAllowed(allowLiquidGlass);
+            factory.setLiquidGlassEffectAllowed(true);
 
             menuGlassSource = new GlassSourceCrossfade(glassBackgroundSourceRenderNode, frostedSourceRenderNode);
             frostedFactory = new BlurredBackgroundDrawableViewFactory(frostedSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
             frostedFactory.setGlassEngine(glassEngine);
             menuFactory = new BlurredBackgroundDrawableViewFactory(menuGlassSource, frostedSourceRenderNode, glassBackgroundSourceColor);
             menuFactory.setGlassEngine(glassEngine);
-            menuFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
+            menuFactory.setLiquidGlassEffectAllowed(true);
 
             glassSourceForFadeDrawable = glassCaptureSourceCanvas.getSource(GlassCaptureSourceCanvas.SourceIndex.BLURRED);
         } else {
@@ -302,7 +300,7 @@ public class BaseFragmentSimpleGlass {
 
         if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS) || BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_SCROLL_EDGES)) {
             GlassPositionsArray glassPositionsArray = glassEngine.getAllVisibleDrawablesWithDisplayListPositionsMerged();
-            if (clipView != null) {
+            if (clipView != null && contentView != null && clipView.getWidth() > 0 && clipView.getHeight() > 0) {
                 glassPositionsArray.clip(0, clipView.getY(), contentView.getWidth(), clipView.getY() + clipView.getHeight());
             }
 
@@ -311,10 +309,10 @@ public class BaseFragmentSimpleGlass {
             }
         }
 
-        if (glassCaptureSourceCanvas != null) {
+        if (glassCaptureSourceCanvas != null && contentView != null) {
             glassCaptureSourceCanvas.setCapture(capture);
             glassCaptureSourceCanvas.setRootView(contentView);
-            glassCaptureSourceCanvas.setAllowDownsample(!glassEngine.hasScrollEdges());
+            glassCaptureSourceCanvas.setAllowDownsample(true);
             glassCaptureSourceCanvas.setOffset(glassEngine.getScrollOffsetX(), glassEngine.getScrollOffsetY());
             glassCaptureSourceCanvas.invalidate();
         }

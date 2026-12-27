@@ -1667,7 +1667,7 @@ public class Theme {
                 if (refresh) {
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeListUpdated);
                 }
-                if (active) {
+                if (active && !me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
                     switchThemeWithReveal(ThemeInfo.this, ThemeInfo.this == currentNightTheme, -1, null);
                 }
             }
@@ -4128,8 +4128,7 @@ public class Theme {
 
             theme = preferences.getString("nighttheme", null);
             if ("Default".equals(theme)) {
-                applyingTheme = themesDict.get("Blue");
-                applyingTheme.currentAccentId = DEFALT_THEME_ACCENT_ID;
+                currentNightTheme = themeDarkBlue;
             } else if ("Dark".equals(theme)) {
                 currentNightTheme = themeDarkBlue;
                 themeDarkBlue.currentAccentId = 9;
@@ -5521,7 +5520,7 @@ public class Theme {
     }
 
     public static void applyThemeTemporary(ThemeInfo themeInfo, boolean accent) {
-        previousTheme = getCurrentTheme();
+        previousTheme = getActiveTheme();
         hasPreviousTheme = true;
         isApplyingAccent = accent;
         applyTheme(themeInfo, false, false, false);
@@ -5724,9 +5723,19 @@ public class Theme {
                     themeInfo.preparedColors = null;
                     themeInfo.preparedWallpaperLink = null;
                 } else if (themeInfo.assetName != null) {
-                    currentColorsNoAccent = getThemeFileValues(null, themeInfo.assetName, null, "Monet AMOLED".equals(themeInfo.name));
+                    final SparseIntArray parsedColors = getThemeFileValues(null, themeInfo.assetName, null, "Monet AMOLED".equals(themeInfo.name));
+                    if (parsedColors != null && parsedColors.size() > 1) {
+                        currentColorsNoAccent = parsedColors;
+                    } else if (currentColorsNoAccent == null) {
+                        currentColorsNoAccent = new SparseIntArray();
+                    }
                 } else {
-                    currentColorsNoAccent = getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
+                    final SparseIntArray parsedColors = getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
+                    if (parsedColors != null && parsedColors.size() > 1) {
+                        currentColorsNoAccent = parsedColors;
+                    } else if (currentColorsNoAccent == null) {
+                        currentColorsNoAccent = new SparseIntArray();
+                    }
                 }
                 themedWallpaperFileOffset = currentColorsNoAccent.get(key_wallpaperFileOffset, -1);
                 themedWallpaperLink = themeInfo.setWallpaperLink(wallpaperLink[0]);
@@ -5752,6 +5761,7 @@ public class Theme {
                 }
             }
             currentTheme = themeInfo;
+            isInNigthMode = themeInfo.isDark();
             refreshThemeColors();
         } catch (Exception e) {
             FileLog.e(e);
@@ -5816,11 +5826,15 @@ public class Theme {
                         }
                         return;
                     }
-                    currentColorsNoAccent = colors;
+                    if (colors != null && colors.size() > 1) {
+                        currentColorsNoAccent = colors;
+                    } else if (currentColorsNoAccent == null) {
+                        currentColorsNoAccent = new SparseIntArray();
+                    }
                     next.run();
                 });
                 if (themeInfo.assetName != null) {
-                    getThemeFileValuesInBackground(null, themeInfo.assetName, null, apply);
+                    getThemeFileValuesInBackground(null, themeInfo.assetName, null, "Monet AMOLED".equals(themeInfo.name), apply);
                 } else {
                     getThemeFileValuesInBackground(new File(themeInfo.pathToFile), null, wallpaperLink, apply);
                 }
@@ -6553,7 +6567,7 @@ public class Theme {
                     return 2;
             }
         } else if (selectedAutoNightType == AUTO_NIGHT_TYPE_NONE) {
-            return 1;
+            return 0;
         }
         return 0;
     }
@@ -6998,7 +7012,7 @@ public class Theme {
                                     accent.info = theme;
                                     if (ThemeInfo.updateAccentValues(accent, settings, true)) {
                                         added = true;
-                                        if (currentTheme == info && currentTheme.currentAccentId == accent.id) {
+                                        if (currentTheme == info && currentTheme.currentAccentId == accent.id && !me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
                                             refreshThemeColors();
                                             switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
                                         }
@@ -7059,12 +7073,12 @@ public class Theme {
                             currentNightTheme = themesDict.get("Dark Blue");
                             isNightTheme = true;
                         }
-                        if (currentTheme == info) {
+                        if (currentTheme == info && !me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
                             applyTheme(isNightTheme ? currentNightTheme : currentDayTheme, true, false, isNightTheme);
                         }
                     } else if (object instanceof ThemeAccent) {
                         ThemeAccent accent = (ThemeAccent) object;
-                        if (deleteThemeAccent(accent.parentTheme, accent, false) && currentTheme == accent.parentTheme) {
+                        if (deleteThemeAccent(accent.parentTheme, accent, false) && currentTheme == accent.parentTheme && !me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
                             Theme.refreshThemeColors();
                             switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
                         }
@@ -7512,8 +7526,12 @@ public class Theme {
     }
 
     public static void getThemeFileValuesInBackground(File file, String assetName, String[] wallpaperLink, Utilities.Callback<SparseIntArray> onDone) {
+        getThemeFileValuesInBackground(file, assetName, wallpaperLink, false, onDone);
+    }
+
+    public static void getThemeFileValuesInBackground(File file, String assetName, String[] wallpaperLink, boolean monetAmoled, Utilities.Callback<SparseIntArray> onDone) {
         Utilities.themeQueue.postRunnable(() -> {
-            onDone.run(getThemeFileValues(file, assetName, wallpaperLink));
+            onDone.run(getThemeFileValues(file, assetName, wallpaperLink, monetAmoled));
         });
     }
 

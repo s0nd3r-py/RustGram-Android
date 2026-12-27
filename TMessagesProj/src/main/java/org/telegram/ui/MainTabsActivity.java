@@ -270,7 +270,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
                     final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
                     if (fragment.fragmentView != null && fragment instanceof TabFragmentDelegate
-                            && ((TabFragmentDelegate) fragment).getGlassSource() != null) {
+                            && (frosted ? ((TabFragmentDelegate) fragment).getFrostedGlassSource() : ((TabFragmentDelegate) fragment).getGlassSource()) != null) {
                         glassFragments.add(fragment);
                     }
                 }

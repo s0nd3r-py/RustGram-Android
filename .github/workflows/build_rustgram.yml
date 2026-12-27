@@ -1498,3 +1498,42 @@ jobs:
           fail_on_unmatched_files: true
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
+
+  stage-private-draft-apk:
+    needs: build-android
+    if: github.event_name == 'pull_request' && github.head_ref == 'fix/v0.2.0-on-5ffa958a' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 5
+    steps:
+      - name: Download release APKs from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Release-APK
+          path: /tmp/draft-apk
+      - name: Upload standalone arm64-v8a APK to private Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="$(find /tmp/draft-apk -name 'RustGram-*-arm64-v8a.apk' | head -n 1)"
+          test -n "$APK"
+          test -s "$APK"
+          SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          TAG="v0.2.0-private-test-${{ github.run_number }}"
+          {
+            printf 'Closed Draft Release (**visible only to repository owner/collaborators**).\n\n'
+            printf -- '- Single APK (no zip): `%s`\n' "$(basename "$APK")"
+            printf -- '- Base: `feat/profile-cosmetics` (`5ffa958a`, PR #33 with 3D ribbon `R` icon)\n'
+            printf -- '- Commit: `%s` (CI run `%s`)\n' "${{ github.event.pull_request.head.sha }}" "${{ github.run_id }}"
+            printf -- '- SHA-256: `%s`\n' "${SHA256}"
+            printf -- '- Signed with disposable CI key (`CN=RustGram CI`), so it **cannot** overwrite/update over a release-signed app.\n'
+          } > /tmp/draft-notes.md
+          gh release create "$TAG" "$APK" \
+            -R "${{ github.repository }}" \
+            --draft --prerelease \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "RustGram 0.2.0 (Private Draft arm64-v8a, Build ${{ github.run_number }})" \
+            --notes-file /tmp/draft-notes.md
+          rm -rf /tmp/draft-apk /tmp/draft-notes.md

@@ -121,7 +121,7 @@ public final class ProfileButtonsGlass {
 
         final boolean allowLiquidGlass = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
                 && (me.s0nd3r.rustgram.design.InterfaceStyle.isIos()
-                    || org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS));
+                    || org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled);
         actionsFactory = createFactory(engine, actionsSource);
         actionsFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
         headerFactory = createFactory(engine, headerSource);
