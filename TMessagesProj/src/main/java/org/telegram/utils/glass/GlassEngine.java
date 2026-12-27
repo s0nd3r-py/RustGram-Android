@@ -491,9 +491,9 @@ public class GlassEngine {
             final ViewPositionState state = viewPositionStates.get(a);
             if (!ViewPositionWatcher.computeRectInParent(state.view, rootView, tmpPositionRect)) {
                 if (state.visible) {
-                    state.visible = false
-                    state.invalidated = true
-                    hasInvalidatedPositionsOrVisibility = true
+                    state.visible = false;
+                    state.invalidated = true;
+                    hasInvalidatedPositionsOrVisibility = true;
                 }
                 continue;
             }
