@@ -34,6 +34,7 @@ object PluginHost {
     @Volatile private var menuItems: List<Menu> = emptyList()
     @Volatile private var failedIds: Set<String> = emptySet()
     @Volatile private var useBuiltIns = false
+    @Volatile private var cachedActiveCount = -1
 
     class Preview internal constructor(internal val metadata: JSONObject, internal val bytes: ByteArray,
                                        internal val digest: String, val replacing: Boolean)
@@ -77,9 +78,13 @@ object PluginHost {
         routes = sessions.values.flatMap { it.hooks }.sortedByDescending { it.priority }
         menuItems = sessions.values.flatMap { it.menus }.sortedByDescending { it.priority }
         failedIds = store.all().filter { it.error }.mapTo(mutableSetOf()) { it.id }
-        useBuiltIns = RustPluginController.builtIns().any { it.enabled && it.hookCount > 0u }
+        val builtIns = RustPluginController.builtIns()
+        useBuiltIns = builtIns.any { it.enabled && it.hookCount > 0u }
+        cachedActiveCount = builtIns.count { it.enabled } + store.all().count { it.enabled && !it.error }
         notifyChanged()
     }
+
+    @JvmStatic fun cachedActiveCount(): Int = cachedActiveCount
 
     private fun notifyChanged() {
         main.post { listeners.toList().forEach { it.run() } }

@@ -29,14 +29,12 @@ import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import org.telegram.ui.UsersSelectActivity
-import me.s0nd3r.rustgram.core.RustEventDispatcher
 import uz.unnarsx.cherrygram.core.CherrygramLogger
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
-import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.applyNewSpan
 
 class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
@@ -59,8 +57,6 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private val archiveStoriesUsersRow = 12
     private val archiveStoriesChannelsRow = 13
 
-    private val useSystemEmojiRow = 14
-    private val useSystemFontsRow = 15
     private val tabledModeRow = 16
 
     private val downloadSpeedBoostRow = 17
@@ -68,21 +64,11 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private val slowNetworkMode = 19
     private val autoUpdateComponentsRow = 20
 
-    private val rustPerfBoostRow = 21
-    private val scrollThrottleBgRow = 22
-    private val ftsIndexingRow = 23
-    private val rustCryptoAccelRow = 24
-    private val rustFlushCacheRow = 25
     private val filterZalgoRow = 26
     private val archiveOnPullRow = 27
     private val noRoundingRow = 28
-    private val controlCenterRow = 30
-    private val privacyRow = 31
-    private val rustEngineRow = 32
-    private val rustSectionRow = 33
 
     private var expandedArchiveStoriesSection = false
-    private var expandedRustSection = false
 
     override fun getTitle(): CharSequence {
         return getString(R.string.AP_Header_General)
@@ -93,13 +79,6 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        items.add(UItem.asButton(controlCenterRow, R.drawable.msg_settings, getString(R.string.RG_ControlCenter_Title))
-            .slug("rg_control_center"))
-        items.add(UItem.asButton(privacyRow, R.drawable.msg_secret, getString(R.string.SettingsPrivacySecurity))
-            .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy))
-        items.add(UItem.asButton(rustEngineRow, R.drawable.msg2_data, getString(R.string.RG_Engine_Title)))
-        items.add(UItem.asShadow(null))
-
         items.add(UItem.asHeader(getString(R.string.LiteMode)))
         items.add(
             UItem.asButton(animationsRow, getString(R.string.EP_NavigationAnimation), getAnimationValue())
@@ -270,77 +249,10 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 .slug("autoUpdateComponents")
         )
         items.add(UItem.asShadow(null))
-
-        items.add(
-            SettingsHelper.asExpandableSwitch(
-                rustSectionRow,
-                R.drawable.msg2_data,
-                getString(R.string.RG_RustOptimizations),
-                " "
-            )
-                .setCollapsed(!expandedRustSection)
-                .setClickCallback {
-                    expandedRustSection = !expandedRustSection
-                    updateRows(true)
-                }
-                .hideCheckbox(true)
-                .slug("rustOptimizations")
-        )
-        if (expandedRustSection) {
-            items.add(
-                SettingsHelper.asSwitchCG(
-                    rustPerfBoostRow,
-                    getString(R.string.RG_RustPerfBoost)
-                )
-                    .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
-                    .slug("rustPerfBoost")
-            )
-            items.add(
-                SettingsHelper.asSwitchCG(
-                    scrollThrottleBgRow,
-                    getString(R.string.RG_ScrollThrottleBg)
-                )
-                    .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
-                    .slug("scrollThrottleBg")
-            )
-            items.add(
-                SettingsHelper.asSwitchCG(
-                    ftsIndexingRow,
-                    getString(R.string.RG_FtsIndexing)
-                )
-                    .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
-                    .slug("ftsIndexing")
-            )
-            items.add(
-                SettingsHelper.asSwitchCG(
-                    rustCryptoAccelRow,
-                    getString(R.string.RG_RustCryptoAccel)
-                )
-                    .setChecked(CherrygramCoreConfig.rustCryptoAccel)
-                    .slug("rustCryptoAccel")
-            )
-            items.add(
-                UItem.asButton(
-                    rustFlushCacheRow,
-                    R.drawable.msg2_data,
-                    getString(R.string.RG_RustFlushCache),
-                    getRustStatsSummary()
-                ).slug("rustFlushCache")
-            )
-        }
-        items.add(UItem.asShadow(null))
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
-            controlCenterRow -> CherrygramPreferencesNavigator.createControlCenter(this)
-            privacyRow -> CherrygramPreferencesNavigator.createPrivacy(this)
-            rustEngineRow -> CherrygramPreferencesNavigator.createRustEngine(this)
-            rustSectionRow -> {
-                expandedRustSection = !expandedRustSection
-                item.collapsed = !expandedRustSection
-                updateRows(true)
-            }
             animationsRow -> {
                 val configStringKeys = ArrayList<CharSequence>().apply {
                     add(getString(R.string.AppName))
@@ -444,17 +356,6 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 SettingsHelper.updateCheckState(view, next)
                 updateRows(true)
             }
-            useSystemEmojiRow -> {
-                val next = !CherrygramCoreConfig.systemEmoji
-                CherrygramCoreConfig.systemEmoji = next
-                SettingsHelper.updateCheckState(view, next)
-            }
-            useSystemFontsRow -> {
-                val next = !CherrygramCoreConfig.systemFonts
-                CherrygramCoreConfig.systemFonts = next
-                SettingsHelper.updateCheckState(view, next)
-                showRestartBulletin()
-            }
             tabledModeRow -> {
                 showTabletModeSelector {
                     SettingsHelper.updateButtonValue(view, getTabletModeValue())
@@ -510,34 +411,6 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                     }
                 }
             }
-            rustPerfBoostRow -> {
-                val next = !CherrygramCoreConfig.rustPerformanceBoost
-                CherrygramCoreConfig.rustPerformanceBoost = next
-                SettingsHelper.updateCheckState(view, next)
-            }
-            scrollThrottleBgRow -> {
-                val next = !CherrygramCoreConfig.scrollThrottleBackground
-                CherrygramCoreConfig.scrollThrottleBackground = next
-                SettingsHelper.updateCheckState(view, next)
-                if (!next) {
-                    RustEventDispatcher.setScrolling(false)
-                }
-            }
-            ftsIndexingRow -> {
-                val next = !CherrygramCoreConfig.ftsSearchIndexing
-                CherrygramCoreConfig.ftsSearchIndexing = next
-                SettingsHelper.updateCheckState(view, next)
-            }
-            rustCryptoAccelRow -> {
-                val next = !CherrygramCoreConfig.rustCryptoAccel
-                CherrygramCoreConfig.rustCryptoAccel = next
-                SettingsHelper.updateCheckState(view, next)
-            }
-            rustFlushCacheRow -> {
-                RustEventDispatcher.flushStorage(UserConfig.selectedAccount)
-                SettingsHelper.updateButtonValue(view, getRustStatsSummary())
-                BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_RustCacheFlushed)).show()
-            }
             filterZalgoRow -> {
                 val next = !CherrygramCoreConfig.filterZalgo
                 CherrygramCoreConfig.filterZalgo = next
@@ -558,20 +431,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         }
     }
 
-    private fun getRustStatsSummary(): String {
-        val stats = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount) ?: return "OK"
-        return "${stats.cachedDialogs}d / L1:${stats.l1Hits}"
-    }
-
     override fun scrollToRow(slug: String, unknown: Runnable?) {
-        var needsExpand = false
-        if (ARCHIVE_STORIES_SECTION_SLUGS.contains(slug) && !expandedArchiveStoriesSection) {
-            expandedArchiveStoriesSection = true
-            needsExpand = true
-        }
-        if (needsExpand) {
-            updateRows(true)
-        }
         super.scrollToRow(slug, unknown)
     }
 
@@ -667,9 +527,5 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         val activity = UsersSelectActivity(true, chatsList, 0)
         activity.asIgnoredChats()
         return activity
-    }
-
-    companion object {
-        private val ARCHIVE_STORIES_SECTION_SLUGS = setOf("")
     }
 }

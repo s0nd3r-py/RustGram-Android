@@ -1021,7 +1021,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                             profilePreviewsSectionRow,
                             R.drawable.msg_info,
                             getString(R.string.Info),
-                            " "
+                            getProfilePreviewsSummary()
                     )
                     .setCollapsed(!expandedProfilePreviewsSection)
                     .setClickCallback(v -> {
@@ -1060,7 +1060,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                             premiumSectionRow,
                             R.drawable.menu_feature_premium,
                             getString(R.string.TelegramPremium),
-                            " "
+                            getProfilePremiumSummary()
                     )
                     .setCollapsed(!expandedPremiumSection)
                     .setClickCallback(v -> {
@@ -1071,10 +1071,6 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                     .slug("premiumSection")
             );
             if (expandedPremiumSection) {
-                items.add(SettingsHelper.asSwitchCG(premiumStatusSwitchRow, getString(R.string.CP_DisablePremiumStatuses), getString(R.string.CP_DisablePremiumStatuses_Desc))
-                        .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisablePremiumStatuses())
-                        .slug("disablePremiumStatuses")
-                );
                 items.add(SettingsHelper.asSwitchCG(profileBackgroundSwitchRow, getString(R.string.CP_ProfileBackgroundColor))
                         .setChecked(CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor())
                         .slug("profileBackground")
@@ -1090,6 +1086,25 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                 );
             }
             items.add(UItem.asShadow(null));
+        }
+
+        private String getProfilePreviewsSummary() {
+            int active = 0;
+            if (CherrygramAppearanceConfig.INSTANCE.getProfileHidePhoneNumber()) active++;
+            if (CherrygramAppearanceConfig.INSTANCE.getProfileChannelPreview()) active++;
+            if (CherrygramAppearanceConfig.INSTANCE.getShowIDDC()) active++;
+            if (CherrygramAppearanceConfig.INSTANCE.getProfileBirthDatePreview()) active++;
+            if (CherrygramAppearanceConfig.INSTANCE.getProfileBusinessPreview()) active++;
+            if (active == 0) return getString(R.string.RG_Summary_Off);
+            return LocaleController.formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 5);
+        }
+
+        private String getProfilePremiumSummary() {
+            int active = 0;
+            if (CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) active++;
+            if (CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundEmoji()) active++;
+            if (active == 0) return getString(R.string.RG_Summary_Off);
+            return LocaleController.formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 2);
         }
 
         private void setTintedImage(TextDetailCell cell, int resId) {

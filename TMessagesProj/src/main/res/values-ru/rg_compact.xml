@@ -24,4 +24,27 @@
     <string name="RG_CompactServerMissing">Сначала укажите адрес сервера.</string>
     <string name="RG_CompactSyncBanner">Передавать цвета вашей фотографии профиля и ваш Telegram ID на %1$s? Сама фотография остаётся на устройстве.</string>
     <string name="RG_CompactServerTarget">Сервер · %1$s</string>
+    <string name="RG_Group_RustGram">RustGram</string>
+    <string name="RG_Group_Project">О проекте</string>
+    <string name="RG_Summary_ActivePlugins">Активно: %1$d</string>
+    <string name="RG_Summary_NoActivePlugins">Нет активных</string>
+    <string name="RG_Summary_GhostOn">Призрак включён</string>
+    <string name="RG_Summary_GhostOff">Призрак выключен</string>
+    <string name="RG_Summary_VaultCount">Сейф: %1$d</string>
+    <string name="RG_Summary_GeneralSub">Анимации, уведомления, сеть</string>
+    <string name="RG_Summary_ChatsSub">Шапка, сообщения, медиа, камера</string>
+    <string name="RG_Summary_ProfileSub">Баннер, стиль имени, форма аватара</string>
+    <string name="RG_Summary_OtherSub">Быстрые настройки, боты, диагностика</string>
+    <string name="RG_Summary_BotStudioSub">Создание и управление ботами</string>
+    <string name="RG_Summary_DiagnosticsSub">Разрешения, пинг, очистка кэша</string>
+    <string name="RG_Summary_ExperimentalSub">Расширенные и тестовые функции</string>
+    <string name="RG_Summary_CountRatio">Включено: %1$d/%2$d</string>
+    <string name="RG_Summary_Off">Выкл</string>
+    <string name="RG_Vib_Click">Щелчок</string>
+    <string name="RG_Vib_Wave">Волна</string>
+    <string name="RG_Vib_Tap">Касание</string>
+    <string name="RG_Vib_Long">Длинная</string>
+    <string name="RG_IosPreset">Пресет iOS (Звонки · Контакты · Чаты · Настройки)</string>
+    <string name="RG_Diag_WorkerState">Статус подключения</string>
+    <string name="RG_Diag_DeviceState">Питание и сеть</string>
 </resources>

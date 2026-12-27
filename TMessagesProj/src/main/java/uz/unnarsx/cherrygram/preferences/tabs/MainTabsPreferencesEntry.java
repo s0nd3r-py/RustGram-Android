@@ -165,7 +165,7 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats())
                     .slug("search")
             );
-            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, "iOS Preset (Calls · Contacts · Chats · Settings)"));
+            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, getString(R.string.RG_IosPreset)));
             items.add(UItem.asButton(resetTabsRow, R.drawable.msg_reset, getString(R.string.ThemeResetToDefaults)));
         }
     }

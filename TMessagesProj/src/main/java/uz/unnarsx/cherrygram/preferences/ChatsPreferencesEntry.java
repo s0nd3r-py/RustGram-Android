@@ -14,9 +14,8 @@
 
 package uz.unnarsx.cherrygram.preferences;
 
+import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
-
-import static uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.applyNewSpan;
 
 import android.content.SharedPreferences;
 import android.media.MediaPlayer;
@@ -32,12 +31,10 @@ import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.UserCell;
-import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.LaunchActivity;
-import org.telegram.ui.SettingsActivity;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,10 +42,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import me.s0nd3r.rustgram.core.RustThemeController;
+import me.s0nd3r.rustgram.features.RustChatEffectsConfig;
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.VibrateUtil;
-import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
@@ -60,8 +56,6 @@ import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     private final int headerSettingsRow = 1, centerTitleRow = 2, centerTitleAdaptiveWidthRow = 3, unreadBadgeRow = 4, iOSUnreadBadgeRow = 5, chatMenuShortcutsRow = 6;
-
-    private final int customBackgroundInChatsRow = 7;
 
     private final int bottomBarSettingsRow = 9, iOSMessageInputField = 10, sendAsChannelButtonRow = 11, oldChannelBottomBarRow = 12, hideBottomBarRow = 13, recentEmojisStickersRow = 14;
 
@@ -78,7 +72,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int videoSeekSliderRow = 29;
 
     private final int notificationSoundRow = 30, vibrateInChatsRow = 31;
-    private final int chatColorSchemeRow = 32, chatUiStyleRow = 33, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37, cameraRow = 38;
+    private final int chatEffectsRow = 32, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37, cameraRow = 38;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -118,7 +112,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                         headerSettingsRow,
                         R.drawable.msg_photo_settings_solar,
                         getString(R.string.AP_Header),
-                        " "
+                        getHeaderSummary()
                 )
                 .setCollapsed(!expandedHeaderSettingsSection)
                 .setClickCallback(v -> {
@@ -169,18 +163,12 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(messagesPreferencesRow, R.drawable.msg_discussion, getString(R.string.MessagesSettings))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
         );
+        items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects),
+                        getString(RustChatEffectsConfig.localPremium() ? R.string.RG_StateOn : R.string.RG_StateOff))
+                .slug("rg_chat_effects")
+        );
         items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
                 .slug("chatMenuShortcuts")
-        );
-        items.add(UItem.asButton(chatColorSchemeRow, R.drawable.msg_colors, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
-                .slug("chatColorScheme")
-        );
-        items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
-                .slug("chatUiStyle")
-        );
-        items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers))
-                .setChecked(CherrygramChatsConfig.INSTANCE.getCustomWallpapers())
-                .slug("customBackground")
         );
         items.add(UItem.asShadow(null));
 
@@ -189,7 +177,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                         bottomBarSettingsRow,
                         R.drawable.msg_photo_settings_solar,
                         getString(R.string.CP_BottomBar),
-                        " "
+                        getBottomBarSummary()
                 )
                 .setCollapsed(!expandedBottomBarSettingsSection)
                 .setClickCallback(v -> {
@@ -224,7 +212,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton())
                     .slug("hideBottomBar")
             );
-            items.add(UItem.asButton(recentEmojisStickersRow, 0, getString(R.string.CP_Slider_RecentEmojisAndStickers))
+            items.add(UItem.asButton(recentEmojisStickersRow, R.drawable.msg_reactions2, getString(R.string.CP_Slider_RecentEmojisAndStickers))
                     .slug("recentsCounter")
             );
         }
@@ -381,10 +369,8 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         } else if (item.id == chatMenuShortcutsRow) {
             showChatMenuItemsConfigurator(this);
-        } else if (item.id == chatColorSchemeRow) {
-            RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
-        } else if (item.id == chatUiStyleRow) {
-            RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
+        } else if (item.id == chatEffectsRow) {
+            presentFragment(new RustChatEffectsEntry());
         } else if (item.id == confirmSendStickersRow) {
             CherrygramChatsConfig.INSTANCE.setConfirmSendStickers(!CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
@@ -397,9 +383,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == replaceEditedWithIconRow) {
             CherrygramChatsConfig.INSTANCE.setReplaceEditedWithIcon(!CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
-        } else if (item.id == customBackgroundInChatsRow) {
-            CherrygramChatsConfig.INSTANCE.setCustomWallpapers(!CherrygramChatsConfig.INSTANCE.getCustomWallpapers());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCustomWallpapers());
         } else if (item.id == bottomBarSettingsRow) {
             expandedBottomBarSettingsSection = !expandedBottomBarSettingsSection;
             item.collapsed = !item.collapsed;
@@ -716,12 +699,30 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         });
     }
 
+    private String getHeaderSummary() {
+        int active = 0;
+        if (CherrygramChatsConfig.INSTANCE.getCenterChatTitle()) active++;
+        if (CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton()) active++;
+        if (active == 0) return getString(R.string.RG_Summary_Off);
+        return formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 2);
+    }
+
+    private String getBottomBarSummary() {
+        int active = 0;
+        if (CherrygramChatsConfig.INSTANCE.getIOSMessageInputField()) active++;
+        if (CherrygramChatsConfig.INSTANCE.getHideSendAsChannel()) active++;
+        if (CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar()) active++;
+        if (CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton()) active++;
+        if (active == 0) return getString(R.string.RG_Summary_Off);
+        return formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 4);
+    }
+
     private String getVibrationValue() {
         return switch (CherrygramChatsConfig.INSTANCE.getVibrateInChats()) {
-            case CherrygramChatsConfig.VIBRATION_CLICK -> "1";
-            case CherrygramChatsConfig.VIBRATION_WAVE_FORM -> "2";
-            case CherrygramChatsConfig.VIBRATION_KEYBOARD_TAP -> "3";
-            case CherrygramChatsConfig.VIBRATION_LONG -> "4";
+            case CherrygramChatsConfig.VIBRATION_CLICK -> getString(R.string.RG_Vib_Click);
+            case CherrygramChatsConfig.VIBRATION_WAVE_FORM -> getString(R.string.RG_Vib_Wave);
+            case CherrygramChatsConfig.VIBRATION_KEYBOARD_TAP -> getString(R.string.RG_Vib_Tap);
+            case CherrygramChatsConfig.VIBRATION_LONG -> getString(R.string.RG_Vib_Long);
             default -> getString(R.string.AutoLockDisabled);
         };
     }
@@ -733,16 +734,16 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         configStringKeys.add(getString(R.string.AutoLockDisabled));
         configValues.add(CherrygramChatsConfig.VIBRATION_DISABLE);
 
-        configStringKeys.add("1");
+        configStringKeys.add(getString(R.string.RG_Vib_Click));
         configValues.add(CherrygramChatsConfig.VIBRATION_CLICK);
 
-        configStringKeys.add("2");
+        configStringKeys.add(getString(R.string.RG_Vib_Wave));
         configValues.add(CherrygramChatsConfig.VIBRATION_WAVE_FORM);
 
-        configStringKeys.add("3");
+        configStringKeys.add(getString(R.string.RG_Vib_Tap));
         configValues.add(CherrygramChatsConfig.VIBRATION_KEYBOARD_TAP);
 
-        configStringKeys.add("4");
+        configStringKeys.add(getString(R.string.RG_Vib_Long));
         configValues.add(CherrygramChatsConfig.VIBRATION_LONG);
 
         PopupHelper.show(configStringKeys, getString(R.string.CP_VibrateInChats), configValues.indexOf(CherrygramChatsConfig.INSTANCE.getVibrateInChats()), getContext(), i -> {

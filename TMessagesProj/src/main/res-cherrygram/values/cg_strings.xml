@@ -1059,4 +1059,5 @@
     <string name="RG_StateOn">On</string>
     <string name="RG_StateOff">Off</string>
     <string name="RG_Macros_Enabled">Replace shortcuts as you type</string>
+    <string name="RG_HideAdsChannels">Hide ads in channels</string>
 </resources>

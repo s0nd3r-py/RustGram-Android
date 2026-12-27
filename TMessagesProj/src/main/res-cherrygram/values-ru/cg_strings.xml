@@ -1050,4 +1050,5 @@
     <string name="RG_StateOn">Вкл</string>
     <string name="RG_StateOff">Выкл</string>
     <string name="RG_Macros_Enabled">Заменять сокращения при вводе</string>
+    <string name="RG_HideAdsChannels">Скрывать рекламу в каналах</string>
 </resources>

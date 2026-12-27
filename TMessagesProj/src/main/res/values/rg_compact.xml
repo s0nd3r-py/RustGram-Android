@@ -24,4 +24,27 @@
     <string name="RG_CompactServerMissing">Set a server address first.</string>
     <string name="RG_CompactSyncBanner">Share the colours of your profile photo and Telegram ID with %1$s? The photo stays on this device.</string>
     <string name="RG_CompactServerTarget">Server · %1$s</string>
+    <string name="RG_Group_RustGram">RustGram</string>
+    <string name="RG_Group_Project">Project</string>
+    <string name="RG_Summary_ActivePlugins">%1$d active</string>
+    <string name="RG_Summary_NoActivePlugins">None active</string>
+    <string name="RG_Summary_GhostOn">Ghost mode on</string>
+    <string name="RG_Summary_GhostOff">Ghost mode off</string>
+    <string name="RG_Summary_VaultCount">Vault: %1$d</string>
+    <string name="RG_Summary_GeneralSub">Animations, notifications, network</string>
+    <string name="RG_Summary_ChatsSub">Header, messages, media, camera</string>
+    <string name="RG_Summary_ProfileSub">Banner, name style, avatar shape</string>
+    <string name="RG_Summary_OtherSub">Quick settings, bots, diagnostics</string>
+    <string name="RG_Summary_BotStudioSub">Create and manage bots</string>
+    <string name="RG_Summary_DiagnosticsSub">Permissions, worker ping, cache</string>
+    <string name="RG_Summary_ExperimentalSub">Advanced and developer tweaks</string>
+    <string name="RG_Summary_CountRatio">%1$d/%2$d enabled</string>
+    <string name="RG_Summary_Off">Off</string>
+    <string name="RG_Vib_Click">Click</string>
+    <string name="RG_Vib_Wave">Wave</string>
+    <string name="RG_Vib_Tap">Key tap</string>
+    <string name="RG_Vib_Long">Long</string>
+    <string name="RG_IosPreset">iOS Preset (Calls · Contacts · Chats · Settings)</string>
+    <string name="RG_Diag_WorkerState">Presence worker</string>
+    <string name="RG_Diag_DeviceState">Power &amp; network</string>
 </resources>

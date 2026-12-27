@@ -41,6 +41,8 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
 
     @Override protected CharSequence getTitle() { return getString(R.string.RG_ChatEffects); }
 
+    @Override protected String getKey() { return "rg_chat_effects"; }
+
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium))
                 .setChecked(RustChatEffectsConfig.localPremium()));
@@ -48,7 +50,7 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
             items.add(SettingsHelper.asTextDetail(2, 0, getString(R.string.RG_LocalStatus), getString(R.string.RG_LocalOnly)));
             items.add(UItem.asButton(3, getString(R.string.RG_ClearLocalStatus)));
         }
-        items.add(SettingsHelper.asSwitchCG(8, "Скрывать рекламу в каналах")
+        items.add(SettingsHelper.asSwitchCG(8, getString(R.string.RG_HideAdsChannels))
                 .setChecked(RustChatEffectsConfig.hideAds()));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader(getString(R.string.RG_TypingAnimation)));

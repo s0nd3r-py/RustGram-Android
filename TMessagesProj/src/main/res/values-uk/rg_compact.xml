@@ -24,4 +24,27 @@
     <string name="RG_CompactServerMissing">Спершу вкажіть адресу сервера.</string>
     <string name="RG_CompactSyncBanner">Надсилати кольори фото профілю та ваш Telegram ID на %1$s? Саме фото залишається на пристрої.</string>
     <string name="RG_CompactServerTarget">Сервер · %1$s</string>
+    <string name="RG_Group_RustGram">RustGram</string>
+    <string name="RG_Group_Project">Про проєкт</string>
+    <string name="RG_Summary_ActivePlugins">Активно: %1$d</string>
+    <string name="RG_Summary_NoActivePlugins">Немає активних</string>
+    <string name="RG_Summary_GhostOn">Привид увімкнено</string>
+    <string name="RG_Summary_GhostOff">Привид вимкнено</string>
+    <string name="RG_Summary_VaultCount">Сейф: %1$d</string>
+    <string name="RG_Summary_GeneralSub">Анімації, сповіщення, мережа</string>
+    <string name="RG_Summary_ChatsSub">Шапка, повідомлення, медіа, камера</string>
+    <string name="RG_Summary_ProfileSub">Банер, стиль імені, форма аватара</string>
+    <string name="RG_Summary_OtherSub">Швидкі налаштування, боти, діагностика</string>
+    <string name="RG_Summary_BotStudioSub">Створення та керування ботами</string>
+    <string name="RG_Summary_DiagnosticsSub">Дозволи, пінг, очищення кешу</string>
+    <string name="RG_Summary_ExperimentalSub">Розширені та тестові функції</string>
+    <string name="RG_Summary_CountRatio">Увімкнено: %1$d/%2$d</string>
+    <string name="RG_Summary_Off">Вимк</string>
+    <string name="RG_Vib_Click">Клацання</string>
+    <string name="RG_Vib_Wave">Хвиля</string>
+    <string name="RG_Vib_Tap">Дотик</string>
+    <string name="RG_Vib_Long">Довга</string>
+    <string name="RG_IosPreset">Пресет iOS (Дзвінки · Контакти · Чати · Налаштування)</string>
+    <string name="RG_Diag_WorkerState">Статус підключення</string>
+    <string name="RG_Diag_DeviceState">Живлення та мережа</string>
 </resources>

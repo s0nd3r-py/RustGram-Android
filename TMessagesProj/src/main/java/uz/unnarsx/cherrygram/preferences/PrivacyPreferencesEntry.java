@@ -67,7 +67,6 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int openVaultRow = 17;
     private final int ghostModeRow = 18;
     private final int ghostDontOnlineRow = 19;
-    private final int privacyPolicyRow = 20;
 
     private boolean expandedBiometricSection = false;
     private CGBiometricPrompt.SettingsPrompt settingsPrompt;
@@ -169,30 +168,39 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_GhostAndVault_Header)));
         items.add(SettingsHelper.asSwitchCG(ghostModeRow, getString(R.string.RG_GhostMode))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled())
+                .slug("ghostMode")
         );
         items.add(SettingsHelper.asSwitchCG(ghostDontReadRow, getString(R.string.RG_GhostDontRead))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages())
+                .slug("ghostDontRead")
         );
         items.add(SettingsHelper.asSwitchCG(ghostDontTypingRow, getString(R.string.RG_GhostDontTyping))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping())
+                .slug("ghostDontTyping")
         );
         items.add(SettingsHelper.asSwitchCG(ghostDontOnlineRow, getString(R.string.RG_GhostDontOnline))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendOnline())
+                .slug("ghostDontOnline")
         );
         items.add(SettingsHelper.asSwitchCG(saveDeletedMsgsRow, getString(R.string.RG_SaveDeletedMsgs))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages())
+                .slug("saveDeletedMsgs")
         );
         items.add(SettingsHelper.asSwitchCG(saveEditHistoryRow, getString(R.string.RG_SaveEditHistory))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory())
+                .slug("saveEditHistory")
         );
         items.add(SettingsHelper.asSwitchCG(stripUrlTrackersRow, getString(R.string.RG_StripTrackers))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers())
+                .slug("stripUrlTrackers")
         );
-        items.add(UItem.asButton(openVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title)));
+        items.add(UItem.asButton(openVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title),
+                        RustEnginePreferencesEntry.getVaultSummaryText(currentAccount))
+                .slug("openVault")
+        );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
-        items.add(UItem.asButton(privacyPolicyRow, R.drawable.msg_policy, getString(R.string.PrivacyPolicy)));
         items.add(UItem.asButton(deleteAccountRow, R.drawable.msg_delete, getString(R.string.SP_DeleteAccount))
                 .red().slug("deleteAccount"));
         items.add(UItem.asShadow(null));
@@ -282,15 +290,13 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPrivacyConfig.INSTANCE.setStripUrlTrackers(!CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
         } else if (item.id == openVaultRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
+            RustEnginePreferencesEntry.showVaultViewer(this);
         } else if (item.id == deleteAccountRow) {
             if (getChatsPasswordHelper().checkBiometricAvailable()) {
                 confirmSetting(() -> DeleteAccountDialog.showDeleteAccountDialog(this));
             } else {
                 DeleteAccountDialog.showDeleteAccountDialog(this);
             }
-        } else if (item.id == privacyPolicyRow) {
-            org.telegram.messenger.browser.Browser.openInTelegramBrowser(getContext(), uz.unnarsx.cherrygram.misc.Constants.CG_PRIVACY_URL, null);
         }
     }
 
