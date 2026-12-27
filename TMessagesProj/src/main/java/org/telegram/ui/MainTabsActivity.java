@@ -312,6 +312,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 checkUi_tabsPosition();
                 checkUi_fadeView();
                 blur3_updateFragmentsGlass();
+                if (styleNavigation == null && getWidth() > 0 && getHeight() > 0) {
+                    blur3_invalidateBlur();
+                }
             }
 
             @Override
@@ -2112,7 +2115,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabGlass != null) {
             iBlur3SourceTabGlass.invalidateRenderer();
             iBlur3SourceTabFrosted.invalidateRenderer();
+            iBlur3SourceTabGlass.invalidateDisplayListForDrawables();
+            iBlur3SourceTabFrosted.invalidateDisplayListForDrawables();
             blur3_invalidateBlur();
+            if (tabsView != null) tabsView.invalidate();
+            if (searchButton != null) searchButton.invalidate();
         }
     }
 
@@ -2150,6 +2157,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         final int width = fragmentView.getMeasuredWidth();
         final int height = fragmentView.getMeasuredHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
 
         if (styleNavigation != null) {
             if (contentView != null) contentView.invalidate();
@@ -2159,7 +2169,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final GlassSourceRenderNode source = getActiveTabSource();
         if (source != null) {
             source.setSize(width, height);
-            source.updateDisplayListIfNeeded();
+            if (source.updateDisplayListIfNeeded()) {
+                source.invalidateDisplayListForDrawables();
+                if (tabsView != null) tabsView.invalidate();
+                if (searchButton != null) searchButton.invalidate();
+            }
         }
     }
 

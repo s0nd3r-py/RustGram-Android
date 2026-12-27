@@ -5761,7 +5761,9 @@ public class Theme {
                 }
             }
             currentTheme = themeInfo;
-            isInNigthMode = themeInfo.isDark();
+            if (previousTheme == null) {
+                isInNigthMode = themeInfo.isDark();
+            }
             refreshThemeColors();
         } catch (Exception e) {
             FileLog.e(e);

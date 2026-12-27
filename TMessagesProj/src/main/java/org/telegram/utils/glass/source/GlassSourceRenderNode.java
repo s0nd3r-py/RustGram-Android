@@ -49,8 +49,8 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
         }
     }
 
-    public void updateDisplayListIfNeeded() {
-        renderNodeWithHash.updateDisplayListIfNeeded();
+    public boolean updateDisplayListIfNeeded() {
+        return renderNodeWithHash.updateDisplayListIfNeeded();
     }
 
     public void invalidateRenderer() {

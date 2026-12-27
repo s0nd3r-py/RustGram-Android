@@ -35,7 +35,7 @@ public class RenderNodeWithHash {
         default void renderNodeCalculateHash(IBlur3Hash hash) { hash.unsupported(); }
     }
 
-    public void updateDisplayListIfNeeded() {
+    public boolean updateDisplayListIfNeeded() {
         final int width = renderNode.getWidth();
         final int height = renderNode.getHeight();
 
@@ -57,7 +57,9 @@ public class RenderNodeWithHash {
             RecordingCanvas canvas = renderNode.beginRecording();
             renderer.renderNodeUpdateDisplayList(canvas);
             renderNode.endRecording();
+            return true;
         }
+        return false;
     }
 
     public void invalidate() {

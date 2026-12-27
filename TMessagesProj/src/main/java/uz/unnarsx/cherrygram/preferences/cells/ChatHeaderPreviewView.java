@@ -99,7 +99,7 @@ public class ChatHeaderPreviewView extends FrameLayout {
             glassBackgroundSourceRenderNode.setUnderSource(navbarContentSourceWallpaper);
 
             BlurredBackgroundDrawableViewFactory glassBackgroundDrawableFactory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode);
-            glassBackgroundDrawableFactory.setLiquidGlassEffectAllowed(LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
+            glassBackgroundDrawableFactory.setLiquidGlassEffectAllowed(true);
             glassBackgroundDrawableFactory.setSourceRootView(viewPositionWatcher, this);
 
             actionBar.setupGlass(glassBackgroundDrawableFactory, BlurredBackgroundProviderImpl.topPanelChatActivity(resourcesProvider));

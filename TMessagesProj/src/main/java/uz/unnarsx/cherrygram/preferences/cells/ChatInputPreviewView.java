@@ -239,7 +239,7 @@ public class ChatInputPreviewView extends FrameLayout {
             glassBackgroundSourceRenderNode.setUnderSource(navbarContentSourceWallpaper);
 
             glassBackgroundDrawableFactory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode);
-            glassBackgroundDrawableFactory.setLiquidGlassEffectAllowed(LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
+            glassBackgroundDrawableFactory.setLiquidGlassEffectAllowed(true);
             glassBackgroundDrawableFactory.setSourceRootView(viewPositionWatcher, this);
         } else {
             GlassSourceColor sourceColor = new GlassSourceColor();
