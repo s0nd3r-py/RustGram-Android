@@ -1833,7 +1833,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 // distributing space. Compose list items require a finite width on every pass.
                 setBaselineAligned(!styled);
                 styledRow.bind(styled, titleView.getText(), subtitleView.getText(),
-                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE);
+                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE
+                                && starsBadgeView.getVisibility() != VISIBLE && counterView.getVisibility() != VISIBLE);
             }
         }
 
@@ -1915,7 +1916,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final int flags = item.intValue;
 
                 SettingCell cell = (SettingCell) view;
-                cell.ordinaryRow = item.object == null && item.enabled;
+                cell.ordinaryRow = (item.object == null || "gifts".equals(item.object)) && item.enabled;
                 cell.set(
                     iconColorTop, iconColorBottom, item.iconResId,
                     item.text,
@@ -1943,6 +1944,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
                 cell.setCanShowNotifications(isRunnable || isArchive || isGifts);
                 cell.checkNotifications(isArchive, isGifts);
+                if (cell.ordinaryRow || cell.styledRow != null) cell.updateRowStyle();
             }
 
             public static UItem of(int id, int iconColorTop, int iconColorBottom, int icon, CharSequence title) {

@@ -5145,8 +5145,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (dictHold()) { // [DICT-HOLD] the dictation button's own glyph (round video, where allowed: the camera)
                     if (dictHoldIcon == null) {
                         dictHoldIcon = getResources().getDrawable(iOSMessageInputFieldAvailable() ? R.drawable.msg_voicechat : R.drawable.input_dictation).mutate();
-                        dictHoldIcon.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
                     }
+                    final int iconColor = iOSMessageInputFieldAvailable() ? Color.WHITE : resolveSendButtonIconColor();
+                    dictHoldIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
                     final int cx = getMeasuredWidth() / 2, cy = getMeasuredHeight() / 2, h = dp(12);
                     dictHoldIcon.setBounds(cx - h, cy - h, cx + h, cy + h);
                     dictHoldIcon.draw(canvas);
@@ -9016,6 +9017,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         messageEditText.setGravity(Gravity.BOTTOM);
         final int modernLeftPad = dp(14);
         messageEditText.setPadding(modernLeftPad, dp(9), 0, dp(10));
+        messageEditText.hintLayoutOffset = modernLeftPad;
         android.graphics.Typeface customFont = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
         if (customFont != null) {
             messageEditText.setTypeface(customFont);
@@ -15921,6 +15923,15 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
     }
 
+    private int resolveSendButtonIconColor() {
+        final int bg = getThemedColor(Theme.key_chat_messagePanelSend) | 0xFF000000;
+        final int preferred = getThemedColor(Theme.key_chat_messagePanelVoicePressed);
+        if (Color.alpha(preferred) >= 200 && ColorUtils.calculateContrast(preferred | 0xFF000000, bg) >= 3.0) {
+            return preferred;
+        }
+        return AndroidUtilities.computePerceivedBrightness(bg) > 0.65f ? 0xFF1B1B1B : Color.WHITE;
+    }
+
     @Override
     public void updateColors() {
         if (messageEditText != null) {
@@ -15929,6 +15940,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 messageEditText.setPadding(wantLeft, messageEditText.getPaddingTop(),
                         messageEditText.getPaddingRight(), messageEditText.getPaddingBottom());
             }
+            messageEditText.hintLayoutOffset = wantLeft;
         }
         updateColorsExtra();
         checkIosIconVibrant(); // [INPUT-ICON-VIBRANT]
@@ -15980,7 +15992,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             botKeyboardView.updateColors();
         }
         // emojiButton / deleteRichDraftButton / sendOutlineView icon colors are ThemeBind bindings
-        final int audioVideoColor = audioVideoButtonContainerForbidden ? getThemedColor(Theme.key_glass_defaultIcon) : Color.WHITE;
+        final int audioVideoColor = audioVideoButtonContainerForbidden ? getThemedColor(Theme.key_glass_defaultIcon) : resolveSendButtonIconColor();
         if (audioVideoSendButton != null && !iOSMessageInputFieldAvailable() && (!audioVideoColorApplied || audioVideoColor != lastAudioVideoColor)) {
             audioVideoColorApplied = true;
             lastAudioVideoColor = audioVideoColor;

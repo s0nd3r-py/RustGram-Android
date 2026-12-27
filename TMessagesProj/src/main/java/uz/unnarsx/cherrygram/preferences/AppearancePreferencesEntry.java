@@ -141,9 +141,15 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         final LauncherIconDrawable appIconDrawable = cachedLauncherIconDrawable;
         items.add(UItem.asButton(appIconRow, R.drawable.msg_gallery, getString(R.string.AppIcon))
                 .onBind(view -> {
-                    ImageView valueImageView = ((TextCell) view).getValueImageView();
+                    TextCell cell = (TextCell) view;
+                    boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+                    cell.setImageLeft(modern ? 16 : 18);
+                    cell.setOffsetFromImage(me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix() ? 52 : (modern ? 56 : 71));
+                    ImageView valueImageView = cell.getValueImageView();
                     valueImageView.setImageDrawable(appIconDrawable);
                     valueImageView.setVisibility(View.VISIBLE);
+                    cell.requestLayout();
+                    cell.invalidate();
                 })
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_App_Icon)
         );

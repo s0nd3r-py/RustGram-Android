@@ -504,7 +504,7 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium,
                 color = if (enabled) colors.onSurface.readableOn(colors.surfaceContainer) else disabled) },
-            supportingContent = summary?.let { { Text(it, style = MaterialTheme.typography.bodyMedium,
+            supportingContent = summary?.let { { Text(it, modifier = Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium,
                 color = if (enabled) colors.onSurfaceVariant.readableOn(colors.surfaceContainer) else disabled) } },
             trailingContent = {
                 Switch(checked = checked, enabled = enabled, onCheckedChange = null,
@@ -712,7 +712,7 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = MaterialExpressiveTokens.GUTTER.dp)) {
                     choices()
                 }
-                Box(Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 8.dp)) { cancelAction() }
+                Box(Modifier.align(Alignment.End).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 4.dp)) { cancelAction() }
             }
         } else {
             AlertDialog(onDismissRequest = dismiss, title = heading, text = choices,

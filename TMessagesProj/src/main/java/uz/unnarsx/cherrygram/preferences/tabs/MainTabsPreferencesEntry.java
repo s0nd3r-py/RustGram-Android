@@ -281,6 +281,7 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
             case SETTINGS: return getString(R.string.Settings);
             case PROFILE: return getString(R.string.MainTabsProfile);
             case SEARCH: return getString(R.string.Search);
+            case NEWS: return getString(R.string.NewsTitle);
             default: return type.name();
         }
     }

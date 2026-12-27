@@ -898,7 +898,14 @@ public class EditTextBoldCursor extends EditTextEffects {
             hintAnimatedDrawable.setAlpha((int) (Color.alpha(hintColor) * regularAlpha));
             final android.graphics.Shader prevShader = hintAnimatedDrawable.getPaint().getShader();
             if (hintShaderOverride != null) hintAnimatedDrawable.getPaint().setShader(hintShaderOverride); // [DICTATION]
-            hintAnimatedDrawable.draw(canvas);
+            if (hintLayoutOffset != 0) {
+                canvas.save();
+                canvas.translate(supportRtlHint && LocaleController.isRTL ? -hintLayoutOffset : hintLayoutOffset, 0);
+                hintAnimatedDrawable.draw(canvas);
+                canvas.restore();
+            } else {
+                hintAnimatedDrawable.draw(canvas);
+            }
             if (hintShaderOverride != null) hintAnimatedDrawable.getPaint().setShader(prevShader);
         } else if (hintLayout != null && (hintVisible || hintAlpha != 0)) {
             int oldColor = getPaint().getColor();

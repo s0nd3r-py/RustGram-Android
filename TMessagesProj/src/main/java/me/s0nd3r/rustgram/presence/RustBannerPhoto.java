@@ -18,33 +18,36 @@ public final class RustBannerPhoto {
     private final Matrix transform = new Matrix();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final RectF crop = new RectF();
-    private final LinearGradient fade = newFade();
+    private LinearGradient fade;
     private Bitmap image;
     private BitmapShader texture;
     private int fadeHeight, scrimHeight;
 
+    private static final int[] FADE_COLORS = {
+        Color.TRANSPARENT,
+        0x0A000000,
+        0x24000000,
+        0x4A000000,
+        0x7A000000,
+        0xAA000000,
+        0xD2000000,
+        0xEE000000,
+        Color.BLACK
+    };
+    private static final float[] FADE_STOPS = {0f, 0.14f, 0.28f, 0.42f, 0.56f, 0.70f, 0.82f, 0.92f, 1f};
+
     public static LinearGradient newFade() {
         // Smoothstep-sampled 9-stop ramp eliminates Mach-band stripe across colored backdrops.
-        return new LinearGradient(0, 0.18f, 0, 0.68f,
-                new int[]{
-                    Color.TRANSPARENT,
-                    0x0A000000,
-                    0x24000000,
-                    0x4A000000,
-                    0x7A000000,
-                    0xAA000000,
-                    0xD2000000,
-                    0xEE000000,
-                    Color.BLACK
-                },
-                new float[]{0f, 0.14f, 0.28f, 0.42f, 0.56f, 0.70f, 0.82f, 0.92f, 1f},
-                Shader.TileMode.CLAMP);
+        return new LinearGradient(0, 0.18f, 0, 0.62f, FADE_COLORS, FADE_STOPS, Shader.TileMode.CLAMP);
     }
 
     public void clear() {
         paint.setShader(null);
         image = null;
         texture = null;
+        fade = null;
+        fadeHeight = 0;
+        scrimHeight = 0;
     }
 
     public boolean draw(Canvas canvas, Bitmap bitmap, RectF bounds, int width, int height,
@@ -69,12 +72,20 @@ public final class RustBannerPhoto {
             transform.postTranslate(crop.left, crop.top);
             texture.setLocalMatrix(transform);
         }
-        if (fadeHeight != height) {
+        boolean fadeChanged = fade == null || fadeHeight != height;
+        boolean rebuildFadeShader = fade == null || (fadeChanged && Build.VERSION.SDK_INT < 33);
+        if (fadeChanged) {
             fadeHeight = height;
-            transform.setScale(1f, height);
-            fade.setLocalMatrix(transform);
+            if (Build.VERSION.SDK_INT < 33) {
+                fade = new LinearGradient(0, height * 0.18f, 0, height * 0.62f,
+                        FADE_COLORS, FADE_STOPS, Shader.TileMode.CLAMP);
+            } else {
+                if (fade == null) fade = newFade();
+                transform.setScale(1f, height);
+                fade.setLocalMatrix(transform);
+            }
         }
-        if (changed || scrimHeight != top) {
+        if (changed || rebuildFadeShader || scrimHeight != top) {
             // Match drawRustTopScrim exactly so hardware and fallback paths are identical and seam-free.
             LinearGradient scrim = new LinearGradient(0, 0, 0, top,
                     0x50000000, Color.TRANSPARENT, Shader.TileMode.CLAMP);

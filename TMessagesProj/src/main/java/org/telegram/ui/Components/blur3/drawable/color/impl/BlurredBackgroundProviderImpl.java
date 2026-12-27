@@ -236,13 +236,13 @@ public class BlurredBackgroundProviderImpl {
                     }
 
                     final float alpha = org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled
-                        ? (isDark ? 0.88f : 0.84f)
+                        ? (isDark ? 0.62f : 0.84f)
                         : (isDark ? 0.85f : 0.82f);
                     final int colorBg = Theme.getColor(Theme.key_chat_topPanelBackground, r);
                     return Theme.multAlpha(colorBg, alpha);
                 })
-                .setStrokeColorTop(0x55FFFFFF, 0x08FFFFFF)
-                .setStrokeColorBottom(0x33FFFFFF, 0x05FFFFFF)
+                .setStrokeColorTop(0x55FFFFFF, 0x1AFFFFFF)
+                .setStrokeColorBottom(0x33FFFFFF, 0x0CFFFFFF)
                 .setShadowColor(0x20000000, 0)
                 //.setShadowLayer(dpf2(10 / 3f), 0, dpf2(2 / 3f))
                 .setStrokeWidth(dpf2(0.55f), dpf2(0.55f))
