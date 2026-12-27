@@ -9014,7 +9014,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         messageEditText.setMaxLines(10);
         messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         messageEditText.setGravity(Gravity.BOTTOM);
-        final int modernLeftPad = InterfaceStyle.isModern() ? dp(14) : 0;
+        final int modernLeftPad = dp(14);
         messageEditText.setPadding(modernLeftPad, dp(9), 0, dp(10));
         android.graphics.Typeface customFont = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
         if (customFont != null) {
@@ -13549,7 +13549,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             if (messageEditText != null && fromPadding != 0) {
                                 final int p = (int) lerp(fromPadding, 0, a.getAnimatedFraction());
                                 if (messageEditText.getPaddingRight() != p) {
-                                    messageEditText.setPadding(InterfaceStyle.isModern() ? dp(14) : 0, dp(9), p, dp(10));
+                                    messageEditText.setPadding(dp(14), dp(9), p, dp(10));
                                 }
                             }
                         });
@@ -14100,7 +14100,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         slowModeButton.setVisibility(visible ? VISIBLE : GONE);
         int padding = visible ? dp(slowModeButton.isPremiumMode ? 26 : 16) : 0;
         if (messageEditText != null && messageEditText.getPaddingRight() != padding) {
-            messageEditText.setPadding(InterfaceStyle.isModern() ? dp(14) : 0, dp(9), padding, dp(10));
+            messageEditText.setPadding(dp(14), dp(9), padding, dp(10));
         }
     }
 
@@ -15924,7 +15924,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     @Override
     public void updateColors() {
         if (messageEditText != null) {
-            final int wantLeft = InterfaceStyle.isModern() ? dp(14) : 0;
+            final int wantLeft = dp(14);
             if (messageEditText.getPaddingLeft() != wantLeft) {
                 messageEditText.setPadding(wantLeft, messageEditText.getPaddingTop(),
                         messageEditText.getPaddingRight(), messageEditText.getPaddingBottom());

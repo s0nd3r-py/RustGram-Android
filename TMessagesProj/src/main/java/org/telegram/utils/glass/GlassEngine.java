@@ -339,11 +339,14 @@ public class GlassEngine {
             flags |= FLAG_INVALIDATED_THEMED;
         }
 
+        boolean recyclerAnimating = false;
         for (RecyclerListView recyclerListView : recyclerListViews) {
             if (recyclerListView != null && recyclerListView.isAnimating()) {
-                otherGenerationId++;
-                break;
+                recyclerAnimating = true;
             }
+        }
+        if (recyclerAnimating) {
+            otherGenerationId++;
         }
 
         if (flags == 0) {
