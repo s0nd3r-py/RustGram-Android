@@ -852,8 +852,8 @@ object RustThemeController {
         colors.put(Theme.key_chat_inSiteNameText, inLinkColor)
         colors.put(Theme.key_chat_outSiteNameText, outLinkColor)
 
-        val elevatedDialog = if (card != surface) card else ColorUtils.blendARGB(surface, textPrimary, if (sheet.dark) 0.06f else 0.03f)
-        val elevatedPopup = ColorUtils.blendARGB(elevatedDialog, textPrimary, if (sheet.dark) 0.06f else 0.04f)
+        val elevatedDialog = if (card != surface) card else ColorUtils.blendARGB(surface, textPrimary, if (isDark) 0.06f else 0.03f)
+        val elevatedPopup = ColorUtils.blendARGB(elevatedDialog, textPrimary, if (isDark) 0.06f else 0.04f)
         colors.put(Theme.key_dialogBackground, elevatedDialog)
         colors.put(Theme.key_actionBarDefaultSubmenuBackground, elevatedPopup)
         colors.put(Theme.key_actionBarDefaultSubmenuSeparator, divider)
