@@ -1516,24 +1516,32 @@ jobs:
       - name: Upload standalone arm64-v8a APK to private Draft Release
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           APK="$(find /tmp/draft-apk -name 'RustGram-*-arm64-v8a.apk' | head -n 1)"
           test -n "$APK"
           test -s "$APK"
           SHA256="$(sha256sum "$APK" | awk '{print $1}')"
-          TAG="v0.2.0-private-test-${{ github.run_number }}"
-          {
-            printf 'Closed Draft Release (**visible only to repository owner/collaborators**).\n\n'
-            printf -- '- Single APK (no zip): `%s`\n' "$(basename "$APK")"
-            printf -- '- Base: `feat/profile-cosmetics` (`5ffa958a`, PR #33 with 3D ribbon `R` icon)\n'
-            printf -- '- Commit: `%s` (CI run `%s`)\n' "${{ github.event.pull_request.head.sha }}" "${{ github.run_id }}"
-            printf -- '- SHA-256: `%s`\n' "${SHA256}"
-            printf -- '- Signed with disposable CI key (`CN=RustGram CI`), so it **cannot** overwrite/update over a release-signed app.\n'
-          } > /tmp/draft-notes.md
+          TAG="v0.2.0-private-test-${RUN_NUMBER}"
+          APK_PATH="$APK" APK_SHA="$SHA256" python3 - <<'PY'
+          import os, pathlib
+          name = pathlib.Path(os.environ["APK_PATH"]).name
+          notes = (
+              "Closed Draft Release (**visible only to repository owner/collaborators**).\n\n"
+              f"- Single APK (no zip): `{name}`\n"
+              "- Base: `feat/profile-cosmetics` (`5ffa958a`, PR #33 with 3D ribbon `R` icon)\n"
+              f"- Commit: `{os.environ['HEAD_SHA']}` (CI run `{os.environ['RUN_ID']}`)\n"
+              f"- SHA-256: `{os.environ['APK_SHA']}`\n"
+              "- Signed with disposable CI key (`CN=RustGram CI`), so it **cannot** overwrite/update over a release-signed app.\n"
+          )
+          pathlib.Path("/tmp/draft-notes.md").write_text(notes)
+          PY
           gh release create "$TAG" "$APK" \
             -R "${{ github.repository }}" \
             --draft --prerelease \
-            --target "${{ github.event.pull_request.head.sha }}" \
-            --title "RustGram 0.2.0 (Private Draft arm64-v8a, Build ${{ github.run_number }})" \
+            --target "$HEAD_SHA" \
+            --title "RustGram 0.2.0 (Private Draft arm64-v8a, Build ${RUN_NUMBER})" \
             --notes-file /tmp/draft-notes.md
           rm -rf /tmp/draft-apk /tmp/draft-notes.md
