@@ -339,8 +339,7 @@ public class GlassEngine {
             flags |= FLAG_INVALIDATED_THEMED;
         }
 
-        for (int a = 0, N = recyclerListViews.size(); a < N; a++) {
-            final RecyclerListView recyclerListView = recyclerListViews.get(a);
+        for (RecyclerListView recyclerListView : recyclerListViews) {
             if (recyclerListView != null && recyclerListView.isAnimating()) {
                 otherGenerationId++;
                 break;
