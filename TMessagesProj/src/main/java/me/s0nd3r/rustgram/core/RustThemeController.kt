@@ -514,12 +514,13 @@ object RustThemeController {
         colors.put(Theme.key_chat_topPanelBackground, actionBar)
         colors.put(Theme.key_glass_targetMainTabs, surface)
         colors.put(Theme.key_glass_targetMainTopPanel, surface)
-        val glassHairline = if (sheet.dark) 0x2EFFFFFF else 0x1F000000
-        val glassSubtle = if (sheet.dark) 0x1EFFFFFF else 0x14000000
-        val glassInputOutline = if (sheet.dark) 0x2CFFFFFF else 0x1E000000
+        val isDark = sheet?.dark ?: currentDark
+        val glassHairline = if (isDark) 0x2EFFFFFF else 0x1F000000
+        val glassSubtle = if (isDark) 0x1EFFFFFF else 0x14000000
+        val glassInputOutline = if (isDark) 0x2CFFFFFF else 0x1E000000
         colors.put(Theme.key_chat_compact_glassOutline, glassHairline)
         colors.put(Theme.key_chat_compact_glassHairline, glassSubtle)
-        colors.put(Theme.key_chat_compact_glassShadow, if (sheet.dark) 0x28000000 else 0x16000000)
+        colors.put(Theme.key_chat_compact_glassShadow, if (isDark) 0x28000000 else 0x16000000)
         colors.put(Theme.key_chat_compact_inputGlassOutline, glassInputOutline)
 
         colors.put(Theme.key_windowBackgroundWhite, surface)
@@ -554,8 +555,8 @@ object RustThemeController {
         colors.put(Theme.key_windowBackgroundWhiteInputFieldActivated, accent)
         colors.put(Theme.key_emptyListPlaceholder, textSecondary)
 
-        val actionBarText = if (sheet.dark || !isLightColor(actionBar)) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()
-        val actionBarSubText = if (sheet.dark || !isLightColor(actionBar)) 0xB8FFFFFF.toInt() else textSecondary
+        val actionBarText = if (isDark || !isLightColor(actionBar)) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()
+        val actionBarSubText = if (isDark || !isLightColor(actionBar)) 0xB8FFFFFF.toInt() else textSecondary
 
         colors.put(Theme.key_actionBarDefault, actionBar)
         colors.put(Theme.key_actionBarDefaultArchived, actionBar)
@@ -677,15 +678,15 @@ object RustThemeController {
         colors.put(Theme.key_chats_archivePinBackground, textSecondary)
         colors.put(Theme.key_chat_inAudioSeekbar, Theme.multAlpha(textSecondary, 0.35f))
         colors.put(Theme.key_chat_inAudioSeekbarFill, accent)
-        colors.put(Theme.key_chat_outAudioSeekbar, Theme.multAlpha(if (sheet.dark) 0xFFFFFFFF.toInt() else accent, 0.35f))
-        colors.put(Theme.key_chat_outAudioSeekbarFill, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outAudioSeekbar, Theme.multAlpha(if (isDark) 0xFFFFFFFF.toInt() else accent, 0.35f))
+        colors.put(Theme.key_chat_outAudioSeekbarFill, if (isDark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_inVoiceSeekbar, Theme.multAlpha(textSecondary, 0.35f))
         colors.put(Theme.key_chat_inVoiceSeekbarFill, accent)
-        colors.put(Theme.key_chat_outVoiceSeekbar, Theme.multAlpha(if (sheet.dark) 0xFFFFFFFF.toInt() else accent, 0.35f))
-        colors.put(Theme.key_chat_outVoiceSeekbarFill, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outVoiceSeekbar, Theme.multAlpha(if (isDark) 0xFFFFFFFF.toInt() else accent, 0.35f))
+        colors.put(Theme.key_chat_outVoiceSeekbarFill, if (isDark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_recordedVoiceBackground, accent)
         colors.put(Theme.key_chat_inLoader, accent)
-        colors.put(Theme.key_chat_outLoader, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outLoader, if (isDark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_serviceBackground, Theme.multAlpha(card, 0.82f))
         colors.put(Theme.key_chat_serviceText, textPrimary)
         colors.put(Theme.key_avatar_backgroundActionBarBlue, actionBar)
