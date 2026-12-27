@@ -118,14 +118,13 @@ public class LiquidGlassEffect {
             && Float.isFinite(radiusLeftTop) && Float.isFinite(radiusRightTop)
             && Float.isFinite(radiusRightBottom) && Float.isFinite(radiusLeftBottom);
         if (inputsValid && !(arrow ? arrowUnsupported : plainUnsupported)) {
-            final RuntimeShader compiled;
+            RuntimeShader compiled = null;
             try {
                 compiled = getShader(arrow);
             } catch (RuntimeException e) {
                 if (arrow) arrowUnsupported = true;
                 else plainUnsupported = true;
                 FileLog.e(e);
-                compiled = null;
             }
             if (compiled != null) {
                 try {
