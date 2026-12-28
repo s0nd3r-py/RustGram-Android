@@ -314,7 +314,7 @@ class BotForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+            .setSmallIcon(CGResourcesHelper.getNotificationSmallIcon())
             .setContentTitle(title)
             .setContentText(names.ifEmpty { "Запуск и мониторинг ботов на устройстве" })
             .setOngoing(true)

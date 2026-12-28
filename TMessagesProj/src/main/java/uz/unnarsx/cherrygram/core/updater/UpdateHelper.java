@@ -282,11 +282,15 @@ public class UpdateHelper extends BaseRemoteHelper {
                     : android.app.PendingIntent.FLAG_UPDATE_CURRENT;
             android.app.PendingIntent pi = android.app.PendingIntent.getActivity(context, 4901, intent, piFlags);
             androidx.core.app.NotificationCompat.Builder builder = new androidx.core.app.NotificationCompat.Builder(context, "rustgram_app_updates")
-                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
                     .setContentTitle("RustGram " + update.version)
                     .setContentText(!TextUtils.isEmpty(update.text) ? ChangelogRichFormatter.toPlainText(update.text) : "Доступно обновление RustGram")
                     .setContentIntent(pi)
                     .setAutoCancel(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                builder.setSmallIcon(CGResourcesHelper.getNotificationSmallIcon());
+            } else {
+                builder.setSmallIcon(CGResourcesHelper.getProperNotificationIcon());
+            }
             nm.notify(4901, builder.build());
             prefs.edit().putString("last_notified_version", update.version).apply();
         } catch (Throwable ignored) {

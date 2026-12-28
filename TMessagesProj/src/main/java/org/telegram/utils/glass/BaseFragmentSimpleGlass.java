@@ -167,19 +167,19 @@ public class BaseFragmentSimpleGlass {
         final GlassFadeBlurredDrawable glassBlurredFadeDrawable = new GlassFadeBlurredDrawable(blurredSource);
 
         final GlassFadeRangeParams gradientRangeMask = new GlassFadeRangeParams(
-                dp(32), GlassFadeRangeParams.Gravity.START, 0, 0);
+                dp(18), GlassFadeRangeParams.Gravity.START, 0, 0);
         final GlassFadeRangeParams gradientRangeFade = new GlassFadeRangeParams(
-                dp(36), GlassFadeRangeParams.Gravity.START, 0, 0);
+                dp(20), GlassFadeRangeParams.Gravity.START, 0, 0);
         final GlassFadeRangeParams gradientRangeFallback = new GlassFadeRangeParams(
-                dp(32), GlassFadeRangeParams.Gravity.START, 0, 0);
+                dp(20), GlassFadeRangeParams.Gravity.START, 0, 0);
 
         glassBlurredFadeDrawable.setDirection(GlassFadeDirection.TOP);
         glassBlurredFadeDrawable.setOverlayColorSource(overlayColorSource);
-        glassBlurredFadeDrawable.setOverlayAlpha(218);
+        glassBlurredFadeDrawable.setOverlayAlpha(232);
         glassBlurredFadeDrawable.setMaskRange(gradientRangeMask);
         glassBlurredFadeDrawable.setOverlayRange(gradientRangeFade);
 
-        glassBlurredFadeDrawable.setOverlayOnlyAlpha(246);
+        glassBlurredFadeDrawable.setOverlayOnlyAlpha(248);
         glassBlurredFadeDrawable.setOverlayOnlyRange(gradientRangeFallback);
 
         glassEngine.registerDrawable(view, glassBlurredFadeDrawable);

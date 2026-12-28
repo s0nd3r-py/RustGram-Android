@@ -576,7 +576,7 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     val destinationIcons: (ImageVector) -> Int? = remember(pack, InterfaceStyle.revision) {
         { icon ->
             val original = when (icon) {
-                DestinationChatIcon -> R.drawable.msg_message
+                DestinationChatIcon -> R.drawable.msg_msgbubble
                 DestinationContactsIcon -> R.drawable.msg_contacts
                 Icons.Default.Call -> R.drawable.msg_calls
                 Icons.Default.Settings -> R.drawable.msg_settings

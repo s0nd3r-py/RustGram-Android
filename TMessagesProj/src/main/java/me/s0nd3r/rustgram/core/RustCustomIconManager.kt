@@ -38,10 +38,18 @@ object RustCustomIconManager {
     }
 
     @JvmStatic
+    fun iconStamp(): Long {
+        val ctx = ApplicationLoader.applicationContext ?: return 0L
+        val file = iconFile(ctx)
+        return if (file.isFile) (file.lastModified() * 31L + file.length()) else 0L
+    }
+
+    @JvmStatic
     fun setCustomIconActive(enabled: Boolean) {
         val ctx = ApplicationLoader.applicationContext ?: return
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ENABLED, enabled).apply()
+        uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.invalidateNotificationIcons()
     }
 
     @JvmStatic

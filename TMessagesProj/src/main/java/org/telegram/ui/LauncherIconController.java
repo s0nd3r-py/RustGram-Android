@@ -137,6 +137,7 @@ public class LauncherIconController {
         }
         cachedCurrentIcon = icon;
         cachedCurrentIconKey = icon.key;
+        uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.invalidateNotificationIcons();
         switchPending = true;
         applySplashTheme(LaunchActivity.instance, icon);
         return true;

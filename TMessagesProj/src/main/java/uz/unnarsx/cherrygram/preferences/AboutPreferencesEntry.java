@@ -69,7 +69,11 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
             currentIcon = icon;
             appIcon = new LauncherIconDrawable(getContext(), icon, dp(32));
         }
-        UItem app = UItem.asButton(ROW_APP, appIcon, CGResourcesHelper.getAppName());
+        android.graphics.Bitmap customBmp = me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()
+                ? me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(128) : null;
+        android.graphics.drawable.Drawable rowIcon = customBmp != null && !customBmp.isRecycled()
+                ? new android.graphics.drawable.BitmapDrawable(getContext().getResources(), customBmp) : appIcon;
+        UItem app = UItem.asButton(ROW_APP, rowIcon, CGResourcesHelper.getAppName());
         app.textValue = getVersion();
         // Keep the selected launcher icon's original colors in the native cell.
         app.onBind(view -> ((TextCell) view).getImageView().setColorFilter(null));

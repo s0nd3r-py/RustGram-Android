@@ -22927,6 +22927,17 @@ public class ChatActivity extends BaseFragment implements
             getMessagesController().loadMessages(dialog_id, mergeDialogId, false, initialMessagesSize, startLoadFromMessageIdSaved, 0, false, 0, classGuid, MessagesController.LOAD_AROUND_MESSAGE, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
             return;
         }
+        if (!newsPreviewShown && !isThreadChat() && highlightMessageId == 0 && loadingFromOldPosition
+                && isCache && (Integer) args[8] == MessagesController.LOAD_AROUND_MESSAGE
+                && messArr.isEmpty() && messages.isEmpty() && startLoadFromMessageIdSaved > 0) {
+            loadingFromOldPosition = false;
+            startLoadFromMessageId = 0;
+            startLoadFromMessageIdSaved = 0;
+            startLoadFromMessageOffset = 0;
+            waitingForLoad.add(lastLoadIndex);
+            getMessagesController().loadMessages(dialog_id, mergeDialogId, true, initialMessagesSize, 0, 0, true, 0, classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+            return;
+        }
         boolean createUnreadLoading = false;
         boolean showDateAfter = waitingForReplyMessageLoad;
         SparseArray<MessageObject> oldMessagesDict = null;

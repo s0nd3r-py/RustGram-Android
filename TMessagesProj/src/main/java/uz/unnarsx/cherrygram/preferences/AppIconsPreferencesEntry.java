@@ -303,6 +303,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         }
         if (changed) {
             RustCustomIconManager.setCustomIconActive(false);
+            me.s0nd3r.rustgram.features.GreetingNotification.show(getParentActivity());
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin,
                     Bulletin.TYPE_APP_ICON, selection.active());
         } else {
@@ -343,7 +344,9 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
                                 customIcon = reloaded;
                                 updateCustomButtonLabel();
                                 updateControls();
-                                if (!ok) {
+                                if (ok) {
+                                    me.s0nd3r.rustgram.features.GreetingNotification.show(getParentActivity());
+                                } else {
                                     BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
                                 }
                             });
@@ -385,6 +388,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
                 updateCustomButtonLabel();
                 updateControls();
                 if (ok) {
+                    me.s0nd3r.rustgram.features.GreetingNotification.show(getParentActivity());
                     openCustomIconActions();
                 } else {
                     BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();

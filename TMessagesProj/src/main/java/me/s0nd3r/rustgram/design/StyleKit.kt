@@ -712,7 +712,16 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = MaterialExpressiveTokens.GUTTER.dp)) {
                     choices()
                 }
-                Box(Modifier.align(Alignment.End).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 4.dp)) { cancelAction() }
+                val navDensity = androidx.compose.ui.platform.LocalDensity.current
+                val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(navDensity)
+                val navFallbackDp = if (navBottom > 0) 0.dp else with(navDensity) {
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    val raw = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom
+                        ?: org.telegram.messenger.AndroidUtilities.navigationBarHeight
+                    maxOf(0, raw).toDp()
+                }
+                Box(Modifier.align(Alignment.End).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = navFallbackDp + 4.dp)) { cancelAction() }
             }
         } else {
             AlertDialog(onDismissRequest = dismiss, title = heading, text = choices,

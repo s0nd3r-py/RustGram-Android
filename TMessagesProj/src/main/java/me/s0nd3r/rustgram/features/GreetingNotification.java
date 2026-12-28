@@ -98,8 +98,13 @@ public final class GreetingNotification {
             Intent dismissed = new Intent(context, org.telegram.messenger.AppStartReceiver.class).setAction(ACTION_DISMISSED);
             PendingIntent restore = PendingIntent.getBroadcast(context, ID, dismissed, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             // The tag keeps the greeting separate from account and chat notification IDs.
-            manager.notify(CHANNEL, ID, new NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+            NotificationCompat.Builder greetingBuilder = new NotificationCompat.Builder(context, CHANNEL);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                greetingBuilder.setSmallIcon(CGResourcesHelper.getNotificationSmallIcon());
+            } else {
+                greetingBuilder.setSmallIcon(CGResourcesHelper.getProperNotificationIcon());
+            }
+            manager.notify(CHANNEL, ID, greetingBuilder
                     .setContentText(TEXT)
                     .setContentIntent(tap)
                     .setDeleteIntent(restore)

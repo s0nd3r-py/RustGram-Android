@@ -316,6 +316,8 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             defaultNotificationIconRow -> {
                 val next = !CherrygramCoreConfig.oldNotificationIcon
                 CherrygramCoreConfig.oldNotificationIcon = next
+                uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.invalidateNotificationIcons()
+                parentActivity?.let { me.s0nd3r.rustgram.features.GreetingNotification.show(it) }
                 SettingsHelper.updateCheckState(view, next)
                 showRestartBulletin()
             }

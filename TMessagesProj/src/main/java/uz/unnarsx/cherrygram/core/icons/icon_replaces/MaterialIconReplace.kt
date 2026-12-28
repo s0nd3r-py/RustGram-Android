@@ -24,7 +24,7 @@ class MaterialIconReplace(filled: Boolean) : BaseIconReplace() {
             R.drawable.profile_video, R.drawable.chat_calls_video, R.drawable.calls_video,
             R.drawable.msg_videocall, R.drawable.msg2_videocall)
         aliases(R.drawable.rust_material_rounded_chat, R.drawable.rust_material_filled_chat,
-            R.drawable.msg_message, R.drawable.msg_msgbubble, R.drawable.msg_msgbubble2,
+            R.drawable.msg_msgbubble, R.drawable.msg_msgbubble2,
             R.drawable.msg_msgbubble3, R.drawable.profile_newmsg)
         aliases(R.drawable.rust_material_rounded_contacts, R.drawable.rust_material_filled_contacts,
             R.drawable.msg_contacts)
