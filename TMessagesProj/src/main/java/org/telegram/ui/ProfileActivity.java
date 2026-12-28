@@ -701,6 +701,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int locationRow;
     private int userInfoRow;
     private int liveActivityRow;
+    private me.s0nd3r.rustgram.pet.PixelPetView rustProfilePetView;
     private me.s0nd3r.rustgram.presence.RemoteProfileData rustRemoteProfile;
     private android.graphics.Bitmap rustBannerBitmap;
     private me.s0nd3r.rustgram.presence.RustBannerMovie rustBannerMovie;
@@ -3016,6 +3017,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 me.s0nd3r.rustgram.presence.RustPresenceSync.restoreOwnCosmeticsAsync(currentAccount);
             }
             NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
+            NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramPetsUpdated);
+            me.s0nd3r.rustgram.pet.PetRegistry.preloadAsync();
         }
         return true;
     }
@@ -3074,6 +3077,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onFragmentDestroy() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramPetsUpdated);
+        if (rustProfilePetView != null) {
+            rustProfilePetView.setHostActive(false);
+        }
         observeHeaderDraws(null);
         setProfileMediaActive(false);
         ++rustBannerMediaGeneration;
@@ -6505,6 +6512,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarContainer2.addView(onlineTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 109 - 4, -2, 8 - 4, 0));
         checkPhotoDescriptionAlpha();
         avatarContainer2.addView(animatedStatusView);
+
+        if (userId > 0 && currentEncryptedChat == null && !isSettings()) {
+            rustProfilePetView = new me.s0nd3r.rustgram.pet.PixelPetView(context, false, false);
+            rustProfilePetView.setHostActive(false);
+            rustProfilePetView.setTapToReact(true, null);
+            if (myProfile) {
+                rustProfilePetView.setOnLongClickListener(v -> {
+                    presentFragment(new me.s0nd3r.rustgram.pet.PixelPetsActivity());
+                    return true;
+                });
+            }
+            rustProfilePetView.setVisibility(View.GONE);
+            avatarContainer2.addView(rustProfilePetView, LayoutHelper.createFrame(40, 34, Gravity.RIGHT | Gravity.BOTTOM, 0, 0, 16, 12));
+        }
 
         ratingView = new StarRatingView(context);
         ratingView.setLayoutParams(LayoutHelper.createFrame(32, 32, Gravity.LEFT, 109 - 6, -2, 0, 0));
@@ -10451,6 +10472,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             return;
         }
+        if (id == NotificationCenter.rustGramPetsUpdated) {
+            java.util.Set<?> changed = args.length > 0 && args[0] instanceof java.util.Set ? (java.util.Set<?>) args[0] : null;
+            if (changed == null || changed.isEmpty() || changed.contains(userId)) {
+                updateRustProfilePet();
+            }
+            return;
+        }
         if (id == NotificationCenter.uploadStoryEnd || id == NotificationCenter.chatWasBoostedByUser) {
             checkCanSendStoryForPosting();
         } else if (id == NotificationCenter.updateInterfaces) {
@@ -11416,6 +11444,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
         updateRustProfileCosmetics();
+        updateRustProfilePet();
+        if (userId > 0 && currentEncryptedChat == null && !isSettings()
+                && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+            me.s0nd3r.rustgram.pet.PetSyncManager.fetchUserPetAsync(userId, false, settings -> {
+                if (getParentActivity() != null && rustProfilePetView != null) {
+                    updateRustProfilePet();
+                }
+                return kotlin.Unit.INSTANCE;
+            });
+        }
+        if (rustProfilePetView != null) {
+            rustProfilePetView.setHostActive(true);
+        }
         fetchRustProfileBannerAndPresence(false);
         if (topView != null) topView.invalidate();
         setProfileMediaActive(true);
@@ -11455,9 +11496,38 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void updateRustProfilePet() {
+        if (rustProfilePetView == null) {
+            return;
+        }
+        boolean isSelf = userId == getUserConfig().getClientUserId();
+        boolean show = userId > 0
+                && !isSettings()
+                && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdPetMode() != uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_OFF
+                && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowPetsInProfile()
+                && (isSelf || uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowOtherUsersPets());
+        if (show) {
+            me.s0nd3r.rustgram.pet.UserPetSettings settings = me.s0nd3r.rustgram.pet.PetSyncManager.getCachedSettingsFast(userId, currentAccount);
+            if (settings != null && !settings.getPetEnabled()) {
+                show = false;
+            } else {
+                me.s0nd3r.rustgram.pet.PetDefinition pet = settings != null
+                        ? me.s0nd3r.rustgram.pet.PetRegistry.getOrDefault(settings.getPetId())
+                        : me.s0nd3r.rustgram.pet.PetRegistry.defaultPet();
+                rustProfilePetView.setPet(pet, null);
+                rustProfilePetView.refreshSettings();
+            }
+        }
+        rustProfilePetView.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
     @Override
     public void onPause() {
         super.onPause();
+        if (rustProfilePetView != null) {
+            rustProfilePetView.setHostActive(false);
+        }
         observeHeaderDraws(null);
         setProfileMediaActive(false);
         if (undoView != null) {

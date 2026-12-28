@@ -168,7 +168,7 @@ object RustPresenceSync {
         if (ownerUid > 0L) invalidateSessionTokenForOwner(ownerUid)
     }
 
-    private fun invalidateSessionTokenForOwner(ownerUid: Long, origin: String = getWorkerUrl(), rejected: String? = null) {
+    internal fun invalidateSessionTokenForOwner(ownerUid: Long, origin: String = getWorkerUrl(), rejected: String? = null) {
         val prefs = CherrygramAppearanceConfig.forOwnerUid(ownerUid)
         val token = rejected ?: prefs.workerToken(origin)
         if (token.isEmpty()) return
@@ -245,7 +245,7 @@ object RustPresenceSync {
         return ensureSessionTokenForOwnerBlocking(UserConfig.getInstance(account).clientUserId)
     }
 
-    private fun ensureSessionTokenForOwnerBlocking(myUid: Long, origin: String = getWorkerUrl()): String? {
+    internal fun ensureSessionTokenForOwnerBlocking(myUid: Long, origin: String = getWorkerUrl()): String? {
         if (myUid <= 0L || origin.isEmpty() || getWorkerUrl() != origin) return null
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
         val cached = prefs.workerToken(origin)
@@ -665,6 +665,10 @@ object RustPresenceSync {
                         me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.applyRemoteBackup(restored)
                     }
                 }
+            }
+
+            root.optJSONObject("pet")?.let { petObj ->
+                me.s0nd3r.rustgram.pet.PetSyncManager.ingestEmbeddedPet(userId, petObj)
             }
 
             RemoteProfileData(userId, banner, presence, badge)

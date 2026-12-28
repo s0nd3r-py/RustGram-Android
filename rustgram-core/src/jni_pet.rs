@@ -220,6 +220,21 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSe
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSetRenderMask(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    draw_primary: jboolean,
+    draw_companion: jboolean,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.set_render_mask(draw_primary != 0, draw_companion != 0);
+        }
+    }
+}
+
 /// Steps 2D platform physics & writes RLE pixel draw commands directly into caller-owned DirectByteBuffers:
 /// - bubbles_buf: floats [left, top, right, bottom] * bubble_count
 /// - out_rects_buf: floats [left, top, right, bottom] * MAX_RECTS (448+ recommended)
@@ -379,6 +394,11 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
         out_meta[18] = res.companion_shadow.rx;
         out_meta[19] = res.companion_shadow.ry;
         out_meta[20] = res.companion_shadow.alpha as f32;
+    }
+    if out_meta.len() >= 24 {
+        out_meta[21] = if res.primary_facing_left { 1.0 } else { 0.0 };
+        out_meta[22] = if res.companion_facing_left { 1.0 } else { 0.0 };
+        out_meta[23] = res.companion_state as f32;
     }
 
     res.rect_count as jint

@@ -89,6 +89,9 @@ pub struct PetStepOutput {
     pub companion_hit_right: f32,
     pub companion_hit_bottom: f32,
     pub companion_shadow: PetShadow,
+    pub primary_facing_left: bool,
+    pub companion_facing_left: bool,
+    pub companion_state: i32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -1292,6 +1295,8 @@ pub struct PetWorldState {
     companion_local_lock_until_ms: u64,
     primary_remote_lock_until_ms: u64,
     companion_remote_lock_until_ms: u64,
+    pub render_primary: bool,
+    pub render_companion: bool,
 }
 
 impl Default for PetWorldState {
@@ -1343,7 +1348,14 @@ impl PetWorldState {
             companion_local_lock_until_ms: 0,
             primary_remote_lock_until_ms: 0,
             companion_remote_lock_until_ms: 0,
+            render_primary: true,
+            render_companion: true,
         }
+    }
+
+    pub fn set_render_mask(&mut self, draw_primary: bool, draw_companion: bool) {
+        self.render_primary = draw_primary;
+        self.render_companion = draw_companion;
     }
 
     pub fn reset(&mut self) {
@@ -1354,7 +1366,11 @@ impl PetWorldState {
         let pair_seed = self.sync_pair_seed;
         let is_lower = self.sync_is_lower_id;
         let sync_t = self.sync_server_time_sec;
+        let rp = self.render_primary;
+        let rc = self.render_companion;
         *self = Self::new(seed);
+        self.render_primary = rp;
+        self.render_companion = rc;
         self.companion_active = comp;
         self.companion_typing = comp_t;
         self.user_typing = user_t;
@@ -2111,6 +2127,7 @@ impl PetWorldState {
         let mut written = 0usize;
         let cap = (out_rects.len() / 4).min(out_colors.len());
 
+        let comp_cap = if self.render_companion { cap } else { 0 };
         let comp_res = if self.companion_active {
             Some(self.companion.render_actor(
                 bubbles,
@@ -2120,13 +2137,14 @@ impl PetWorldState {
                 out_rects,
                 out_colors,
                 &mut written,
-                cap,
+                comp_cap,
                 0xFF7BE0A0,
             ))
         } else {
             None
         };
 
+        let prim_cap = if self.render_primary { cap } else { written };
         let prim_res = self.primary.render_actor(
             bubbles,
             floor_y,
@@ -2135,7 +2153,7 @@ impl PetWorldState {
             out_rects,
             out_colors,
             &mut written,
-            cap,
+            prim_cap,
             accent_argb,
         );
 
@@ -2163,6 +2181,9 @@ impl PetWorldState {
             companion_hit_right: comp.hit_right,
             companion_hit_bottom: comp.hit_bottom,
             companion_shadow: comp.shadow,
+            primary_facing_left: self.primary.facing_left,
+            companion_facing_left: self.companion.facing_left,
+            companion_state: self.companion.state as i32,
         }
     }
 }

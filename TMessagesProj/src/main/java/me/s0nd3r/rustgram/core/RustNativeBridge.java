@@ -145,4 +145,6 @@ public final class RustNativeBridge {
             ByteBuffer outColorsBuf,
             ByteBuffer outMetaBuf
     );
+
+    public static native void nativePetSetRenderMask(long handle, boolean drawPrimary, boolean drawCompanion);
 }

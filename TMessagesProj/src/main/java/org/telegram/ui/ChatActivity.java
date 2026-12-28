@@ -3824,6 +3824,7 @@ public class ChatActivity extends BaseFragment implements
                 && !UserObject.isDeleted(currentUser)
                 && chatMode == 0;
         if (!isPrivateDm) {
+            petOverlayView.setPeerUserId(0L);
             petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
             me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
             return;
@@ -3832,6 +3833,16 @@ public class ChatActivity extends BaseFragment implements
         boolean perChatCompanion = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.isCompanionEnabledForDialog(dialog_id);
         final long myId = getUserConfig().getClientUserId();
         final long peerId = currentUser.id;
+        petOverlayView.setPeerUserId(peerId);
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowOtherUsersPets()
+                && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowPetsInChats()) {
+            me.s0nd3r.rustgram.pet.PetSyncManager.fetchUserPetAsync(peerId, false, settings -> {
+                if (!paused && petOverlayView != null && currentUser != null && currentUser.id == peerId) {
+                    petOverlayView.refreshSelectedPets();
+                }
+                return kotlin.Unit.INSTANCE;
+            });
+        }
         final boolean sync = me.s0nd3r.rustgram.presence.RustPresenceSync.canSharePetRoom(currentAccount, myId, peerId);
         boolean active = mode != uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_OFF
                 && (sync
