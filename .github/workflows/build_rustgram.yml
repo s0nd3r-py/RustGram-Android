@@ -1507,6 +1507,28 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
 
+      - name: Upload legacy updater compatibility APK aliases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+          CUR_VER: ${{ steps.release-meta.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p alias-apks
+          for abi in arm64-v8a armeabi-v7a universal; do
+            src="$(find release-apks -type f -name "RustGram-${CUR_VER}-${abi}.apk" | head -n 1)"
+            if [ -z "$src" ]; then
+              echo "Missing APK for ABI $abi (version $CUR_VER)" >&2
+              exit 1
+            fi
+            for legacy in 0.2.0 0.1.1 0.1.0; do
+              if [ "$legacy" != "$CUR_VER" ]; then
+                cp -f "$src" "alias-apks/RustGram-${legacy}-${abi}.apk"
+              fi
+            done
+          done
+          gh release upload "$TAG" alias-apks/*.apk --clobber --repo "$REPO"
+
   stage-private-draft-apk:
     needs: build-android
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/v0.2.0-on-5ffa958a'
