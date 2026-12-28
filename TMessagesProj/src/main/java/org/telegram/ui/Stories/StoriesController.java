@@ -1351,7 +1351,7 @@ public class StoriesController {
         dialogIdToMaxReadId.put(dialogId, newReadId);
         if (newReadId > currentReadId) {
             if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadStories()
-                    && !me.s0nd3r.rustgram.core.RustControlCenterConfig.isVanillaMode()) {
+                    && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
                 return false;
             }
             if (!profile) {
@@ -3862,7 +3862,7 @@ public class StoriesController {
         protected boolean markAsRead(int storyId) {
             if (seenStories.contains(storyId)) return false;
             if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadStories()
-                    && !me.s0nd3r.rustgram.core.RustControlCenterConfig.isVanillaMode()) {
+                    && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
                 return false;
             }
             seenStories.add(storyId);

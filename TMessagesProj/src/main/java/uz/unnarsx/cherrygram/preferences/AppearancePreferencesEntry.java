@@ -792,7 +792,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 };
             }
             org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
-            cell.setPadding(dp(4), 0, dp(4), 0);
+            cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
             cell.setCheckColor(swatch, swatch);
             cell.setTextAndValue(getSwitchColorTitle(preset), cur == preset);
             cell.setOnClickListener(v -> {
