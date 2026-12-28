@@ -42,7 +42,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import me.s0nd3r.rustgram.features.RustChatEffectsConfig;
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.VibrateUtil;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
@@ -155,23 +154,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                 );
             }
         }
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asButton(cameraRow, R.drawable.msg_camera, getString(R.string.CP_Category_Camera))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
-        );
-        items.add(UItem.asButton(messagesPreferencesRow, R.drawable.msg_discussion, getString(R.string.MessagesSettings))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
-        );
-        items.add(SettingsHelper.asTextDetail(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects),
-                        getString(R.string.RG_Summary_ChatEffectsSub) + " · " + getString(RustChatEffectsConfig.localPremium() ? R.string.RG_StateOn : R.string.RG_StateOff))
-                .slug("rg_chat_effects")
-        );
-        items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
-                .slug("chatMenuShortcuts")
-        );
-        items.add(UItem.asShadow(null));
-
         items.add(
                 SettingsHelper.asExpandableSwitch(
                         bottomBarSettingsRow,
@@ -216,6 +198,21 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("recentsCounter")
             );
         }
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_Header_ChatTools)));
+        items.add(UItem.asButton(messagesPreferencesRow, R.drawable.msg_discussion, getString(R.string.MessagesSettings))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
+        );
+        items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
+                .slug("chatMenuShortcuts")
+        );
+        items.add(UItem.asButton(cameraRow, R.drawable.msg_camera, getString(R.string.CP_Category_Camera))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
+        );
+        items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects))
+                .slug("rg_chat_effects")
+        );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Header_SavedMessages)));

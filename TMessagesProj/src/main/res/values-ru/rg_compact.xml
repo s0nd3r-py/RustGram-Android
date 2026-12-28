@@ -32,8 +32,8 @@
     <string name="RG_Summary_GhostOff">Призрак выключен</string>
     <string name="RG_Summary_VaultCount">Сейф: %1$d</string>
     <string name="RG_Summary_GeneralSub">Анимации, уведомления, сеть</string>
-    <string name="RG_Summary_ChatsSub">Шапка, сообщения, медиа, камера</string>
-    <string name="RG_Summary_ProfileSub">Баннер, стиль имени, форма аватара</string>
+    <string name="RG_Summary_ChatsSub">Сообщения, камера, жесты</string>
+    <string name="RG_Summary_ProfileSub">Баннер, имя и активность</string>
     <string name="RG_Summary_OtherSub">Быстрые настройки, боты, диагностика</string>
     <string name="RG_Summary_BotStudioSub">Создание и управление ботами</string>
     <string name="RG_Summary_DiagnosticsSub">Разрешения, пинг, очистка кэша</string>
@@ -53,6 +53,7 @@
     <string name="RG_Header_FontsAndEmoji">Шрифты и эмодзи</string>
     <string name="RG_Header_Wallpapers">Обои</string>
     <string name="RG_Header_Mentions">Упоминания</string>
+    <string name="RG_Header_ChatTools">Инструменты чата</string>
     <string name="RG_Header_ChatAppearance">Оформление чатов</string>
     <string name="RG_Header_SavedMessages">Избранное</string>
     <string name="RG_Header_ChatActions">Поведение и жесты</string>
@@ -71,8 +72,8 @@
     <string name="RG_Header_Tools">Инструменты</string>
     <string name="RG_MiniApp_Header">Мини-приложения</string>
     <string name="RG_Advanced_Title">Дополнительно</string>
-    <string name="RG_Summary_EngineSub">Производительность, ядро Rust, мини-приложения</string>
-    <string name="RG_Summary_AdvancedSub">Центр управления, диагностика, экспериментальные</string>
+    <string name="RG_Summary_EngineSub">Скорость и мини-приложения</string>
+    <string name="RG_Summary_AdvancedSub">Центр управления и диагностика</string>
     <string name="RG_Summary_ChatEffectsSub">Локальный Premium, анимации, скрытие рекламы</string>
     <string name="RG_BasedOnCherrygram">На основе Cherrygram</string>
     <string name="RG_Auto_Battery_Threshold">Порог заряда батареи</string>

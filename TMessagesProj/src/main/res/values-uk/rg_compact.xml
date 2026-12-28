@@ -32,8 +32,8 @@
     <string name="RG_Summary_GhostOff">Привид вимкнено</string>
     <string name="RG_Summary_VaultCount">Сейф: %1$d</string>
     <string name="RG_Summary_GeneralSub">Анімації, сповіщення, мережа</string>
-    <string name="RG_Summary_ChatsSub">Шапка, повідомлення, медіа, камера</string>
-    <string name="RG_Summary_ProfileSub">Банер, стиль імені, форма аватара</string>
+    <string name="RG_Summary_ChatsSub">Повідомлення, камера, жести</string>
+    <string name="RG_Summary_ProfileSub">Банер, ім’я та активність</string>
     <string name="RG_Summary_OtherSub">Швидкі налаштування, боти, діагностика</string>
     <string name="RG_Summary_BotStudioSub">Створення та керування ботами</string>
     <string name="RG_Summary_DiagnosticsSub">Дозволи, пінг, очищення кешу</string>
@@ -53,6 +53,7 @@
     <string name="RG_Header_FontsAndEmoji">Шрифти та емодзі</string>
     <string name="RG_Header_Wallpapers">Шпалери</string>
     <string name="RG_Header_Mentions">Згадки</string>
+    <string name="RG_Header_ChatTools">Інструменти чату</string>
     <string name="RG_Header_ChatAppearance">Оформлення чатів</string>
     <string name="RG_Header_SavedMessages">Збережені</string>
     <string name="RG_Header_ChatActions">Поведінка та жести</string>
@@ -71,8 +72,8 @@
     <string name="RG_Header_Tools">Інструменти</string>
     <string name="RG_MiniApp_Header">Мінізастосунки</string>
     <string name="RG_Advanced_Title">Додатково</string>
-    <string name="RG_Summary_EngineSub">Продуктивність, ядро Rust, мінізастосунки</string>
-    <string name="RG_Summary_AdvancedSub">Центр керування, діагностика, експериментальні</string>
+    <string name="RG_Summary_EngineSub">Швидкість і мінізастосунки</string>
+    <string name="RG_Summary_AdvancedSub">Центр керування й діагностика</string>
     <string name="RG_Summary_ChatEffectsSub">Локальний Premium, анімації, приховання реклами</string>
     <string name="RG_BasedOnCherrygram">На основі Cherrygram</string>
     <string name="RG_Auto_Battery_Threshold">Поріг заряду батареї</string>

@@ -32,8 +32,8 @@
     <string name="RG_Summary_GhostOff">Ghost mode off</string>
     <string name="RG_Summary_VaultCount">Vault: %1$d</string>
     <string name="RG_Summary_GeneralSub">Animations, notifications, network</string>
-    <string name="RG_Summary_ChatsSub">Header, messages, media, camera</string>
-    <string name="RG_Summary_ProfileSub">Banner, name style, avatar shape</string>
+    <string name="RG_Summary_ChatsSub">Messages, camera, gestures</string>
+    <string name="RG_Summary_ProfileSub">Banner, name and activity</string>
     <string name="RG_Summary_OtherSub">Quick settings, bots, diagnostics</string>
     <string name="RG_Summary_BotStudioSub">Create and manage bots</string>
     <string name="RG_Summary_DiagnosticsSub">Permissions, worker ping, cache</string>
@@ -53,6 +53,7 @@
     <string name="RG_Header_FontsAndEmoji">Fonts &amp; emoji</string>
     <string name="RG_Header_Wallpapers">Wallpapers</string>
     <string name="RG_Header_Mentions">Mentions</string>
+    <string name="RG_Header_ChatTools">Chat tools</string>
     <string name="RG_Header_ChatAppearance">Chat appearance</string>
     <string name="RG_Header_SavedMessages">Saved Messages</string>
     <string name="RG_Header_ChatActions">Behavior &amp; gestures</string>
@@ -71,8 +72,8 @@
     <string name="RG_Header_Tools">Tools</string>
     <string name="RG_MiniApp_Header">Mini apps</string>
     <string name="RG_Advanced_Title">Advanced</string>
-    <string name="RG_Summary_EngineSub">Performance, Rust core, mini apps</string>
-    <string name="RG_Summary_AdvancedSub">Control Center, diagnostics, experimental</string>
+    <string name="RG_Summary_EngineSub">Performance and mini apps</string>
+    <string name="RG_Summary_AdvancedSub">Control center and diagnostics</string>
     <string name="RG_Summary_ChatEffectsSub">Local Premium, animations, ad hiding</string>
     <string name="RG_BasedOnCherrygram">Based on Cherrygram</string>
     <string name="RG_Auto_Battery_Threshold">Battery threshold</string>

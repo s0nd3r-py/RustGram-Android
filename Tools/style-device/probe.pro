@@ -129,3 +129,7 @@
 -keepclassmembers class org.telegram.tgnet.TLRPC$PeerColor { int flags; int color; }
 -keep class org.telegram.tgnet.TLRPC$TL_user { <init>(); }
 -keep class org.telegram.tgnet.TLRPC$TL_contact { <init>(); long user_id; }
+
+-keep class uz.unnarsx.cherrygram.preferences.CGPreferencesEntry { <init>(); }
+
+-keep class uz.unnarsx.cherrygram.preferences.ChatsPreferencesEntry { <init>(); }

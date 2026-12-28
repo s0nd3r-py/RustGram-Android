@@ -178,6 +178,9 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(appearanceRow, R.drawable.msg_theme,
                 getString(R.string.AP_Header_Appearance), getAppearanceSummary())
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance));
+        items.add(SettingsHelper.asTextDetail(profileRow, R.drawable.msg_openprofile,
+                getString(R.string.RG_CosmeticsProfile), getString(R.string.RG_Summary_ProfileSub))
+                .slug("rg_banner_and_activity"));
         items.add(SettingsHelper.asTextDetail(chatsRow, R.drawable.msg_discussion,
                 getString(R.string.FilterChats), getString(R.string.RG_Summary_ChatsSub))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats));
@@ -189,10 +192,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.RG_Group_RustGram)));
-        items.add(SettingsHelper.asTextDetail(profileRow, R.drawable.msg_openprofile,
-                getString(R.string.RG_CosmeticsProfile), getString(R.string.RG_Summary_ProfileSub))
-                .slug("rg_banner_and_activity"));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_Tools)));
         items.add(SettingsHelper.asTextDetail(pluginsRow, R.drawable.menu_feature_code,
                 getString(R.string.RG_Plugins_Title), getPluginsSummary())
                 .slug("rg_plugins"));
@@ -207,7 +207,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug("rg_other_settings"));
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.RG_Group_Project)));
         items.add(SettingsHelper.asTextDetail(aboutRow, R.drawable.msg_info,
                 getString(R.string.CGP_Header_About), "v" + BuildVars.BUILD_VERSION_STRING)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
