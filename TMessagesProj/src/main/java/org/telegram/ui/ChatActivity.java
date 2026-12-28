@@ -24032,8 +24032,14 @@ public class ChatActivity extends BaseFragment implements
         addSponsoredMessages(!isFirstLoading);
         if (waitForMoreMessages && !loading) {
             loading = true;
+            if (load_type == MessagesController.LOAD_AROUND_MESSAGE && !newsPreviewShown && !isThreadChat() && highlightMessageId == 0 && startLoadFromMessageIdSaved > 0) {
+                loadingFromOldPosition = false;
+                startLoadFromMessageId = 0;
+                startLoadFromMessageIdSaved = 0;
+                startLoadFromMessageOffset = 0;
+            }
             waitingForLoad.add(lastLoadIndex);
-            getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, load_type == 2 && !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+            getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, (load_type == 2 || load_type == MessagesController.LOAD_AROUND_MESSAGE) && !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
         }
         checkScrollForLoad(false);
 

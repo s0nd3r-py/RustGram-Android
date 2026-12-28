@@ -716,9 +716,9 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
                 val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(navDensity)
                 val navFallbackDp = if (navBottom > 0) 0.dp else with(navDensity) {
                     val view = androidx.compose.ui.platform.LocalView.current
-                    val raw = androidx.core.view.ViewCompat.getRootWindowInsets(view)
-                        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom
-                        ?: org.telegram.messenger.AndroidUtilities.navigationBarHeight
+                    val rootBottom = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    val raw = if (rootBottom > 0) rootBottom else org.telegram.messenger.AndroidUtilities.navigationBarHeight
                     maxOf(0, raw).toDp()
                 }
                 Box(Modifier.align(Alignment.End).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = navFallbackDp + 4.dp)) { cancelAction() }
