@@ -475,7 +475,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                         case CherrygramChatsConfig.VIBRATION_WAVE_FORM ->
                                 VibrateUtil.INSTANCE.makeWaveVibration();
                         case CherrygramChatsConfig.VIBRATION_KEYBOARD_TAP ->
-                                VibrateUtil.INSTANCE.vibrate(HapticFeedbackConstants.KEYBOARD_TAP);
+                                VibrateUtil.INSTANCE.makeTapVibration();
                         case CherrygramChatsConfig.VIBRATION_LONG ->
                                 VibrateUtil.INSTANCE.vibrate();
                     }

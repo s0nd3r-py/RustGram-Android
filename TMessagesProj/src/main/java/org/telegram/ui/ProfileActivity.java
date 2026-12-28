@@ -1149,6 +1149,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             ImageReceiver imageReceiver = animatedEmojiDrawable != null ? animatedEmojiDrawable.getImageReceiver() : this.imageReceiver;
 
+            canvas.save();
             final int r = roundRadiusExpand;
             if (r > 0) {
                 final int shape = !isMetaballWorking && r >= Math.min(thisWidth, thisHeight) * 0.32f
@@ -1179,7 +1180,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 canvas.clipPath(clipPath);
             }
 
-            canvas.save();
             canvas.scale(bounceScale, bounceScale, thisWidth / 2f, thisHeight / 2f);
 
             if (shouldDrawBlur) {
@@ -11266,8 +11266,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void updateProfileNameStyle() {
+        final me.s0nd3r.rustgram.cosmetics.UserCosmetics style = userId == getUserConfig().getClientUserId()
+                ? me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getSelfCosmetics(currentAccount)
+                : me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId, currentAccount);
         nameTextView.setText(me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(profileDisplayName,
-                me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId, currentAccount), nameTextView.getPaint(), Integer.MAX_VALUE));
+                style, nameTextView.getPaint(), Integer.MAX_VALUE));
     }
 
     private void updateRustProfileCosmetics() {

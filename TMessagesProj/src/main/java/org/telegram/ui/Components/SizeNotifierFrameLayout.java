@@ -157,17 +157,20 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                             requestLayerTypeCheck();
                             if (!attached || ver != me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion()
                                     || !me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()) {
-                                if (next != null) next.recycle();
+                                me.s0nd3r.rustgram.core.RustAnimatedWallpaper.detachAndRecycle(next);
                                 if (attached) postInvalidateOnAnimation();
                                 return;
                             }
                             if (animatedWallpaperDrawable != null) {
-                                animatedWallpaperDrawable.recycle();
+                                me.s0nd3r.rustgram.core.RustAnimatedWallpaper.detachAndRecycle(animatedWallpaperDrawable);
                             }
                             animatedWallpaperDrawable = next;
                             animatedWallpaperVersion = ver;
-                            if (paused && animatedWallpaperDrawable != null) {
-                                animatedWallpaperDrawable.stop();
+                            if (animatedWallpaperDrawable != null) {
+                                me.s0nd3r.rustgram.core.RustAnimatedWallpaper.attachAndStart(animatedWallpaperDrawable);
+                                if (paused) {
+                                    animatedWallpaperDrawable.stop();
+                                }
                             }
                             invalidate();
                         });
@@ -209,7 +212,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     return;
                 }
             } else if (animatedWallpaperDrawable != null) {
-                animatedWallpaperDrawable.recycle();
+                me.s0nd3r.rustgram.core.RustAnimatedWallpaper.detachAndRecycle(animatedWallpaperDrawable);
                 animatedWallpaperDrawable = null;
                 animatedWallpaperVersion = -1;
                 requestLayerTypeCheck();

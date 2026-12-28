@@ -2128,6 +2128,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                 ((MenuDrawable) drawable).setIconColor(itemsColor);
             } else if (drawable != null) {
                 drawable.setColorFilter(new PorterDuffColorFilter(itemsColor, PorterDuff.Mode.SRC_IN));
+                drawable.setAlpha(255);
             }
             closeDrawable.setColorFilter(new PorterDuffColorFilter(itemsActionModeColor, PorterDuff.Mode.SRC_IN));
             invalidate();

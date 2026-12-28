@@ -116,13 +116,16 @@ public class View { public interface OnAttachStateChangeListener {
 package android.widget;
 import android.text.Editable;
 public class EditText extends android.view.View {
-  public Editable text=new Editable(); public boolean shown=true,focus=true,attached=true; public int selection=-1; public Runnable posted; public OnAttachStateChangeListener attach;
+  public Editable text=new Editable(); public boolean shown=true,focus=true,attached=true; public int selection=-1; public Runnable posted, animFrame; public OnAttachStateChangeListener attach;
  public void addOnAttachStateChangeListener(OnAttachStateChangeListener listener){attach=listener;}
  public Editable getText(){return text;} public boolean isShown(){return shown;}
   public boolean isAttachedToWindow(){return attached;} public boolean hasFocus(){return focus;}
   public int getSelectionStart(){return selection<0?text.length():selection;} public int getSelectionEnd(){return getSelectionStart();}
-  public boolean post(Runnable r){posted=r;return true;} public boolean removeCallbacks(Runnable r){if(posted==r)posted=null;return true;}
+  public boolean post(Runnable r){posted=r;return true;}
+  public void postOnAnimation(Runnable r){animFrame=r;}
+  public boolean removeCallbacks(Runnable r){if(posted==r)posted=null;if(animFrame==r)animFrame=null;return true;}
   public void flush(){Runnable r=posted;posted=null;if(r!=null)r.run();}
+  public void stepFrame(){Runnable r=animFrame;animFrame=null;if(r!=null)r.run();}
  public android.content.Context getContext(){return new android.content.Context();} public void invalidate(){}
 }
 """,
@@ -159,8 +162,9 @@ public class TypingEffectTest {
    int previous=alpha(first);
    int duration=style==2?380:style==3?420:320;
    for(int t=61;t<=duration;t++){SystemClock.now=t;int next=alpha(first);check(next>=previous,"Non-monotonic fade");previous=next;}
-   int updates=host.text.updates;ValueAnimator.last.step();check(host.text.updates>updates,"Hardware text cache not refreshed");check(host.text.spans.size()==1,"Premature cleanup of later character");
-   SystemClock.now=520;ValueAnimator.last.step();check(host.text.spans.isEmpty(),"Spans leaked after completion");
+   int updates=host.text.updates;host.stepFrame();check(host.text.updates>updates,"Hardware text cache not refreshed");check(host.text.spans.size()==1,"Premature cleanup of later character");
+   SystemClock.now=520;host.stepFrame();check(host.text.spans.isEmpty(),"Spans leaked after completion");
+   check(host.animFrame==null,"Frame loop kept running after completion");
    int[] draws={0};effect.draw(new android.graphics.Canvas(),()->draws[0]++);check(draws[0]==1,"Editor drawn repeatedly");
     host.text.text="abc";host.text.composing=true;effect.inserted(2,0,1);host.flush();
     check(host.text.spans.size()==1&&host.text.composing&&host.text.text.equals("abc"),"Composing append changed IME/text or did not animate");effect.stop();
@@ -171,7 +175,7 @@ public class TypingEffectTest {
    effect.inserted(0,3,3);check(host.text.spans.isEmpty(),"Autocorrect replayed");
     host.text.text="á";effect.inserted(1,0,1);host.flush();check(host.text.spans.isEmpty(),"Combining cluster split");
     host.text.text="ab";effect.inserted(0,0,1);host.flush();check(host.text.spans.isEmpty(),"Middle edit animated");
-    host.text.text="a";effect.inserted(0,0,1);host.flush();host.attach.onViewDetachedFromWindow(host);check(host.text.spans.isEmpty(),"Detach leaked spans");
+    host.text.text="a";effect.inserted(0,0,1);host.flush();host.attach.onViewDetachedFromWindow(host);check(host.text.spans.isEmpty()&&host.animFrame==null,"Detach leaked spans or frame loop");
     effect.inserted(0,0,1);host.attach.onViewDetachedFromWindow(host);host.flush();check(host.text.spans.isEmpty(),"Queued insertion survived detach");
     effect.inserted(0,0,1);host.selection=0;host.flush();check(host.text.spans.isEmpty()&&host.selection==0,"Deferred effect changed selection");host.selection=-1;
     effect.inserted(0,0,1);host.text=new android.text.Editable();host.text.text="z";host.flush();check(host.text.spans.isEmpty(),"Deferred insertion targeted another Editable");
@@ -186,21 +190,6 @@ public class TypingEffectTest {
    check(ime.text.spans.size()==2&&ime.text.getSpanStart(composing)==0&&ime.text.getSpanEnd(composing)==4
        &&ime.text.getSpanStart(formatting)==1&&ime.text.getSpanEnd(formatting)==3&&ime.text.text.equals("word")&&ime.text.composing,
         "Effect changed composing/formatting spans or exact text");
-   for(int style=1;style<=3;style++){
-    RustChatEffectsConfig.setTypingStyle(style);ValueAnimator.scale=.5f;SystemClock.now=0;
-    EditText scaled=new EditText();RustTypingEffect scaledEffect=new RustTypingEffect(scaled);
-    scaled.text.text="a";scaledEffect.inserted(0,0,1);scaled.flush();ValueAnimator old=ValueAnimator.last;
-    CharacterStyle fading=(CharacterStyle)scaled.text.spans.keySet().iterator().next();SystemClock.now=225;
-    check(alpha(fading)<255,"Regression did not exercise unfinished wall-clock fade");old.step();
-    check(scaled.text.spans.isEmpty()&&!old.running,"Natural scaled end left partial opacity span");
-    scaled.text.text="ab";scaledEffect.inserted(1,0,1);scaled.flush();ValueAnimator current=ValueAnimator.last;
-    old.endCallback();check(scaled.text.spans.size()==1&&current.running,"Old animation end cleared new reveal");
-    scaled.text.text="abc";scaledEffect.inserted(2,0,1);scaled.flush();ValueAnimator replacement=ValueAnimator.last;
-    check(scaled.text.spans.size()==2&&!current.running&&replacement.running,"Restart cancellation cleared rapid input");
-    current.endCallback();check(scaled.text.spans.size()==2,"Cancelled callback cleared replacement animator");
-    scaledEffect.stop();replacement.endCallback();check(scaled.text.spans.isEmpty()&&!replacement.running,"Stop/end reentrancy leaked spans or animator");
-   }
-   ValueAnimator.scale=1;
    System.out.println("Typing spans passed: defaults, Vanilla mode, monotonic fades, rapid input, deferred cleanup, composition appends, autocorrect, clusters, selection, single draw and disabled motion");
  }
 }

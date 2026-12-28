@@ -56,7 +56,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int snowflakesRow = 3;
 
     private final int iconPackRow = 4;
-    private final int oneUISwitchesRow = 5;
+    private final int switchColorRow = 5;
     private final int disableDividersRow = 6;
     private final int iconBasedSplashRow = 7;
 
@@ -105,7 +105,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     private static final Set<String> VISUAL_TWEAKS_SECTION_SLUGS = Set.of(
             "centerTitle", "hideSearchBar", "avatarShape", "snowflakes",
-            "particleStyle", "motionBlur", "oneUI_Switches", "dividers"
+            "particleStyle", "motionBlur", "switchColor", "dividers"
     );
 
     @Override
@@ -222,6 +222,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
+        items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_CosmeticsDefaultShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+                .slug("avatarShape")
+        );
+        items.add(UItem.asShadow(null));
+
         // 5. Interface & Header (collapsible accordion keeps screen short & clean)
         items.add(
                 SettingsHelper.asExpandableSwitch(
@@ -247,9 +252,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
                     .slug("hideSearchBar")
             );
-            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_CosmeticsDefaultShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
-                    .slug("avatarShape")
-            );
             items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
                     .slug("snowflakes")
             );
@@ -269,9 +271,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                         val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
                 ));
             }
-            items.add(SettingsHelper.asSwitchCG(oneUISwitchesRow, getString(R.string.AP_OneUI_Switch_Style))
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle())
-                    .slug("oneUI_Switches")
+            items.add(UItem.asButton(switchColorRow, getString(R.string.RG_SwitchColor), getSwitchColorTitle(CherrygramAppearanceConfig.INSTANCE.getSwitchColorPreset()))
+                    .slug("switchColor")
             );
             items.add(SettingsHelper.asSwitchCG(disableDividersRow, getString(R.string.AP_DisableDividers))
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
@@ -451,11 +452,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             LauncherIconController.applySplashTheme(getParentActivity(), LauncherIconController.getCurrentIcon());
         } else if (item.id == iconPackRow) {
             presentFragment(new IconPacksPreferencesEntry());
-        } else if (item.id == oneUISwitchesRow) {
-            CherrygramAppearanceConfig.INSTANCE.setOneUI_SwitchStyle(!CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle());
-            SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle());
-
-            updateRows(true);
+        } else if (item.id == switchColorRow) {
+            showSwitchColorDialog(view);
         } else if (item.id == disableDividersRow) {
             CherrygramAppearanceConfig.INSTANCE.setDisableDividers(!CherrygramAppearanceConfig.INSTANCE.getDisableDividers());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getDisableDividers());
@@ -477,7 +475,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == importEmojiRow) {
             openAssetFilePicker(REQ_IMPORT_EMOJI);
         } else if (item.id == importFontRow) {
-            openAssetFilePicker(REQ_IMPORT_FONT);
+            RustFontController.showFontPickerDialog(this, () -> openAssetFilePicker(REQ_IMPORT_FONT), () -> updateRows(true));
         } else if (item.id == animatedWallpaperRow) {
             openAssetFilePicker(REQ_IMPORT_WALLPAPER);
         } else if (item.id == editAnimatedWallpaperRow) {
@@ -743,10 +741,76 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         if (CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled()) active++;
         if (getSnowflakesModeIndex() != 0) active++;
         if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) active++;
-        if (CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle()) active++;
+        if (CherrygramAppearanceConfig.INSTANCE.getSwitchColorPreset() != 0) active++;
         if (CherrygramAppearanceConfig.INSTANCE.getDisableDividers()) active++;
         if (active == 0) return getString(R.string.RG_Summary_Off);
         return formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 6);
+    }
+
+    private String getSwitchColorTitle(int preset) {
+        return switch (preset) {
+            1 -> getString(R.string.RG_SwitchColor_Blue);
+            2 -> getString(R.string.RG_SwitchColor_Green);
+            3 -> getString(R.string.RG_SwitchColor_Orange);
+            4 -> getString(R.string.RG_SwitchColor_Purple);
+            5 -> getString(R.string.RG_SwitchColor_Red);
+            6 -> getString(R.string.RG_SwitchColor_Pink);
+            7 -> getString(R.string.RG_SwitchColor_Teal);
+            8 -> getString(R.string.RG_SwitchColor_Mono);
+            default -> getString(R.string.RG_SwitchColor_Accent);
+        };
+    }
+
+    private void showSwitchColorDialog(View rowView) {
+        if (getContext() == null) return;
+        int cur = CherrygramAppearanceConfig.INSTANCE.getSwitchColorPreset();
+        int accent = Theme.getColor(Theme.key_featuredStickers_addButton, getResourceProvider());
+        boolean dark = Theme.isCurrentThemeDark();
+        org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext(), getResourceProvider());
+        builder.setTitle(getString(R.string.RG_SwitchColor));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(getContext());
+        android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        scroll.addView(list);
+        builder.setView(scroll);
+        for (int i = 0; i <= 8; i++) {
+            final int preset = i;
+            int prev = CherrygramAppearanceConfig.INSTANCE.getSwitchColorPreset();
+            int swatch;
+            if (preset == 0) {
+                swatch = accent;
+            } else {
+                swatch = switch (preset) {
+                    case 1 -> 0xFF2196F3;
+                    case 2 -> 0xFF34C759;
+                    case 3 -> 0xFFF48444;
+                    case 4 -> 0xFFAF52DE;
+                    case 5 -> 0xFFFF3B30;
+                    case 6 -> 0xFFFF2D55;
+                    case 7 -> 0xFF00C7BE;
+                    default -> dark ? 0xFFFFFFFF : 0xFF1C1C1E;
+                };
+            }
+            org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
+            cell.setPadding(dp(4), 0, dp(4), 0);
+            cell.setCheckColor(swatch, swatch);
+            cell.setTextAndValue(getSwitchColorTitle(preset), cur == preset);
+            cell.setOnClickListener(v -> {
+                builder.getDismissRunnable().run();
+                if (prev == preset) return;
+                CherrygramAppearanceConfig.INSTANCE.setSwitchColorPreset(preset);
+                Theme.applyCommonTheme();
+                me.s0nd3r.rustgram.design.InterfaceStyle.changed();
+                SettingsHelper.updateButtonValue(rowView, getSwitchColorTitle(preset));
+                if (getParentLayout() != null) {
+                    getParentLayout().rebuildAllFragmentViews(false, false);
+                }
+                updateRows(true);
+            });
+            list.addView(cell);
+        }
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
     }
 
     private int getSnowflakesModeIndex() {

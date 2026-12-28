@@ -283,4 +283,16 @@
     <string name="RG_BotLogin_Error_ApiConfig">Ошибка конфигурации API приложения. Не удалось авторизовать бота.</string>
     <string name="RG_BotLogin_Error_Generic">Не удалось войти с этим токеном бота. Попробуйте снова.</string>
     <string name="RG_BotLogin_Error_Api">Ошибка Telegram API (%1$s). Попробуйте снова.</string>
+    <string name="RG_SwitchColor">Цвет переключателей</string>
+    <string name="RG_SwitchColor_Accent">Акцент темы</string>
+    <string name="RG_SwitchColor_Blue">Синий</string>
+    <string name="RG_SwitchColor_Green">Зелёный</string>
+    <string name="RG_SwitchColor_Orange">Оранжевый</string>
+    <string name="RG_SwitchColor_Purple">Фиолетовый</string>
+    <string name="RG_SwitchColor_Red">Красный</string>
+    <string name="RG_SwitchColor_Pink">Розовый</string>
+    <string name="RG_SwitchColor_Teal">Бирюзовый</string>
+    <string name="RG_SwitchColor_Mono">Монохромный</string>
+    <string name="RG_GhostDontReadStories">Не отмечать истории просмотренными</string>
+    <string name="RG_SaveDisappearingMedia">Сохранять исчезающие медиа в сейф</string>
 </resources>

@@ -1,8 +1,6 @@
 package me.s0nd3r.rustgram.features;
 
 import android.animation.ValueAnimator;
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
 import android.graphics.Canvas;
 import android.os.Build;
 import android.os.SystemClock;
@@ -19,7 +17,6 @@ import java.util.ArrayList;
 public final class RustTypingEffect {
     private final EditText host;
     private final ArrayList<Reveal> reveals = new ArrayList<>();
-    private ValueAnimator animator;
     private int activeStyle;
     private String replaced;
     private Runnable pending;
@@ -94,30 +91,26 @@ public final class RustTypingEffect {
         host.post(pending);
     }
 
+    private boolean loopRunning;
+    private final Runnable frameStep = () -> {
+        loopRunning = false;
+        tick();
+    };
+
     private void reveal(Editable text, int start, int end, int style) {
-        cancelAnimator();
         if (reveals.size() >= 8) remove(reveals.remove(0));
+        if (start < 0 || end <= start || end > text.length()) return;
         Reveal reveal = new Reveal(style);
         reveals.add(reveal);
         text.setSpan(reveal, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        ValueAnimator nextAnimator = ValueAnimator.ofFloat(0f, 1f);
-        animator = nextAnimator;
-        nextAnimator.setDuration(450);
-        nextAnimator.addUpdateListener(value -> { if (animator == value) tick(); });
-        nextAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                // System duration scale can end the animator before wall-clock fades
-                // expire. An old/cancelled animator must never clear a newer reveal.
-                if (animator != animation) return;
-                animator = null;
-                clearReveals();
-            }
-        });
-        // Existing spans retain their own timestamps when another character arrives.
-        nextAnimator.start();
+        if (!loopRunning) {
+            loopRunning = true;
+            host.postOnAnimation(frameStep);
+        }
     }
 
     private void tick() {
+        if (reveals.isEmpty()) return;
         long now = SystemClock.uptimeMillis();
         Editable text = host.getText();
         if (!host.isShown() || !host.hasFocus() || activeStyle != RustChatEffectsConfig.typingStyle()
@@ -125,41 +118,54 @@ public final class RustTypingEffect {
             stop();
             return;
         }
+        boolean anyActive = false;
         for (int i = reveals.size() - 1; i >= 0; i--) {
             Reveal reveal = reveals.get(i);
-            if (now - reveal.started >= reveal.duration || text.getSpanStart(reveal) < 0) {
+            int s = text.getSpanStart(reveal);
+            int e = text.getSpanEnd(reveal);
+            if (now - reveal.started >= reveal.duration || s < 0 || e <= s || e > text.length()) {
                 reveals.remove(i);
                 remove(reveal);
             } else {
-                // Notify TextView's hardware text cache as well as invalidating the view.
-                // Updating this draw-only span does not change text, metrics or selection.
-                text.setSpan(reveal, text.getSpanStart(reveal), text.getSpanEnd(reveal), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                // Keep draw-only span live for TextView hardware display list without reallocating animators.
+                text.setSpan(reveal, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                anyActive = true;
             }
         }
-        if (reveals.isEmpty()) cancelAnimator();
         host.invalidate();
+        if (anyActive && !loopRunning) {
+            loopRunning = true;
+            host.postOnAnimation(frameStep);
+        }
+    }
+
+    public void checkState() {
+        if (!reveals.isEmpty() && (activeStyle != RustChatEffectsConfig.typingStyle()
+                || !host.hasFocus() || !motionAllowed(host.getContext()))) stop();
     }
 
     public void draw(Canvas canvas, Runnable drawEditor) {
         // Exactly one native editor draw. Selection, cursor and hint never fade or move.
-        if (!reveals.isEmpty() && (activeStyle != RustChatEffectsConfig.typingStyle()
-                || !host.hasFocus() || !motionAllowed(host.getContext()))) stop();
+        checkState();
         drawEditor.run();
     }
 
     private void remove(Reveal reveal) { host.getText().removeSpan(reveal); }
 
     private void cancelAnimator() {
-        ValueAnimator previous = animator;
-        animator = null;
-        if (previous != null) previous.cancel();
+        if (loopRunning) {
+            host.removeCallbacks(frameStep);
+            loopRunning = false;
+        }
     }
 
     private void clearReveals() {
-        ArrayList<Reveal> previous = new ArrayList<>(reveals);
+        if (reveals.isEmpty()) return;
+        for (int i = reveals.size() - 1; i >= 0; i--) {
+            remove(reveals.get(i));
+        }
         reveals.clear();
-        for (Reveal reveal : previous) remove(reveal);
-        if (!previous.isEmpty()) host.invalidate();
+        host.invalidate();
     }
 
     public void stop() {

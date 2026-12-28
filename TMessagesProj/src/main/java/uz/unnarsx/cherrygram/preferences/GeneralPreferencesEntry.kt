@@ -271,9 +271,9 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                     context
                 ) { i ->
                     CherrygramCoreConfig.navigationAnimation = configValues[i]
+                    me.s0nd3r.rustgram.design.InterfaceStyle.changed()
                     SettingsHelper.updateButtonValue(view, getAnimationValue())
                     updateRows(true)
-                    showRestartBulletin()
                 }
             }
             actionbarCrossfadeRow -> {
@@ -284,7 +284,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                     CherrygramCoreConfig.predictiveBack = false
                     updateRows(true)
                 }
-                showRestartBulletin()
+                me.s0nd3r.rustgram.design.InterfaceStyle.changed()
             }
             predictiveBackRow -> {
                 val next = !CherrygramCoreConfig.predictiveBack
@@ -294,7 +294,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                     CherrygramCoreConfig.actionbarCrossfade = false
                     updateRows(true)
                 }
-                showRestartBulletin()
+                me.s0nd3r.rustgram.design.InterfaceStyle.changed()
             }
             silenceNonContactsRow -> {
                 val next = !CherrygramCoreConfig.silenceNonContacts

@@ -138,7 +138,6 @@ object RustFeatureCatalog {
         list += toggle("hide_search_field", Category.CORE_UI, "Скрывать строку поиска при прокрутке", "", "search hide", { CherrygramAppearanceConfig.hideSearchFiled }, { CherrygramAppearanceConfig.hideSearchFiled = it })
         list += toggle("snow_actionbar", Category.CORE_UI, "Снег в шапке чатов", "", "snow эффект", { CherrygramAppearanceConfig.drawSnowInActionBar }, { CherrygramAppearanceConfig.drawSnowInActionBar = it })
         list += toggle("snow_chat", Category.CORE_UI, "Снег на фоне чата", "", "snow chat", { CherrygramChatsConfig.drawSnowInChat }, { CherrygramChatsConfig.drawSnowInChat = it })
-        list += toggle("oneui_switches", Category.CORE_UI, "Переключатели в стиле OneUI", "", "oneui switch", { CherrygramAppearanceConfig.oneUI_SwitchStyle }, { CherrygramAppearanceConfig.oneUI_SwitchStyle = it })
         list += toggle("disable_dividers", Category.CORE_UI, "Скрыть разделители строк", "", "dividers линии", { CherrygramAppearanceConfig.disableDividers }, { CherrygramAppearanceConfig.disableDividers = it })
         list += toggle("new_profile_design", Category.CORE_UI, "Современный дизайн профиля", "", "profile design", { CherrygramAppearanceConfig.newProfileDesign }, { CherrygramAppearanceConfig.newProfileDesign = it })
         list += toggle("round_profile_actions", Category.CORE_UI, "Скруглённые кнопки действий в профиле", "", "profile buttons", { CherrygramAppearanceConfig.roundProfileActions }, { CherrygramAppearanceConfig.roundProfileActions = it })

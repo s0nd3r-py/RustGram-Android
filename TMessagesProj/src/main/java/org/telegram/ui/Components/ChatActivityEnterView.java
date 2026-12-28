@@ -8881,8 +8881,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 int rsc = -1;
                 final float rox = getTotalPaddingLeft(), roy = getTotalPaddingTop() + getOffsetY();
                 if (rebuilding) rsc = fx.beginNew(canvas, rox, roy, getLayout().getWidth(), getLayout().getHeight());
-                if (rustTypingEffect != null) rustTypingEffect.draw(canvas, () -> super.onDraw(canvas));
-                else super.onDraw(canvas);
+                if (rustTypingEffect != null) rustTypingEffect.checkState();
+                super.onDraw(canvas);
                 if (rebuilding) fx.endNew(canvas, rsc, rox, roy, getLayout().getWidth(), getLayout().getHeight());
                 if (fade) {
                     if (dictFadeShader == null) {

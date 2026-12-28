@@ -35,63 +35,109 @@ object VibrateUtil {
         (view as? ViewGroup)?.children?.forEach(VibrateUtil::disableHapticFeedback)
     }
 
-    @JvmOverloads
-    fun vibrate(time: Long = 200L) {
-
-        if (CherrygramChatsConfig.disableVibration) return
-
+    private fun ensureVibrator(): Vibrator? {
+        val ctx = ApplicationLoader.applicationContext ?: return null
         if (!VibrateUtil::vibrator.isInitialized) {
             vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vibratorManager =
-                    ApplicationLoader.applicationContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                    ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                        ?: return null
                 vibratorManager.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                ApplicationLoader.applicationContext.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    ?: return null
             }
         }
+        return if (vibrator.hasVibrator()) vibrator else null
+    }
 
-        if (!vibrator.hasVibrator()) return
+    private fun vibrateEffect(v: Vibrator, effect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = android.os.VibrationAttributes.Builder()
+                .setUsage(android.os.VibrationAttributes.USAGE_NOTIFICATION)
+                .build()
+            v.vibrate(effect, attrs)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val audioAttrs = android.media.AudioAttributes.Builder()
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+                .build()
+            @Suppress("DEPRECATION")
+            v.vibrate(effect, audioAttrs)
+        }
+    }
 
+    @JvmOverloads
+    fun vibrate(time: Long = 200L) {
+        if (CherrygramChatsConfig.disableVibration) return
+        val v = ensureVibrator() ?: return
+        val safeTime = time.coerceAtLeast(15L)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
-                val effect = VibrationEffect.createOneShot(time, VibrationEffect.DEFAULT_AMPLITUDE)
-                vibrator.vibrate(effect, null)
+                vibrateEffect(v, VibrationEffect.createOneShot(safeTime, VibrationEffect.DEFAULT_AMPLITUDE))
             }
         } else {
             runCatching {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(time)
+                v.vibrate(safeTime)
+            }
+        }
+    }
+
+    fun makeTapVibration() {
+        if (CherrygramChatsConfig.disableVibration) return
+        val v = ensureVibrator() ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrateEffect(v, VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrateEffect(v, VibrationEffect.createOneShot(18L, 120))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(18L)
             }
         }
     }
 
     fun makeClickVibration() {
-        try {
+        if (CherrygramChatsConfig.disableVibration) return
+        val v = ensureVibrator() ?: return
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val vibrator = AndroidUtilities.getVibrator()
-                val vibrationEffect = VibrationEffect.createPredefined(
-                    VibrationEffect.EFFECT_CLICK
-                )
-                vibrator.cancel()
-                vibrator.vibrate(vibrationEffect)
+                vibrateEffect(v, VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrateEffect(v, VibrationEffect.createOneShot(25L, 180))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(25L)
             }
-        } catch (ignore: Exception) { }
+        }
     }
 
     fun makeWaveVibration() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val vibrator = AndroidUtilities.getVibrator()
-                val vibrationEffect = VibrationEffect.createWaveform(
-                    longArrayOf(75, 10, 5, 10),
-                    intArrayOf(5, 20, 90, 20),
-                    -1
-                )
-                vibrator.cancel()
-                vibrator.vibrate(vibrationEffect)
+        if (CherrygramChatsConfig.disableVibration) return
+        val v = ensureVibrator() ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val effect = if (v.hasAmplitudeControl()) {
+                    VibrationEffect.createWaveform(
+                        longArrayOf(0, 30, 40, 50, 30, 40),
+                        intArrayOf(0, 90, 180, 255, 140, 60),
+                        -1
+                    )
+                } else {
+                    VibrationEffect.createWaveform(
+                        longArrayOf(0, 35, 35, 60, 35, 30),
+                        -1
+                    )
+                }
+                vibrateEffect(v, effect)
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(longArrayOf(0, 35, 35, 60, 35, 30), -1)
             }
-        } catch (ignore: Exception) { }
+        }
     }
 
 }

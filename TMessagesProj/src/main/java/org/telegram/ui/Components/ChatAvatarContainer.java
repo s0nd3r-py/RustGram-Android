@@ -22,6 +22,7 @@ import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -1208,6 +1209,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         return botVerificationDrawable;
     }
 
+    private Typeface baseTitleTypeface;
+    private TLRPC.User pendingTitleCosmeticsUser;
+
     public void setTitle(CharSequence value) {
         setTitle(value, false, false, false, false, null, false);
     }
@@ -1216,9 +1220,35 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         setTitle(value, scam, fake, false, verified, premium, emojiStatus, animated);
     }
 
+    public void setTitleForUser(TLRPC.User user, CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
+        pendingTitleCosmeticsUser = user;
+        try {
+            setTitle(value, scam, fake, spam, verified, premium, emojiStatus, animated);
+        } finally {
+            pendingTitleCosmeticsUser = null;
+        }
+    }
+
     public void setTitle(CharSequence value, boolean scam, boolean fake, boolean spam, boolean verified, boolean premium, TLRPC.EmojiStatus emojiStatus, boolean animated) {
+        if (baseTitleTypeface == null) {
+            baseTitleTypeface = titleTextView.getTypeface();
+        }
+        TLRPC.User cosmeticsUser = pendingTitleCosmeticsUser;
+        me.s0nd3r.rustgram.cosmetics.UserCosmetics cosmeticsStyle = (cosmeticsUser != null && cosmeticsUser.id > 0 && !cosmeticsUser.bot && !cosmeticsUser.deleted)
+                ? me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(cosmeticsUser.id, currentAccount)
+                : null;
+        Typeface cosmeticsFace = cosmeticsStyle != null
+                ? me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.nameTypeface(cosmeticsStyle)
+                : null;
+        titleTextView.getTextPaint().setShader(null);
+        titleTextView.setTypeface(cosmeticsFace != null ? cosmeticsFace : baseTitleTypeface);
         if (value != null) {
             value = Emoji.replaceEmoji(value, titleTextView.getPaint().getFontMetricsInt(), false);
+            if (cosmeticsStyle != null && (cosmeticsFace != null || cosmeticsStyle.getNameColor() != 0)) {
+                int maxW = titleTextView.getWidth() > 0 ? titleTextView.getWidth() : dp(220);
+                value = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
+                        value, cosmeticsStyle, titleTextView.getTextPaint(), maxW, cosmeticsFace);
+            }
         }
         titleTextView.setText(value);
         titleTextView.setScrollNonFitText(isCentered());
@@ -2098,6 +2128,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
 
     public boolean isCentered() {
         return false;
+    }
+
+    public boolean hasCustomAvatarShape() {
+        long uid = avatarDrawable != null ? avatarDrawable.getAvatarUserId() : 0L;
+        return me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(uid, currentAccount)
+                != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE;
     }
 
     protected boolean showAvatarWhenCentered() {

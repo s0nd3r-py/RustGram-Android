@@ -223,7 +223,11 @@ public class UserConfig extends BaseController {
                         editor.remove("user");
                     }
 
-                    editor.apply();
+                    if (withFile) {
+                        editor.commit();
+                    } else {
+                        editor.apply();
+                    }
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
@@ -376,6 +380,9 @@ public class UserConfig extends BaseController {
                     SerializedData data = new SerializedData(bytes);
                     currentUser = TLRPC.User.TLdeserialize(data, data.readInt32(false), false);
                     data.cleanup();
+                    if (currentUser == null) {
+                        FileLog.e("UserConfig.loadConfig: failed to deserialize stored user for account " + currentAccount);
+                    }
                 }
             }
             if (currentUser != null) {

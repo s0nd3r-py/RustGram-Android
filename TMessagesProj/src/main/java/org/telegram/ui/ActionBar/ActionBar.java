@@ -116,6 +116,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private BlurredBackgroundDrawable glassDrawable;
     private BlurredBackgroundDrawable glassDrawableBack;
     private BlurredBackgroundDrawable glassDrawableMenu;
+    private boolean skipAvatarMenuGlass;
     private INavigationLayout.BackButtonState backButtonState = INavigationLayout.BackButtonState.BACK;
     public UnreadImageView backButtonImageView;
     private BackupImageView avatarSearchImageView;
@@ -1028,7 +1029,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (glassPills && crossfadeGlassBack && !hideBackDrawable) {
             glassDrawableBack.draw(canvas);
         }
-        if (glassPills && crossfadeGlassMenu && menuWithAvatar) {
+        if (glassPills && crossfadeGlassMenu && menuWithAvatar && !skipAvatarMenuGlass) {
             glassDrawableMenu.draw(canvas);
         }
         for (int i = 0; i < getChildCount(); i++) {
@@ -2830,12 +2831,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 glassDrawableBack.draw(canvas);
             }
         }
+        final boolean avatarOnlyMenuPill = chatAvatarContainer2 != null && chatAvatarContainer2.isCentered()
+                && isAvatarAlignAllowed() && menuWidth <= s + dp(2);
+        skipAvatarMenuGlass = avatarOnlyMenuPill && chatAvatarContainer2.hasCustomAvatarShape();
         if (glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !isMenuPillInOverlay()) {
             glassDrawableMenu.setBounds(getWidth() - Math.max(s, menuWidth) - p * 2, t, getWidth(), b);
             glassDrawableMenu.setAlpha(hasForcedMenuWidth || isTitleCentered() ? 255 : (int) (255 * animatorHasMenuItems.getFloatValue()));
             if (inCrossfade) {
                 crossfadeGlassMenu = glassPills;
-            } else if (glassPills) {
+            } else if (glassPills && !skipAvatarMenuGlass) {
                 glassDrawableMenu.draw(canvas);
             }
         }

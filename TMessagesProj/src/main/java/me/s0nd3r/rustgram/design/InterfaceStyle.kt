@@ -498,6 +498,10 @@ object InterfaceStyle {
                     Theme.key_chat_outVoiceSeekbarFill, Theme.key_chat_outLoader, Theme.key_chat_compact_outAccent)
             }
         }
+        if (Appearance.switchColorPreset != 0) {
+            put(Appearance.resolveSwitchColor(primary, dark),
+                Theme.key_switchTrackChecked, Theme.key_switch2TrackChecked)
+        }
         if (isMiuix()) applyMiuixChrome(colors, dark, if (roles == null) mi.surface.toArgb() else null)
         // Always theme permission dialog icon header instead of keeping Telegram's blue fallback.
         if (roles == null) {
