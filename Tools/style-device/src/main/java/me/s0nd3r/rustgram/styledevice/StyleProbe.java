@@ -1921,6 +1921,8 @@ public final class StyleProbe extends Instrumentation {
         for (int style : new int[]{0, 1, 3, 2}) {
             apply(style);
             capture(style + "-settings", settings);
+            attempt(style + "-rg-home", () -> screen(style, "rg-home", PREFS + "CGPreferencesEntry", null));
+            attempt(style + "-rg-chats", () -> screen(style, "rg-chats", PREFS + "ChatsPreferencesEntry", null));
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
             if (android.os.Build.VERSION.SDK_INT < 36) contactScreens(style);
             Bundle profile = new Bundle();
@@ -2114,8 +2116,6 @@ public final class StyleProbe extends Instrumentation {
         for (int id : new int[]{0, 1, 3, 2}) {
             apply(id);
             if (id != 0) selectPalette(id);
-            attempt(id + "-rg-home", () -> screen(id, "rg-home", PREFS + "CGPreferencesEntry", null));
-            attempt(id + "-rg-chats", () -> screen(id, "rg-chats", PREFS + "ChatsPreferencesEntry", null));
             if (id == 1 || id == 3) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
@@ -3846,7 +3846,7 @@ public final class StyleProbe extends Instrumentation {
                     require((Boolean) chats.getMethod("getUnreadBadgeOnBackButton_iOS").invoke(chat) == (id == 2));
                     Class<?> core = type("uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig");
                     require((Integer) core.getMethod("getNavigationAnimation").invoke(core.getField("INSTANCE").get(null))
-                            == (id == 1 ? 2 : 0));
+                            == ((Integer) overrides.get("CG_NavigationAnimation_v2")).intValue());
                 });
             }
         } finally {
