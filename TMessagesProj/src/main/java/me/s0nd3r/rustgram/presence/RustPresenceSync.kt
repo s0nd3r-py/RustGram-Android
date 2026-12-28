@@ -1262,6 +1262,42 @@ object RustPresenceSync {
         }
     }
 
+    /** Public, unauthenticated batch read of cosmetics (font, color, shape, effect) from rustgram-sync. */
+    @JvmStatic
+    fun fetchCosmeticsBatchAsync(userIds: Collection<Long>, callback: (Boolean, JSONObject?) -> Unit) {
+        val url = getWorkerUrl()
+        if (url.isEmpty() || userIds.isEmpty()) {
+            callback(false, null)
+            return
+        }
+        val payload = JSONObject().put("user_ids", JSONArray(userIds)).toString()
+        fun current(): Boolean = url == getWorkerUrl()
+        transportQueue.postRunnable {
+            if (!current()) {
+                AndroidUtilities.runOnUIThread { callback(false, null) }
+                return@postRunnable
+            }
+            val raw = httpFallbackBytes(
+                method = "POST",
+                path = "/v1/cosmetics/batch",
+                bodyBytes = payload.toByteArray(Charsets.UTF_8),
+                bearer = null,
+                extraHeaders = mapOf("Content-Type" to "application/json", "Accept" to "application/json"),
+                origin = url,
+                stillAllowed = ::current
+            )?.let { String(it, Charsets.UTF_8) }
+            val items = try {
+                val root = if (raw != null) JSONObject(raw) else null
+                if (root != null && root.optBoolean("ok", false)) root.optJSONObject("items") else null
+            } catch (_: Throwable) {
+                null
+            }
+            AndroidUtilities.runOnUIThread {
+                callback(items != null && current(), if (current()) items else null)
+            }
+        }
+    }
+
     data class PreparedBanner(
         val fullFile: File,
         val width: Int,

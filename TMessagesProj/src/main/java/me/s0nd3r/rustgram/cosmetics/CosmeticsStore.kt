@@ -91,15 +91,20 @@ internal object CosmeticsStore {
         ))
     }
 
+    private fun activeOrigin(): String =
+        CosmeticsApi.origin.ifEmpty { me.s0nd3r.rustgram.presence.RustPresenceSync.getWorkerUrl() }
+
     fun load(deliver: (Map<Long, CacheEntry>) -> Unit) {
         disk.execute {
             val result = linkedMapOf<Long, CacheEntry>()
             try {
+                val expectedOrigin = activeOrigin()
+                require(expectedOrigin.isNotEmpty())
                 val json = file().openRead().use { input ->
                     require(input.channel.size() in 1..MAX_BYTES)
                     JSONObject(input.readBytes().toString(Charsets.UTF_8))
                 }
-                require(json.optString("origin") == CosmeticsApi.origin)
+                require(json.optString("origin") == expectedOrigin)
                 val entries = json.getJSONArray("profiles")
                 val now = System.currentTimeMillis()
                 for (i in 0 until minOf(entries.length(), CAPACITY)) {
@@ -120,13 +125,15 @@ internal object CosmeticsStore {
     fun save(entries: Map<Long, CacheEntry>) {
         disk.execute {
             try {
+                val origin = activeOrigin()
+                if (origin.isEmpty()) return@execute
                 val profiles = JSONArray()
                 for ((uid, entry) in entries) {
                     val data = entry.data ?: continue
                     profiles.put(selection(data).put("uid", uid.toString()).put("updated_at", data.updatedAt)
                         .put("fetched_at", entry.fetchedAt))
                 }
-                val bytes = JSONObject().put("origin", CosmeticsApi.origin).put("profiles", profiles)
+                val bytes = JSONObject().put("origin", origin).put("profiles", profiles)
                     .toString().toByteArray(Charsets.UTF_8)
                 if (bytes.size > MAX_BYTES) return@execute
                 val file = file()

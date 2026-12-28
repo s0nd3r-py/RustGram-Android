@@ -75,6 +75,7 @@ object RustCosmeticsManager {
     private val onLogout = NotificationCenter.NotificationCenterDelegate { _, account, _ -> clearAccount(account) }
 
     @JvmStatic fun isEnabled() = CosmeticsApi.enabled && !RustControlCenterConfig.isVanillaMode()
+    @JvmStatic fun isSyncEnabled() = (CosmeticsApi.enabled || me.s0nd3r.rustgram.presence.RustPresenceSync.getWorkerUrl().isNotEmpty()) && !RustControlCenterConfig.isVanillaMode()
     @JvmStatic fun isSelfPro(account: Int) = CosmeticsSession.pro(account)
     @JvmStatic fun hasDraft(account: Int) = local.containsKey(owner(account))
     @JvmStatic @JvmOverloads
@@ -114,7 +115,7 @@ object RustCosmeticsManager {
                 publishCache(localOnly = true)
             }
         }
-        if (uid > 0 && CosmeticsApi.enabled) requestUsersBatch(listOf(uid))
+        if (uid > 0 && isSyncEnabled()) requestUsersBatch(listOf(uid))
     }
 
     private fun clearAccount(account: Int) {
@@ -180,7 +181,7 @@ object RustCosmeticsManager {
     /** Touch LRU order at viewport boundaries. No disk reads on the caller's thread. */
     @JvmStatic
     fun requestUsersBatch(userIds: Collection<Long>) {
-        if (!isEnabled() || userIds.isEmpty()) return
+        if (!isSyncEnabled() || userIds.isEmpty()) return
         val now = System.currentTimeMillis()
         for (id in userIds) {
             if (id !in 1L until (1L shl 52) || id in inFlight || fresh(cached(id), now)) continue
@@ -215,7 +216,7 @@ object RustCosmeticsManager {
     }
 
     private fun flush() {
-        if (!isEnabled()) {
+        if (!isSyncEnabled()) {
             pending.clear()
             return
         }
@@ -230,14 +231,12 @@ object RustCosmeticsManager {
         }
         if (before.isEmpty()) return
         inFlight.addAll(before.keys)
-        val body = JSONObject().put("user_ids", JSONArray(before.keys))
-        CosmeticsApi.request("POST", "/v1/cosmetics/batch", body, allowed = ::isEnabled) { result ->
+        val deliver: (Boolean, JSONObject?) -> Unit = { ok, items ->
             inFlight.clear()
-            val items = result.json.optJSONObject("items")
             val received = System.currentTimeMillis()
             var publishedDirty = false
             var refreshDiskTimestamp = false
-            if (!result.ok || items == null) {
+            if (!ok || items == null) {
                 // Do not turn outages into cached negative entries or keep retrying off-screen.
                 retryAt = SystemClock.elapsedRealtime() + 15000
                 for ((id, entry) in before) {
@@ -271,6 +270,14 @@ object RustCosmeticsManager {
             if (publishedDirty || refreshDiskTimestamp) saveLater()
             if (publishedDirty) publishCache()
             schedule()
+        }
+        if (CosmeticsApi.enabled) {
+            val body = JSONObject().put("user_ids", JSONArray(before.keys))
+            CosmeticsApi.request("POST", "/v1/cosmetics/batch", body, allowed = ::isEnabled) { result ->
+                deliver(result.ok, result.json.optJSONObject("items"))
+            }
+        } else {
+            me.s0nd3r.rustgram.presence.RustPresenceSync.fetchCosmeticsBatchAsync(before.keys, deliver)
         }
     }
 

@@ -1119,6 +1119,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private boolean miuixHeight;
     private boolean materialRow, rowStyleChanged;
     private TextPaint miuixNamePaint;
+    private TextPaint cosmeticsNamePaint;
+
+    public void refreshCosmetics() {
+        if (user == null || user.id <= 0 || isFolderCell() || isTopic) {
+            invalidate();
+            return;
+        }
+        if (attachedToWindow && getMeasuredWidth() > 0 && getMeasuredHeight() > 0) {
+            buildLayout();
+        } else {
+            updateLayout = true;
+        }
+        invalidate();
+    }
     private boolean regularAvatar;
 
     private int styleHeightOffset() {
@@ -2551,6 +2565,23 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 miuixNamePaint.setTextSize(dp(17));
                 titlePaint = miuixNamePaint;
             }
+            me.s0nd3r.rustgram.cosmetics.UserCosmetics cosmeticsStyle = (!isFolderCell() && !isTopic
+                    && currentDialogFolderId == 0 && encryptedChat == null && chat == null
+                    && user != null && user.id > 0 && !user.bot && !user.deleted)
+                    ? me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(user.id, currentAccount)
+                    : null;
+            android.graphics.Typeface cosmeticsFace = cosmeticsStyle != null
+                    ? me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.nameTypeface(cosmeticsStyle)
+                    : null;
+            if (cosmeticsStyle != null && (cosmeticsFace != null || cosmeticsStyle.getNameColor() != 0)) {
+                if (cosmeticsNamePaint == null) cosmeticsNamePaint = new TextPaint();
+                cosmeticsNamePaint.set(titlePaint);
+                cosmeticsNamePaint.setShader(null);
+                if (cosmeticsFace != null) {
+                    cosmeticsNamePaint.setTypeface(cosmeticsFace);
+                }
+                titlePaint = cosmeticsNamePaint;
+            }
             // Measure the same emoji replacement spans that StaticLayout will draw.
             CharSequence nameStringFinal = Emoji.replaceEmoji(nameString, titlePaint.getFontMetricsInt(), false);
             float titleWidth = Layout.getDesiredWidth(nameStringFinal, titlePaint);
@@ -2564,6 +2595,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             nameIsEllipsized = titleWidth > ellipsizeWidth;
             if (!twoLinesForName) {
                 nameStringFinal = TextUtils.ellipsize(nameStringFinal, titlePaint, ellipsizeWidth, TextUtils.TruncateAt.END);
+            }
+            if (cosmeticsStyle != null && (cosmeticsFace != null || cosmeticsStyle.getNameColor() != 0)) {
+                nameStringFinal = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
+                        nameStringFinal, cosmeticsStyle, titlePaint, Math.max(1, ellipsizeWidth), cosmeticsFace);
             }
             if (message != null && message.hasHighlightedWords()) {
                 CharSequence s = AndroidUtilities.highlightText(nameStringFinal, message.highlightedWords, resourcesProvider);
@@ -4397,6 +4432,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     canvas.clipRect(nameLeft, 0, nameLeft + nameWidth, getMeasuredHeight());
                 }
                 final TextPaint titlePaint = nameLayout.getPaint();
+                titlePaint.setShader(null);
                 if (currentDialogFolderId != 0) {
                     titlePaint.setColor(titlePaint.linkColor = Theme.getColor(Theme.key_chats_nameArchived, resourcesProvider));
                 } else if (encryptedChat != null || customDialog != null && customDialog.type == 2) {

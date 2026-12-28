@@ -10205,6 +10205,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     photoWidth += dp(10);
                 }
                 photoHeight = h;
+                if (currentPosition.siblingHeights == null
+                        && currentPosition.aspectRatio > 2.0f
+                        && (currentPosition.flags & (MessageObject.POSITION_FLAG_LEFT | MessageObject.POSITION_FLAG_RIGHT)) == (MessageObject.POSITION_FLAG_LEFT | MessageObject.POSITION_FLAG_RIGHT)
+                        && photoWidth > 0) {
+                    int naturalH = Math.max(dp(64), Math.round(photoWidth / currentPosition.aspectRatio));
+                    photoHeight = Math.min(photoHeight, naturalH);
+                }
                 if (isCompactAlbum()) {
                     layoutCompactAlbumItem(h, dWidth);
                     photoWidth = backgroundWidth = compactAlbumWidth;

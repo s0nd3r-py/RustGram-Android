@@ -49,6 +49,7 @@ object RustNameStyleHelper {
     fun save(entries: Map<Long, CacheEntry>) { writes++; saved = entries }
 }
 object CosmeticsApi {
+    var origin = "https://cosmetics.invalid"
     var enabled = true
     data class Pending(val method: String, val path: String, val body: JSONObject?, val etag: String?,
                        val allowed: (() -> Boolean)?, val respond: (Response) -> Unit)
@@ -57,6 +58,21 @@ object CosmeticsApi {
     api[api.index("    class Response("):api.index("        val executor:")],
     """
         queue.add(Pending(method, path, body, etag, allowed, callback))
+    }
+}
+object me {
+    object s0nd3r {
+        object rustgram {
+            object presence {
+                object RustPresenceSync {
+                    var workerOrigin = ""
+                    fun getWorkerUrl() = workerOrigin
+                    fun fetchCosmeticsBatchAsync(userIds: Collection<Long>, callback: (Boolean, JSONObject?) -> Unit) {
+                        callback(false, null)
+                    }
+                }
+            }
+        }
     }
 }
 """))

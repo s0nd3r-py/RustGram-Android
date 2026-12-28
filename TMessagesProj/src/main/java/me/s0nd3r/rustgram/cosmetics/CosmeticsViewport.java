@@ -34,7 +34,7 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
         this.list = list;
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         if (allowNetwork) RustCosmeticsManager.prepareAccount(account);
-        networkEnabled = allowNetwork && RustCosmeticsManager.isEnabled();
+        networkEnabled = allowNetwork && RustCosmeticsManager.isSyncEnabled();
         list.addOnScrollListener(this);
         schedule();
         scheduleRefresh();
@@ -130,7 +130,7 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
                     message.refreshSenderCosmetics();
                 }
             } else if (cell instanceof DialogCell && (changed == null || changed.contains(((DialogCell) cell).getDialogId()))) {
-                cell.invalidate();
+                ((DialogCell) cell).refreshCosmetics();
             }
         }
     };

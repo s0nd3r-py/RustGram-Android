@@ -1665,14 +1665,21 @@ public class MessageObject {
                     }
                 }
             } else {
+                boolean hasWidePanorama = false;
                 float[] croppedRatios = new float[posArray.size()];
                 for (int a = 0; a < count; a++) {
-                    if (averageAspectRatio > 1.1f) {
-                        croppedRatios[a] = Math.max(1.0f, posArray.get(a).aspectRatio);
+                    float actualRatio = posArray.get(a).aspectRatio;
+                    if (actualRatio > 2.0f) {
+                        hasWidePanorama = true;
+                        croppedRatios[a] = Math.min(4.0f, actualRatio);
+                    } else if (averageAspectRatio > 1.1f) {
+                        croppedRatios[a] = Math.max(0.66667f, Math.min(1.7f, Math.max(1.0f, actualRatio)));
                     } else {
-                        croppedRatios[a] = Math.min(1.0f, posArray.get(a).aspectRatio);
+                        croppedRatios[a] = Math.max(0.66667f, Math.min(1.7f, Math.min(1.0f, actualRatio)));
                     }
-                    croppedRatios[a] = Math.max(0.66667f, Math.min(1.7f, croppedRatios[a]));
+                }
+                if (hasWidePanorama) {
+                    minH = dp(64) / maxSizeHeight;
                 }
 
                 int firstLine;
@@ -1731,7 +1738,7 @@ public class MessageObject {
                         }
                     }
 
-                    if (minLineHeight < minWidth) {
+                    if (!hasWidePanorama && minLineHeight < minWidth) {
                         diff *= 1.5f;
                     }
 
