@@ -325,7 +325,7 @@ public class PullForegroundDrawable {
             }
         }
 
-        if (visibleHeight > diameter + smallMargin * 2) {
+        if (visibleHeight > diameter + smallMargin * 2 && outProgressHalf < 1f) {
             paintSecondary.setAlpha((int) ((1f - outProgressHalf) * 0.4f * startPullProgress * 255));
             if (header) {
                 rectF.set(startPadding, smallMargin, startPadding + diameter, smallMargin + overscroll + radius);
@@ -411,16 +411,19 @@ public class PullForegroundDrawable {
             int startCx = startPadding + radius;
             int startCy = cell.getHeight() - smallMargin - radius;
 
-            if (CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList() && cell instanceof DialogCell) {
+            if (CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList() && cell instanceof DialogCell
+                    && ((DialogCell) cell).avatarImage.getImageWidth() > 0f) {
                 ImageReceiver avatar = ((DialogCell) cell).avatarImage;
-                float avatarSize = Math.max(1f, avatar.getImageWidth());
+                float avatarSize = avatar.getImageWidth();
 
                 float scaleStart = (float) AndroidUtilities.dp(24) / avatarSize;
                 float scale = scaleStart + (1f - scaleStart) * outProgress + bounceP;
+                float curCx = startCx + (cX - startCx) * outProgress;
+                float curCy = startCy + (cY - startCy) * outProgress;
 
                 canvas.save();
-                canvas.translate((startCx - cX) * (1f - outProgress), (startCy - cY) * (1f - outProgress));
-                canvas.scale(scale, scale, cX, cY);
+                canvas.translate(curCx - avatar.getCenterX(), curCy - avatar.getCenterY());
+                canvas.scale(scale, scale, avatar.getCenterX(), avatar.getCenterY());
                 avatar.draw(canvas);
                 canvas.restore();
             } else {

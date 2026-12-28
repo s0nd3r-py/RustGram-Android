@@ -160,10 +160,10 @@ public class TypingEffectTest {
    check(host.text.spans.size()==2,"Rapid input cancelled previous character");
    check(alpha(first)>initial,"Previous character restarted");
    int previous=alpha(first);
-   int duration=style==2?380:style==3?420:320;
+   int duration=style==2?220:style==3?260:180;
    for(int t=61;t<=duration;t++){SystemClock.now=t;int next=alpha(first);check(next>=previous,"Non-monotonic fade");previous=next;}
    int updates=host.text.updates;host.stepFrame();check(host.text.updates>updates,"Hardware text cache not refreshed");check(host.text.spans.size()==1,"Premature cleanup of later character");
-   SystemClock.now=520;host.stepFrame();check(host.text.spans.isEmpty(),"Spans leaked after completion");
+   SystemClock.now=360;host.stepFrame();check(host.text.spans.isEmpty(),"Spans leaked after completion");
    check(host.animFrame==null,"Frame loop kept running after completion");
    int[] draws={0};effect.draw(new android.graphics.Canvas(),()->draws[0]++);check(draws[0]==1,"Editor drawn repeatedly");
     host.text.text="abc";host.text.composing=true;effect.inserted(2,0,1);host.flush();

@@ -44,6 +44,7 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
     @Override protected String getKey() { return "rg_chat_effects"; }
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        items.add(UItem.asHeader(getString(R.string.TelegramPremium)));
         items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium))
                 .setChecked(RustChatEffectsConfig.localPremium())
                 .slug("localPremium"));

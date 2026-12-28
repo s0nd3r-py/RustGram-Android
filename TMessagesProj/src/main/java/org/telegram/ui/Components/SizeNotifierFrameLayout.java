@@ -180,6 +180,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     if (giftContainer != null) {
                         giftContainer.hide();
                     }
+                    if (!paused && attached && !animatedWallpaperDrawable.isRunning()) {
+                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.attachAndStart(animatedWallpaperDrawable);
+                    }
                     final int curPrefsVer = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion();
                     if (animatedWallpaperPrefsVersion != curPrefsVer) {
                         animatedWallpaperPrefsVersion = curPrefsVer;
@@ -189,9 +192,6 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         animatedWallpaperDimAlpha = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getDimAlpha();
                     }
                     final int savedClip = canvas.save();
-                    if (bottomClip != 0) {
-                        canvas.clipRect(0, 0, getMeasuredWidth(), getMeasuredHeight() - bottomClip);
-                    }
                     final int bgH = Math.max(getMeasuredHeight(), getMeasuredHeight() - backgroundTranslationY);
                     if (backgroundTranslationY != 0) {
                         canvas.translate(0, backgroundTranslationY * 0.2f);
@@ -703,7 +703,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
         checkLayerType();
         if (animatedWallpaperDrawable != null && attached) {
-            animatedWallpaperDrawable.start();
+            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.attachAndStart(animatedWallpaperDrawable);
             if (backgroundView != null) {
                 backgroundView.postInvalidateOnAnimation();
             }
@@ -714,6 +714,39 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 backgroundView.postInvalidateOnAnimation();
             }
         }
+    }
+
+    public boolean hasAnimatedWallpaper() {
+        return animatedWallpaperDrawable != null && me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled();
+    }
+
+    public void drawAnimatedWallpaper(Canvas canvas, int width, int height) {
+        if (animatedWallpaperDrawable == null || width <= 0 || height <= 0) return;
+        final int curPrefsVer = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion();
+        if (animatedWallpaperPrefsVersion != curPrefsVer) {
+            animatedWallpaperPrefsVersion = curPrefsVer;
+            animatedWallpaperScale = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getScale();
+            animatedWallpaperOffsetX = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetX();
+            animatedWallpaperOffsetY = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetY();
+            animatedWallpaperDimAlpha = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getDimAlpha();
+        }
+        final int savedClip = canvas.save();
+        final int bgH = Math.max(height, height - backgroundTranslationY);
+        if (backgroundTranslationY != 0) {
+            canvas.translate(0, backgroundTranslationY * 0.2f);
+        }
+        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.drawScaled(
+                canvas,
+                animatedWallpaperDrawable,
+                width,
+                bgH,
+                animatedWallpaperScale,
+                animatedWallpaperOffsetX,
+                animatedWallpaperOffsetY,
+                animatedWallpaperDimAlpha,
+                animatedWallpaperDimPaint
+        );
+        canvas.restoreToCount(savedClip);
     }
 
     @Override
@@ -895,7 +928,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(false);
         }
         if (animatedWallpaperDrawable != null) {
-            animatedWallpaperDrawable.recycle();
+            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.detachAndRecycle(animatedWallpaperDrawable);
             animatedWallpaperDrawable = null;
             animatedWallpaperVersion = -1;
         }

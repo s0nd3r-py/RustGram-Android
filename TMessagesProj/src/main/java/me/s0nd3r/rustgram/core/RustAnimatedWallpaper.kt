@@ -210,7 +210,7 @@ object RustAnimatedWallpaper {
         return try {
             val w = targetW.coerceAtLeast(360).coerceAtMost(1080)
             val h = targetH.coerceAtLeast(640).coerceAtMost(1920)
-            AnimatedFileDrawable(file, true, 0L, 0, null, null, null, 0L, 0, true, w, h, null, 0, true).apply {
+            AnimatedFileDrawable(file, true, 0L, 0, null, null, null, 0L, 0, false, w, h, null, 0, true).apply {
                 setAllowDecodeSingleFrame(true)
                 if (parentView != null) {
                     setParentView(parentView)
@@ -221,6 +221,7 @@ object RustAnimatedWallpaper {
                     val receiver = org.telegram.messenger.ImageReceiver(parentView)
                     receiver.setInvalidateAll(true)
                     receiver.ignoreNotifications = true
+                    receiver.animatedFileDrawableRepeatMaxCount = 0
                     addParent(receiver)
                     synchronized(wallpaperReceivers) {
                         wallpaperReceivers[this] = receiver
@@ -238,7 +239,9 @@ object RustAnimatedWallpaper {
         if (drawable == null) return
         val receiver = synchronized(wallpaperReceivers) { wallpaperReceivers[drawable] }
         if (receiver != null) {
+            receiver.animatedFileDrawableRepeatMaxCount = 0
             receiver.onAttachedToWindow()
+            drawable.addParent(receiver)
         }
         drawable.start()
     }
@@ -426,7 +429,7 @@ class AnimatedWallpaperEditorActivity : BaseFragment() {
 
     override fun onResume() {
         super.onResume()
-        previewDrawable?.start()
+        RustAnimatedWallpaper.attachAndStart(previewDrawable)
     }
 
     override fun onPause() {

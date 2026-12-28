@@ -19469,6 +19469,20 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
+        private long lastAnimatedWallpaperBlurMs;
+
+        @Override
+        protected void onBackgroundViewInvalidate() {
+            if (!hasAnimatedWallpaper() || isPaused || scrollableViewNoiseSuppressor == null) {
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (now - lastAnimatedWallpaperBlurMs >= 33L) {
+                lastAnimatedWallpaperBlurMs = now;
+                invalidateBlurCaptures(GlassEngine.FLAG_INVALIDATED_OTHER);
+            }
+        }
+
         private final IBlur3Capture mDrawListImpl = this::drawListImpl;
         private final IBlur3Capture mDrawList = this::drawList;
 
@@ -19487,6 +19501,11 @@ public class ChatActivity extends BaseFragment implements
 
             if (searchListVisibilityFactor > 0) {
                 blurCanvas.drawRect(tmpRectF2, Theme.fillingPaint(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), searchListVisibilityFactor * 0.85f)));
+            } else if (hasAnimatedWallpaper()) {
+                blurCanvas.save();
+                blurCanvas.clipRect(tmpRectF2);
+                drawAnimatedWallpaper(blurCanvas, getWidth(), getHeight());
+                blurCanvas.restore();
             }
 
             Blur3Utils.captureRelativeParent(mDrawListImpl, blurCanvas, position, chatListView, this, chatListAlpha);
