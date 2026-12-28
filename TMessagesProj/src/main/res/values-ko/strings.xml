@@ -1136,4 +1136,24 @@
     <string name="RemindDayAt">MMM d HH:mm\'에 알리기\'</string>
     <string name="RemindDayYearAt">yyyy\'년\' M\'월\' d\'일\' HH:mm\'에 알림\'</string>
     <string name="BotsMenuTitle">메뉴</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">봇으로 로그인</string>
+    <string name="RG_BotLogin_Button_Sub">API 토큰으로 텔레그램 봇을 연결합니다.</string>
+    <string name="RG_BotLogin_Title">봇 토큰</string>
+    <string name="RG_BotLogin_Desc">봇을 연결하려면 @BotFather에서 받은 API 토큰을 입력하세요.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">붙여넣기</string>
+    <string name="RG_BotLogin_ShowToken">토큰 표시</string>
+    <string name="RG_BotLogin_HideToken">토큰 숨기기</string>
+    <string name="RG_BotLogin_CreateLink">봇이 없나요? **@BotFather**에서 만들어 보세요</string>
+    <string name="RG_BotLogin_AlreadyAdded">이 봇은 이미 연결되어 있습니다. 해당 계정으로 전환합니다.</string>
+    <string name="RG_BotLogin_Error_Empty">계속하려면 봇 토큰을 입력하세요.</string>
+    <string name="RG_BotLogin_Error_Invalid">잘못된 봇 토큰입니다. @BotFather에서 확인 후 다시 시도하세요.</string>
+    <string name="RG_BotLogin_Error_Revoked">폐기되었거나 만료된 토큰입니다. @BotFather에서 새로 발급받으세요.</string>
+    <string name="RG_BotLogin_Error_Network">인터넷에 연결되어 있지 않습니다. 네트워크를 확인 후 다시 시도하세요.</string>
+    <string name="RG_BotLogin_Error_Timeout">연결 시간이 초과되었습니다. 다시 시도하세요.</string>
+    <string name="RG_BotLogin_Error_FloodWait">시도 횟수가 너무 많습니다. %1$d초 후 다시 시도하세요.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">앱 API 구성 오류로 봇을 인증할 수 없습니다.</string>
+    <string name="RG_BotLogin_Error_Generic">이 봇 토큰으로 로그인할 수 없습니다. 다시 시도하세요.</string>
+    <string name="RG_BotLogin_Error_Api">텔레그램 API 오류(%1$s). 다시 시도하세요.</string>
 </resources>

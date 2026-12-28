@@ -1249,4 +1249,24 @@
     <string name="RemindDayAt">\'Lembrar em\' d \'de\' MMM \'às\' HH:mm</string>
     <string name="RemindDayYearAt">\'Lembrar em\' d \'de\' MMM \'de\' yyyy \'às\' HH:mm</string>
     <string name="BotsMenuTitle">Menu</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Entrar como bot</string>
+    <string name="RG_BotLogin_Button_Sub">Conecte seu bot do Telegram usando o token da API.</string>
+    <string name="RG_BotLogin_Title">Token do bot</string>
+    <string name="RG_BotLogin_Desc">Digite o token da API fornecido pelo @BotFather para conectar seu bot.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Colar</string>
+    <string name="RG_BotLogin_ShowToken">Mostrar token</string>
+    <string name="RG_BotLogin_HideToken">Ocultar token</string>
+    <string name="RG_BotLogin_CreateLink">Não tem um bot? Crie um com **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">Este bot já está conectado. Alternando para a conta dele.</string>
+    <string name="RG_BotLogin_Error_Empty">Digite o token do bot para continuar.</string>
+    <string name="RG_BotLogin_Error_Invalid">Token do bot inválido. Verifique no @BotFather e tente novamente.</string>
+    <string name="RG_BotLogin_Error_Revoked">Este token foi revogado ou expirou. Gere um novo no @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">Sem conexão com a internet. Verifique sua rede e tente novamente.</string>
+    <string name="RG_BotLogin_Error_Timeout">Tempo limite de conexão esgotado. Tente novamente.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Muitas tentativas. Tente novamente em %1$d seg.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">Erro de configuração da API do app. Não foi possível autorizar o bot.</string>
+    <string name="RG_BotLogin_Error_Generic">Não foi possível entrar com este token do bot. Tente novamente.</string>
+    <string name="RG_BotLogin_Error_Api">Erro da API do Telegram (%1$s). Tente novamente.</string>
 </resources>

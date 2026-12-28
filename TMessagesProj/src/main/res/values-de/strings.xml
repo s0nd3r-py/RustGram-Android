@@ -1375,4 +1375,24 @@
     <string name="RemindTodayAt">\'Heute um\' HH:mm \'erinnern\'</string>
     <string name="RemindDayAt">\'Am\' d MMM \'um\' HH:mm \'erinnern\'</string>
     <string name="RemindDayYearAt">\'Am\' d\'.\' MMM yyyy \'um\' HH:mm \'erinnern\'</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Als Bot anmelden</string>
+    <string name="RG_BotLogin_Button_Sub">Verbinde deinen Telegram-Bot mit seinem API-Token.</string>
+    <string name="RG_BotLogin_Title">Bot-Token</string>
+    <string name="RG_BotLogin_Desc">Gib den API-Token von @BotFather ein, um deinen Bot zu verbinden.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Einfügen</string>
+    <string name="RG_BotLogin_ShowToken">Token anzeigen</string>
+    <string name="RG_BotLogin_HideToken">Token ausblenden</string>
+    <string name="RG_BotLogin_CreateLink">Kein Bot? Erstelle einen mit **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">Dieser Bot ist bereits verbunden. Wechsle zu seinem Konto.</string>
+    <string name="RG_BotLogin_Error_Empty">Gib deinen Bot-Token ein, um fortzufahren.</string>
+    <string name="RG_BotLogin_Error_Invalid">Ungültiger Bot-Token. Prüfe ihn bei @BotFather und versuche es erneut.</string>
+    <string name="RG_BotLogin_Error_Revoked">Dieser Bot-Token wurde widerrufen oder ist abgelaufen. Erstelle einen neuen bei @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">Keine Internetverbindung. Prüfe dein Netzwerk und versuche es erneut.</string>
+    <string name="RG_BotLogin_Error_Timeout">Zeitüberschreitung bei der Verbindung. Bitte versuche es erneut.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Zu viele Versuche. Versuche es in %1$d Sek. erneut.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">Fehler in der App-API-Konfiguration. Bot konnte nicht autorisiert werden.</string>
+    <string name="RG_BotLogin_Error_Generic">Anmeldung mit diesem Bot-Token fehlgeschlagen. Bitte versuche es erneut.</string>
+    <string name="RG_BotLogin_Error_Api">Telegram-API-Fehler (%1$s). Bitte versuche es erneut.</string>
 </resources>

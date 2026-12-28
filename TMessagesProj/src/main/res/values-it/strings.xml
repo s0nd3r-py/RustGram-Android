@@ -1537,4 +1537,24 @@
     <string name="RemindDayAt">\'Ricorda il\' d MMM \'alle\' HH:mm</string>
     <string name="RemindDayYearAt">\'Ricorda il\' d MMM yyyy \'alle\' HH:mm</string>
     <string name="BotsMenuTitle">Menu</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Accedi come bot</string>
+    <string name="RG_BotLogin_Button_Sub">Collega il tuo bot Telegram usando il suo token API.</string>
+    <string name="RG_BotLogin_Title">Token del bot</string>
+    <string name="RG_BotLogin_Desc">Inserisci il token API fornito da @BotFather per collegare il tuo bot.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Incolla</string>
+    <string name="RG_BotLogin_ShowToken">Mostra token</string>
+    <string name="RG_BotLogin_HideToken">Nascondi token</string>
+    <string name="RG_BotLogin_CreateLink">Non hai un bot? Creane uno con **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">Questo bot è già collegato. Passo al suo account.</string>
+    <string name="RG_BotLogin_Error_Empty">Inserisci il token del bot per continuare.</string>
+    <string name="RG_BotLogin_Error_Invalid">Token del bot non valido. Controllalo su @BotFather e riprova.</string>
+    <string name="RG_BotLogin_Error_Revoked">Questo token è stato revocato o è scaduto. Generane uno nuovo su @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">Nessuna connessione internet. Controlla la rete e riprova.</string>
+    <string name="RG_BotLogin_Error_Timeout">Connessione scaduta. Riprova.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Troppi tentativi. Riprova tra %1$d sec.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">Errore di configurazione API dell\'app. Impossibile autorizzare il bot.</string>
+    <string name="RG_BotLogin_Error_Generic">Impossibile accedere con questo token del bot. Riprova.</string>
+    <string name="RG_BotLogin_Error_Api">Errore API di Telegram (%1$s). Riprova.</string>
 </resources>

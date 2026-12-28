@@ -10976,6 +10976,15 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         if (fromCache) {
             getMessagesStorage().getDialogs(folderId, offset == 0 ? 0 : nextDialogsCacheOffset.get(folderId, 0), count, folderId == 0 && offset == 0);
+        } else if (getUserConfig().isBotAccount()) {
+            // Telegram MTProto forbids messages.getDialogs for bot sessions; dialogs arrive via updates and cache.
+            dialogsEndReached.put(folderId, true);
+            serverDialogsEndReached.put(folderId, true);
+            loadingDialogs.put(folderId, false);
+            getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+            if (onEmptyCallback != null && getDialogs(folderId).isEmpty()) {
+                AndroidUtilities.runOnUIThread(onEmptyCallback);
+            }
         } else {
             TLRPC.TL_messages_getDialogs req = new TLRPC.TL_messages_getDialogs();
             req.limit = count;
@@ -11057,6 +11066,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (onEmptyCallback != null && dialogsRes.dialogs.isEmpty()) {
                         AndroidUtilities.runOnUIThread(onEmptyCallback);
                     }
+                } else if ("BOT_METHOD_INVALID".equals(error.text)) {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        dialogsEndReached.put(folderId, true);
+                        serverDialogsEndReached.put(folderId, true);
+                        loadingDialogs.put(folderId, false);
+                        getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+                    });
                 }
             });
         }

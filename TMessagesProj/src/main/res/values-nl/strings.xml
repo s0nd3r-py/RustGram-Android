@@ -1084,4 +1084,24 @@
     <string name="RemindDayAt">\'Herinner op\' d MMM \'om\' HH:mm</string>
     <string name="RemindDayYearAt">\'Herinner op\' d MMM yyyy \'om\' HH:mm</string>
     <string name="BotsMenuTitle">Menu</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Inloggen als bot</string>
+    <string name="RG_BotLogin_Button_Sub">Verbind je Telegram-bot met zijn API-token.</string>
+    <string name="RG_BotLogin_Title">Bot-token</string>
+    <string name="RG_BotLogin_Desc">Voer het API-token van @BotFather in om je bot te verbinden.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Plakken</string>
+    <string name="RG_BotLogin_ShowToken">Token tonen</string>
+    <string name="RG_BotLogin_HideToken">Token verbergen</string>
+    <string name="RG_BotLogin_CreateLink">Geen bot? Maak er een aan met **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">Deze bot is al verbonden. Overschakelen naar dat account.</string>
+    <string name="RG_BotLogin_Error_Empty">Voer je bot-token in om door te gaan.</string>
+    <string name="RG_BotLogin_Error_Invalid">Ongeldig bot-token. Controleer het bij @BotFather en probeer opnieuw.</string>
+    <string name="RG_BotLogin_Error_Revoked">Dit bot-token is ingetrokken of verlopen. Maak een nieuw aan bij @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">Geen internetverbinding. Controleer je netwerk en probeer opnieuw.</string>
+    <string name="RG_BotLogin_Error_Timeout">Time-out bij verbinden. Probeer het opnieuw.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Te veel pogingen. Probeer opnieuw over %1$d sec.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">Fout in API-configuratie van de app. Bot kan niet worden geautoriseerd.</string>
+    <string name="RG_BotLogin_Error_Generic">Kan niet inloggen met dit bot-token. Probeer het opnieuw.</string>
+    <string name="RG_BotLogin_Error_Api">Telegram API-fout (%1$s). Probeer het opnieuw.</string>
 </resources>

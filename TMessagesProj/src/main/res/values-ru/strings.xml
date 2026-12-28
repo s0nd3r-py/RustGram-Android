@@ -263,4 +263,24 @@
     <string name="RemindTodayAt">\'Отправить сегодня в\' HH:mm</string>
     <string name="RemindDayAt">\'Отправить\' d MMM \'в\' HH:mm</string>
     <string name="RemindDayYearAt">\'Напомнить\' d MMM yyyy \'в\' HH:mm</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Войти как бот</string>
+    <string name="RG_BotLogin_Button_Sub">Подключите Telegram-бота с помощью API-токена.</string>
+    <string name="RG_BotLogin_Title">Токен бота</string>
+    <string name="RG_BotLogin_Desc">Введите API-токен от @BotFather, чтобы подключить вашего бота.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Вставить</string>
+    <string name="RG_BotLogin_ShowToken">Показать токен</string>
+    <string name="RG_BotLogin_HideToken">Скрыть токен</string>
+    <string name="RG_BotLogin_CreateLink">Нет бота? Создайте его через **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">Этот бот уже подключён. Переключаем на его аккаунт.</string>
+    <string name="RG_BotLogin_Error_Empty">Введите токен бота, чтобы продолжить.</string>
+    <string name="RG_BotLogin_Error_Invalid">Неверный токен бота. Проверьте его в @BotFather и попробуйте снова.</string>
+    <string name="RG_BotLogin_Error_Revoked">Токен отозван или истёк. Выпустите новый в @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">Нет подключения к интернету. Проверьте сеть и попробуйте снова.</string>
+    <string name="RG_BotLogin_Error_Timeout">Превышено время ожидания ответа. Попробуйте снова.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Слишком много попыток. Повторите через %1$d сек.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">Ошибка конфигурации API приложения. Не удалось авторизовать бота.</string>
+    <string name="RG_BotLogin_Error_Generic">Не удалось войти с этим токеном бота. Попробуйте снова.</string>
+    <string name="RG_BotLogin_Error_Api">Ошибка Telegram API (%1$s). Попробуйте снова.</string>
 </resources>

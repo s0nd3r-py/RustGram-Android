@@ -12184,4 +12184,24 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Log in as a Bot</string>
+    <string name="RG_BotLogin_Button_Sub">Connect your Telegram bot using its API token.</string>
+    <string name="RG_BotLogin_Title">Bot Token</string>
+    <string name="RG_BotLogin_Desc">Enter the API token provided by @BotFather to connect your bot.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Paste</string>
+    <string name="RG_BotLogin_ShowToken">Show token</string>
+    <string name="RG_BotLogin_HideToken">Hide token</string>
+    <string name="RG_BotLogin_CreateLink">Don\'t have a bot? Create one with **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">This bot is already connected. Switching to its account.</string>
+    <string name="RG_BotLogin_Error_Empty">Enter your bot token to continue.</string>
+    <string name="RG_BotLogin_Error_Invalid">Invalid bot token. Check it in @BotFather and try again.</string>
+    <string name="RG_BotLogin_Error_Revoked">This bot token was revoked or expired. Issue a new one in @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">No internet connection. Check your network and try again.</string>
+    <string name="RG_BotLogin_Error_Timeout">Connection timed out. Please try again.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Too many attempts. Try again in %1$d sec.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">App API configuration error. Unable to authorize bot.</string>
+    <string name="RG_BotLogin_Error_Generic">Unable to sign in with this bot token. Please try again.</string>
+    <string name="RG_BotLogin_Error_Api">Telegram API error (%1$s). Please try again.</string>
 </resources>

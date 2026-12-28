@@ -714,17 +714,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (!TextUtils.equals(titleView.getText(), name)) titleView.setText(name);
         updateProfileStyle();
         final StringBuilder sb = new StringBuilder();
-        if (hidePhoneNumber) {
-            sb.append(getChatsPasswordHelper().replaceStringToSpoilers(
-                    PhoneFormat.getInstance().format("+ " + user.phone),
-                    true
-            ));
-        } else {
-            sb.append(PhoneFormat.getInstance().format("+" + user.phone));
-        }
         final String username = UserObject.getPublicUsername(user);
-        if (username != null) {
-            sb.append(" • @").append(username);
+        if (user.bot) {
+            if (username != null) {
+                sb.append("@").append(username).append(" • ");
+            }
+            sb.append(LocaleController.getString(R.string.Bot));
+        } else {
+            if (hidePhoneNumber) {
+                sb.append(getChatsPasswordHelper().replaceStringToSpoilers(
+                        PhoneFormat.getInstance().format("+ " + user.phone),
+                        true
+                ));
+            } else {
+                sb.append(PhoneFormat.getInstance().format("+" + user.phone));
+            }
+            if (username != null) {
+                sb.append(" • @").append(username);
+            }
         }
         subtitleView.setText(sb);
 
