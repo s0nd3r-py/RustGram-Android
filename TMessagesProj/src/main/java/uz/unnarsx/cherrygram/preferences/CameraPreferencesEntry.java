@@ -99,7 +99,8 @@ public class CameraPreferencesEntry extends BaseCGPreferencesEntry {
     private boolean expandedCameraEnhancementsSection = false;
 
     private static final Set<String> ENHANCEMENTS_SECTION_SLUGS = Set.of(
-            ""
+            "opticalStabilisation", "videoStabilisation", "continuousAutofocus",
+            "noiseReduction", "faceDetection", "bokehEffect"
     );
 
     @Override
@@ -232,39 +233,46 @@ public class CameraPreferencesEntry extends BaseCGPreferencesEntry {
                     expandedCameraEnhancementsSection = !expandedCameraEnhancementsSection;
                     updateRows(true);
                 })
+                .slug("cameraEnhancements")
         );
         if (expandedCameraEnhancementsSection) {
             items.add(UItem.asRoundCheckbox(opticalStabilisationRow, getString(R.string.CP_OpticalStabilisation))
                     .setChecked(CherrygramCameraConfig.INSTANCE.getOpticalStabilisation())
                     .setPad(1)
+                    .slug("opticalStabilisation")
             );
 
             items.add(UItem.asRoundCheckbox(videoStabilisationRow, getString(R.string.CP_VideoStabilisation))
                     .setChecked(CherrygramCameraConfig.INSTANCE.getVideoStabilisation())
                     .setPad(1)
+                    .slug("videoStabilisation")
             );
 
             if (CameraXUtils.isCurrentCameraCameraX()) {
                 items.add(UItem.asRoundCheckbox(continuousAutofocusRow, getString(R.string.CP_ContinuousAutofocus))
                         .setChecked(CherrygramCameraConfig.INSTANCE.getContinuousAutofocus())
                         .setPad(1)
+                        .slug("continuousAutofocus")
                 );
             }
 
             items.add(UItem.asRoundCheckbox(noiceReductionRow, getString(R.string.CP_NoiseReduction))
                     .setChecked(CherrygramCameraConfig.INSTANCE.getNoiceReduction())
                     .setPad(1)
+                    .slug("noiseReduction")
             );
 
             items.add(UItem.asRoundCheckbox(faceDetectionRow, getString(R.string.CP_FaceDetection))
                     .setChecked(CherrygramCameraConfig.INSTANCE.getFaceDetection())
                     .setPad(1)
+                    .slug("faceDetection")
             );
 
             if (isBokehAvailable()) {
                 items.add(UItem.asRoundCheckbox(bokehEffectRow, applySpan(getString(R.string.CP_BokehEffect), "BETA", Theme.key_cgGradient2, resourcesProvider))
                         .setChecked(CherrygramCameraConfig.INSTANCE.getBokehEffect())
                         .setPad(1)
+                        .slug("bokehEffect")
                 );
             }
         }

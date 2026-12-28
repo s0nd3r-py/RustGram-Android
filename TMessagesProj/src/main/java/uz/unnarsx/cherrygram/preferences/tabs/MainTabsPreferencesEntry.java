@@ -124,13 +124,13 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
         });
         tabsView.setTabs(tabs, getContext(), getResourceProvider(), currentAccount, true, true);
 
-        // createFrame converts dp to pixels itself. Keep the existing inset in the other styles.
-        int previewInset = me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial() ? 8 : dp(6);
+        // createFrame converts dp to pixels itself.
+        int previewInset = me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial() ? 8 : 6;
         previewContainer.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.CENTER, previewInset, 0, previewInset, 0));
 
         if (CherrygramAppearanceConfig.INSTANCE.getShowMainTabs()) {
             items.add(UItem.asShadow(null));
-            items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+            items.add(UItem.asHeader(getString(R.string.RG_Header_TabAppearance)));
             UItem space = SettingsHelper.asSpaceCG(dp(8));
             space.id = -1;
             space.transparent = true;
@@ -153,21 +153,32 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
                         )
                         .setChecked(tab.enabled)
                         .setEnabled(!isChats)
-                        .setReordering(true);
+                        .setReordering(true)
+                        .slug("tab_" + tab.getType().name().toLowerCase(java.util.Locale.US));
                 tabItem.object = tab;
                 items.add(tabItem);
             }
             adapter.reorderSectionEnd();
             items.add(UItem.asShadow(getString(R.string.RG_TabsOrganizer_Hint)));
 
-            items.add(UItem.asHeader(getString(R.string.ActionsChartTitle)));
+            items.add(UItem.asHeader(getString(R.string.RG_Header_TabActions)));
             items.add(SettingsHelper.asSwitchCG(forceOpenChats, getString(R.string.CP_MainTabs_ForceOpenChats), getString(R.string.CP_MainTabs_ForceOpenChats_Desc))
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats())
-                    .slug("search")
+                    .slug("forceOpenChats")
             );
-            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, getString(R.string.RG_IosPreset)));
-            items.add(UItem.asButton(resetTabsRow, R.drawable.msg_reset, getString(R.string.ThemeResetToDefaults)));
+            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, getString(R.string.RG_IosPreset))
+                    .slug("iosPreset"));
+            items.add(UItem.asButton(resetTabsRow, R.drawable.msg_reset, getString(R.string.ThemeResetToDefaults))
+                    .slug("resetTabs"));
         }
+    }
+
+    @Override
+    public void scrollToRow(String slug, Runnable unknown) {
+        if ("search".equals(slug)) {
+            slug = "forceOpenChats";
+        }
+        super.scrollToRow(slug, unknown);
     }
 
     private void whenTabsReordered(int id, ArrayList<UItem> reorderedItems) {
@@ -225,23 +236,12 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
         if (item.id == enableTabsRow) {
             CherrygramAppearanceConfig.INSTANCE.setShowMainTabs(!CherrygramAppearanceConfig.INSTANCE.getShowMainTabs());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getShowMainTabs());
-
-            if (!CherrygramAppearanceConfig.INSTANCE.getShowMainTabs()) {
-                resetMainTabsOrder();
-            } else {
-                onTabsChanged();
-            }
+            onTabsChanged();
             updateRows(true);
-        } else if (item.id == tabsPreviewRow) {
-            /*if (MainTabsManager.getEnabledTabs().size() > 5) {
-                CherrygramAppearanceConfig.INSTANCE.setShowMainTabsTitle(false);
-                updateRows(true);
-            }*/
         } else if (item.id == openSettingsBySwipeRow) {
             CherrygramAppearanceConfig.INSTANCE.setOpenSettingsBySwipe(!CherrygramAppearanceConfig.INSTANCE.getOpenSettingsBySwipe());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getOpenSettingsBySwipe());
-
-            resetMainTabsOrder();
+            onTabsChanged();
         } else if (item.id == showTabTitleRow) {
             CherrygramAppearanceConfig.INSTANCE.setShowMainTabsTitle(!CherrygramAppearanceConfig.INSTANCE.getShowMainTabsTitle());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getShowMainTabsTitle());

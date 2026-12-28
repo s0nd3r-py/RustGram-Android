@@ -65,6 +65,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int otherRow = 8;
     private final int aboutRow = 9;
     private final int headerRow = 10;
+    private final int botStudioRow = 11;
 
     private View headerCardView;
     private org.telegram.ui.LauncherIconController.LauncherIcon lastHeaderIcon;
@@ -173,10 +174,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asCustomShadow(headerRow, header));
         }
 
-        items.add(UItem.asHeader(getString(R.string.RG_Categories)));
-        items.add(SettingsHelper.asTextDetail(generalRow, R.drawable.msg_settings,
-                getString(R.string.AP_Header_General), getString(R.string.RG_Summary_GeneralSub))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_Main)));
         items.add(SettingsHelper.asTextDetail(appearanceRow, R.drawable.msg_theme,
                 getString(R.string.AP_Header_Appearance), getAppearanceSummary())
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance));
@@ -186,20 +184,26 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(privacyRow, R.drawable.msg_secret,
                 getString(R.string.SettingsPrivacySecurity), getPrivacySummary())
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy));
-        items.add(SettingsHelper.asTextDetail(pluginsRow, R.drawable.menu_feature_code,
-                getString(R.string.RG_Plugins_Title), getPluginsSummary())
-                .slug("rg_plugins"));
+        items.add(SettingsHelper.asTextDetail(generalRow, R.drawable.msg_settings,
+                getString(R.string.AP_Header_General), getString(R.string.RG_Summary_GeneralSub))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Group_RustGram)));
         items.add(SettingsHelper.asTextDetail(profileRow, R.drawable.msg_openprofile,
                 getString(R.string.RG_CosmeticsProfile), getString(R.string.RG_Summary_ProfileSub))
                 .slug("rg_banner_and_activity"));
+        items.add(SettingsHelper.asTextDetail(pluginsRow, R.drawable.menu_feature_code,
+                getString(R.string.RG_Plugins_Title), getPluginsSummary())
+                .slug("rg_plugins"));
+        items.add(SettingsHelper.asTextDetail(botStudioRow, R.drawable.msg_bot,
+                getString(R.string.RG_BotStudio_Title), getString(R.string.RG_Summary_BotStudioSub))
+                .slug("rg_bot_studio"));
         items.add(SettingsHelper.asTextDetail(engineRow, R.drawable.msg2_data,
                 getString(R.string.RG_Engine_Title), getEngineSummary())
                 .slug("rg_engine"));
         items.add(SettingsHelper.asTextDetail(otherRow, R.drawable.msg_customize,
-                getString(R.string.LocalOther), getString(R.string.RG_Summary_OtherSub))
+                getString(R.string.RG_Advanced_Title), getString(R.string.RG_Summary_AdvancedSub))
                 .slug("rg_other_settings"));
         items.add(UItem.asShadow(null));
 
@@ -220,7 +224,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private String getPrivacySummary() {
         String ghost = getString(CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled()
                 ? R.string.RG_Summary_GhostOn : R.string.RG_Summary_GhostOff);
-        int total = RustEnginePreferencesEntry.getVaultTotalCount(UserConfig.selectedAccount);
+        int total = RustEnginePreferencesEntry.getVaultTotalCount(currentAccount);
         if (total > 0) {
             return ghost + " · " + formatString("RG_Summary_VaultCount", R.string.RG_Summary_VaultCount, total);
         }
@@ -236,7 +240,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private String getEngineSummary() {
-        return getString(R.string.RG_Engine_CategoryDesc);
+        return getString(R.string.RG_Summary_EngineSub);
     }
 
     @Override
@@ -324,6 +328,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createPrivacy(this);
         } else if (item.id == pluginsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createPlugins(this);
+        } else if (item.id == botStudioRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createBotStudio(this);
         } else if (item.id == profileRow) {
             CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
         } else if (item.id == engineRow) {

@@ -85,14 +85,21 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
     private final Runnable refreshRunnable = new Runnable() {
         @Override
         public void run() {
-            if (CherrygramExperimentalConfig.INSTANCE.getUse_CG_OOMHandler()) {
-                if (expandedOomSectionRow && listView != null && listView.adapter != null) {
+            if (expandedOomSectionRow && CherrygramExperimentalConfig.INSTANCE.getUse_CG_OOMHandler()) {
+                if (listView != null && listView.adapter != null) {
                     updateRows(false);
                 }
                 AndroidUtilities.runOnUIThread(this, REFRESH_INTERVAL_MS);
             }
         }
     };
+
+    private void updateOomPolling() {
+        AndroidUtilities.cancelRunOnUIThread(refreshRunnable);
+        if (expandedOomSectionRow && CherrygramExperimentalConfig.INSTANCE.getUse_CG_OOMHandler()) {
+            AndroidUtilities.runOnUIThread(refreshRunnable, REFRESH_INTERVAL_MS);
+        }
+    }
 
     @Override
     protected CharSequence getTitle() {
@@ -107,9 +114,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
-        if (CherrygramExperimentalConfig.INSTANCE.getUse_CG_OOMHandler()) {
-            AndroidUtilities.runOnUIThread(refreshRunnable, REFRESH_INTERVAL_MS);
-        }
+        updateOomPolling();
     }
 
     @Override
@@ -133,11 +138,12 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                             oomSectionRow,
                             R.drawable.msg2_data,
                             getString(R.string.RG_Exp_OomHandler),
-                            " "
+                            String.format(Locale.US, "%.0f%%", monitor.getCurrentUsagePercent())
                     )
                     .setCollapsed(!expandedOomSectionRow)
                     .setClickCallback(v -> {
                         expandedOomSectionRow = !expandedOomSectionRow;
+                        updateOomPolling();
                         updateRows(true);
                     })
                     .hideCheckbox(true)
@@ -148,10 +154,10 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                 final TableView tableView = new TableView(getContext(), getResourceProvider());
                 tableView.setPadding(dp(15), dp(10), dp(15), dp(10));
 
-                tableView.addFullRow("Heap", true, true, 15, false);
-                tableView.addRow("Max", monitor.getMaxMemoryMb() + " MB");
-                tableView.addRow("Used", monitor.getUsedMemoryMb() + " MB");
-                tableView.addRow("Usage (%)", String.format(Locale.US, "%.1f%%", monitor.getCurrentUsagePercent()));
+                tableView.addFullRow(getString(R.string.RG_Exp_Heap), true, true, 15, false);
+                tableView.addRow(getString(R.string.RG_Exp_HeapMax), monitor.getMaxMemoryMb() + " MB");
+                tableView.addRow(getString(R.string.RG_Exp_HeapUsed), monitor.getUsedMemoryMb() + " MB");
+                tableView.addRow(getString(R.string.RG_Exp_HeapUsage), String.format(Locale.US, "%.1f%%", monitor.getCurrentUsagePercent()));
 
                 items.add(SettingsHelper.asCustomWithBackground(tableView));
                 items.add(UItem.asButton(cleanupHeapRow, getString(R.string.RG_Exp_CleanupHeap))
@@ -183,8 +189,8 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                 }
 
                 if (CherrygramCoreConfig.isDevBuild()) {
-                    items.add(UItem.asHeader("Debug"));
-                    items.add(UItem.asButton(testOOMNotificationRow, "Test OOM notification")
+                    items.add(UItem.asHeader(getString(R.string.RG_Exp_Debug)));
+                    items.add(UItem.asButton(testOOMNotificationRow, getString(R.string.RG_Exp_TestOom))
                             .slug("testOOMNotification")
                     );
                     items.add(UItem.asShadow(null));
@@ -194,9 +200,9 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
             }
         }
 
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_SystemDebug)));
         if (!CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-            items.add(SettingsHelper.asSwitchCG(toastRpcRow, "RPC Toast Errors")
+            items.add(SettingsHelper.asSwitchCG(toastRpcRow, getString(R.string.RG_Exp_RpcErrors))
                     .setChecked(CherrygramDebugConfig.INSTANCE.getShowRPCErrors())
                     .slug("toastRpcErrors")
             );
@@ -206,7 +212,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug("oldTimeStyle")
         );
         if (CherrygramCoreConfig.isDevBuild()) {
-            items.add(SettingsHelper.asSwitchCG(safeSurfRow, "SafeSurf")
+            items.add(SettingsHelper.asSwitchCG(safeSurfRow, getString(R.string.RG_Exp_SafeSurf))
                     .setChecked(CherrygramFirebaseConfig.INSTANCE.getAllowSafeSurf())
                     .slug("safeSurf")
             );
@@ -221,7 +227,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.FilterChats)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_InputFixes)));
         items.add(SettingsHelper.asSwitchCG(replacePunctuationRow, getString(R.string.RG_Exp_ReplacePunct), getString(R.string.RG_Exp_ReplacePunct_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getReplacePunctuationMarks())
                 .slug("replacePunctuation")
@@ -269,7 +275,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
         if (item.id == oomSectionRow) {
             expandedOomSectionRow = !expandedOomSectionRow;
             item.collapsed = !item.collapsed;
-
+            updateOomPolling();
             updateRows(true);
         } else if (item.id == cleanupHeapRow) {
             ImageLoader.getInstance().clearMemory();

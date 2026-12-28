@@ -147,7 +147,9 @@ object RustFeatureCatalog {
         list += settingLink("pet_realtime_sync", Category.PETS, R.string.RG_ClawdPet_RealtimeSync, "pet websocket sync clawd", "petRealtimeSync") { CherrygramAppearanceConfig.petRealtimeSync }
         list += toggle("pet_low_fps_guard", Category.PETS, "Авто-пауза пета при низком FPS / скролле", "", "pet fps battery", { RustControlCenterConfig.autoHidePetOnLowFps }, { RustControlCenterConfig.autoHidePetOnLowFps = it })
         list += toggle("pet_high_bounce", Category.PETS, "Усиленный отскок при броске пета", "Экспериментальный физический импульс", "pet bounce physics", { RustControlCenterConfig.expPetHighBounce }, { RustControlCenterConfig.expPetHighBounce = it })
-        list += action("pet_mode_open", Category.PETS, "Режим отображения пета Clawd", "Везде / В чатах / Выключен", "pet mode clawd", handler = { CherrygramPreferencesNavigator.createAppearance(it) })
+        list += action("pet_mode_open", Category.PETS, "Режим отображения пета Clawd", "Везде / В чатах / Выключен", "pet mode clawd", handler = {
+            (CherrygramPreferencesNavigator.createAppearance(it) as? uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry)?.scrollToRow("clawdPetMode", null)
+        })
         list += action("pet_idle_opacity", Category.PETS, "Прозрачность спящего пета", "Ползунок 25% – 100%", "pet opacity прозрачность", { "${CherrygramAppearanceConfig.petIdleOpacityPct}%" }) { f ->
             val ctx = f.parentActivity ?: return@action
             val rp = f.resourceProvider

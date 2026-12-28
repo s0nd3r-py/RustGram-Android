@@ -45,21 +45,29 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium))
-                .setChecked(RustChatEffectsConfig.localPremium()));
+                .setChecked(RustChatEffectsConfig.localPremium())
+                .slug("localPremium"));
         if (RustChatEffectsConfig.localPremium()) {
-            items.add(SettingsHelper.asTextDetail(2, 0, getString(R.string.RG_LocalStatus), getString(R.string.RG_LocalOnly)));
-            items.add(UItem.asButton(3, getString(R.string.RG_ClearLocalStatus)));
+            items.add(SettingsHelper.asTextDetail(2, 0, getString(R.string.RG_LocalStatus), getString(R.string.RG_LocalOnly))
+                    .slug("localStatus"));
+            items.add(UItem.asButton(3, getString(R.string.RG_ClearLocalStatus))
+                    .slug("clearLocalStatus"));
         }
         items.add(SettingsHelper.asSwitchCG(8, getString(R.string.RG_HideAdsChannels))
-                .setChecked(RustChatEffectsConfig.hideAds()));
+                .setChecked(RustChatEffectsConfig.hideAds())
+                .slug("hideAds"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader(getString(R.string.RG_TypingAnimation)));
-        items.add(SettingsHelper.asTextDetail(4, 0, getString(R.string.RG_TypingAnimation), typingNames()[RustChatEffectsConfig.typingStyle()]));
-        items.add(UItem.asButton(5, getString(R.string.RG_TypingPreview)));
+        items.add(SettingsHelper.asTextDetail(4, 0, getString(R.string.RG_TypingAnimation), typingNames()[RustChatEffectsConfig.typingStyle()])
+                .slug("typingAnimation"));
+        items.add(UItem.asButton(5, getString(R.string.RG_TypingPreview))
+                .slug("typingPreview"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader(getString(R.string.RG_SendAnimation)));
-        items.add(SettingsHelper.asTextDetail(6, 0, getString(R.string.RG_SendAnimation), sendNames()[RustChatEffectsConfig.sendStyle()]));
-        items.add(UItem.asButton(7, getString(R.string.RG_SendPreview)));
+        items.add(SettingsHelper.asTextDetail(6, 0, getString(R.string.RG_SendAnimation), sendNames()[RustChatEffectsConfig.sendStyle()])
+                .slug("sendAnimation"));
+        items.add(UItem.asButton(7, getString(R.string.RG_SendPreview))
+                .slug("sendPreview"));
         items.add(UItem.asShadow(null));
     }
 

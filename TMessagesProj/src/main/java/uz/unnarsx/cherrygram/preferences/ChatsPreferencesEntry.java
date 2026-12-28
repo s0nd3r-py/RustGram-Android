@@ -72,7 +72,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int videoSeekSliderRow = 29;
 
     private final int notificationSoundRow = 30, vibrateInChatsRow = 31;
-    private final int chatEffectsRow = 32, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37, cameraRow = 38;
+    private final int chatEffectsRow = 32, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37, cameraRow = 38, voiceStudioRow = 39;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -106,7 +106,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_ChatAppearance)));
         items.add(
                 SettingsHelper.asExpandableSwitch(
                         headerSettingsRow,
@@ -163,8 +163,8 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(messagesPreferencesRow, R.drawable.msg_discussion, getString(R.string.MessagesSettings))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
         );
-        items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects),
-                        getString(RustChatEffectsConfig.localPremium() ? R.string.RG_StateOn : R.string.RG_StateOff))
+        items.add(SettingsHelper.asTextDetail(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects),
+                        getString(R.string.RG_Summary_ChatEffectsSub) + " · " + getString(RustChatEffectsConfig.localPremium() ? R.string.RG_StateOn : R.string.RG_StateOff))
                 .slug("rg_chat_effects")
         );
         items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
@@ -218,6 +218,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
+        items.add(UItem.asHeader(getString(R.string.RG_Header_SavedMessages)));
         items.add(SettingsHelper.asSwitchCG(customChatRow, getString(R.string.EP_CustomChat))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomChatForSavedMessages())
                 .slug("customSaved")
@@ -227,7 +228,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.ActionsChartTitle)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_ChatActions)));
         items.add(SettingsHelper.asSwitchCG(autoQuoteRow, getString(R.string.CP_AutoQuoteReplies))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getAutoQuoteReplies())
                 .slug("quoteReplies")
@@ -265,7 +266,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.CP_HideKbdOnScroll)));
         items.add(
                 UItem.asIntSlideView(
-                        1,
+                        hideKbdSliderRow,
                         0,
                         CherrygramChatsConfig.INSTANCE.getHideKeyboardOnScrollIntensity(),
                         10,
@@ -277,6 +278,9 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_Header_Record)));
+        items.add(UItem.asButton(voiceStudioRow, getString(R.string.RG_VoiceStudio), getVoiceProfileName())
+                .slug("voiceStudio")
+        );
         items.add(SettingsHelper.asSwitchCG(multiMicRow, getString(R.string.CP_RecordMultiMic))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getRecordMultiMic())
                 .slug("multiMic")
@@ -314,7 +318,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.CP_VideoSeekDuration)));
         items.add(
                 UItem.asIntSlideView(
-                        1,
+                        videoSeekSliderRow,
                         0,
                         CherrygramChatsConfig.INSTANCE.getVideoSeekDuration(),
                         25,
@@ -597,7 +601,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                         false
                 ),
                 new MenuItemConfig(
-                        "Telegram Browser",
+                        getString(R.string.RG_Shortcut_Browser),
                         R.drawable.msg_language,
                         CherrygramChatsConfig.INSTANCE::getShortcut_Browser,
                         () -> CherrygramChatsConfig.INSTANCE.setShortcut_Browser(!CherrygramChatsConfig.INSTANCE.getShortcut_Browser()),
@@ -672,10 +676,19 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         handleMenuAlert(getString(R.string.CP_AdminActions), menuItems, fragment);
     }
 
+    private String getVoiceProfileName() {
+        return switch (uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getVoiceEnhanceProfile()) {
+            case 1 -> getString(R.string.RG_VoiceStudio_Studio);
+            case 2 -> getString(R.string.RG_VoiceStudio_Gate);
+            case 3 -> getString(R.string.RG_VoiceStudio_Podcast);
+            default -> getString(R.string.AutoDownloadOff);
+        };
+    }
+
     private String getNotificationSoundValue() {
         return switch (CherrygramChatsConfig.INSTANCE.getNotificationSound()) {
             case CherrygramChatsConfig.NOTIF_SOUND_DEFAULT -> getString(R.string.Default);
-            case CherrygramChatsConfig.NOTIF_SOUND_IOS -> "iOS";
+            case CherrygramChatsConfig.NOTIF_SOUND_IOS -> getString(R.string.RG_NotificationSound_iOS);
             default -> getString(R.string.PopupDisabled);
         };
     }
@@ -690,7 +703,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         configStringKeys.add(getString(R.string.Default));
         configValues.add(CherrygramChatsConfig.NOTIF_SOUND_DEFAULT);
 
-        configStringKeys.add("iOS");
+        configStringKeys.add(getString(R.string.RG_NotificationSound_iOS));
         configValues.add(CherrygramChatsConfig.NOTIF_SOUND_IOS);
 
         PopupHelper.show(configStringKeys, getString(R.string.NotificationsSound), configValues.indexOf(CherrygramChatsConfig.INSTANCE.getNotificationSound()), getContext(), i -> {

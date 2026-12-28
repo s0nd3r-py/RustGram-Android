@@ -128,6 +128,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         )
         items.add(UItem.asShadow(null))
 
+        items.add(UItem.asHeader(getString(R.string.RG_Header_Mentions)))
         items.add(
             SettingsHelper.asSwitchCG(
                 ignoreMentionsRow,
@@ -190,11 +191,13 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 UItem.asRoundCheckbox(archiveStoriesUsersRow, getString(R.string.FilterContacts))
                     .setChecked(CherrygramCoreConfig.archiveStoriesFromUsers)
                     .setPad(1)
+                    .slug("archiveStoriesUsers")
             )
             items.add(
                 UItem.asRoundCheckbox(archiveStoriesChannelsRow, getString(R.string.FilterChannels))
                     .setChecked(CherrygramCoreConfig.archiveStoriesFromChannels)
                     .setPad(1)
+                    .slug("archiveStoriesChannels")
             )
         }
 

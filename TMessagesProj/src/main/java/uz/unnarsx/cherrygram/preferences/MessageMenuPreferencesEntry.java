@@ -42,7 +42,6 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
     private final int enableNewMessageMenuRow = 1;
     private final int useNativeBlurRow = 2;
     private final int openByLongPressRow = 3;
-    private final int fixAnimationDurationRow = 4;
     private final int showWholeAlbumRow = 5;
     private final int rememberKeyboardStateRow = 6;
 
@@ -63,13 +62,14 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_MenuStyle)));
         items.add(
                 SettingsHelper.asSwitchCG(
                         blurBehindMessageRow,
                         getString(R.string.RG_BlurBehindMessage),
                         getString(R.string.RG_BlurBehindMessage_Desc)
                 ).setChecked(CherrygramMessagesConfig.INSTANCE.getBlurBehindMessage())
+                .slug("blurBehindMessage")
         );
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -117,16 +117,10 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
                     .setEnabled(CherrygramMessagesConfig.INSTANCE.getBlurMessageMenuBackground())
                     .slug("rememberKbdState")
             );
-            /*if (CherrygramCoreConfig.isDevBuild()) {
-                items.add(SettingsHelper.asSwitchCG(fixAnimationDurationRow, "Fix animation duration")
-                        .setChecked(CherrygramMessagesConfig.INSTANCE.getFixMsgMenuAnimation())
-                        .setEnabled(CherrygramMessagesConfig.INSTANCE.getBlurMessageMenuBackground())
-                );
-            }*/
             items.add(UItem.asShadow(null));
         }
 
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_MenuItems)));
         items.add(UItem.asButton(messageMenuItemsRow, R.drawable.msg_list, getString(R.string.CP_MessageMenuItems))
                 .slug("menuItems")
         );
@@ -170,9 +164,6 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == rememberKeyboardStateRow) {
             CherrygramMessagesConfig.INSTANCE.setRememberKeyboardState(!CherrygramMessagesConfig.INSTANCE.getRememberKeyboardState());
             SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getRememberKeyboardState());
-        } else if (item.id == fixAnimationDurationRow) {
-            CherrygramMessagesConfig.INSTANCE.setFixMsgMenuAnimation(!CherrygramMessagesConfig.INSTANCE.getFixMsgMenuAnimation());
-            SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getFixMsgMenuAnimation());
         } else if (item.id == messageMenuItemsRow) {
             CGMessageMenuInjector.INSTANCE.showMessageMenuItemsConfigurator(this);
         } else if (item.id == messageMenuItemsCompactViewRow) {

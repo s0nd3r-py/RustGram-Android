@@ -11,7 +11,6 @@ import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.Components.BulletinFactory;
@@ -43,7 +42,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     private static final int ROW_CLEAN_DOCS = 8;
     private static final int ROW_NOTIFICATION_PREVIEW = 9;
 
-    private String pingValue = "—";
+    private String pingValue = null;
     private long sizeRustCache = -1L;
     private long sizeImages = -1L;
     private long sizeVideo = -1L;
@@ -125,23 +124,30 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.RG_Diag_SessionHeader)));
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL));
-        items.add(UItem.asButton(ROW_NOTIFICATION_PREVIEW, R.drawable.msg_notifications, getString(R.string.RG_NotificationPreview)));
+        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL)
+                .slug("deviceModel"));
+        items.add(UItem.asButton(ROW_NOTIFICATION_PREVIEW, R.drawable.msg_notifications, getString(R.string.RG_NotificationPreview))
+                .slug("notificationPreview"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Worker_Header)));
         String wsState = RustPresenceSync.isRoomConnected()
                 ? formatString("RG_Diag_Connected", R.string.RG_Diag_Connected, RustPresenceSync.INSTANCE.getLastRoomRttMs())
                 : getString(R.string.RG_Diag_Standby);
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, getString(R.string.RG_Diag_WorkerState), wsState));
-        items.add(UItem.asButton(ROW_PING_WORKER, R.drawable.msg_retry_solar, getString(R.string.RG_Worker_CheckPing), pingValue));
+        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, getString(R.string.RG_Diag_WorkerState), wsState)
+                .slug("workerState"));
+        items.add(UItem.asButton(ROW_PING_WORKER, R.drawable.msg_retry_solar, getString(R.string.RG_Worker_CheckPing),
+                pingValue != null ? pingValue : getString(R.string.RG_Diag_NotChecked))
+                .slug("workerPing"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Diag_PermHeader)));
         boolean hasUsage = RustPresenceManager.hasUsageStatsPermission(getContext());
         boolean hasNotif = RustPresenceManager.hasMediaListenerPermission(getContext());
-        items.add(UItem.asButton(ROW_PERM_USAGE, R.drawable.msg_bots, getString(R.string.RG_Diag_GameActivity), getString(hasUsage ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded)));
-        items.add(UItem.asButton(ROW_PERM_NOTIF, R.drawable.files_music, getString(R.string.RG_Diag_MusicActivity), getString(hasNotif ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded)));
+        items.add(UItem.asButton(ROW_PERM_USAGE, R.drawable.msg_bots, getString(R.string.RG_Diag_GameActivity), getString(hasUsage ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded))
+                .slug("permUsage"));
+        items.add(UItem.asButton(ROW_PERM_NOTIF, R.drawable.files_music, getString(R.string.RG_Diag_MusicActivity), getString(hasNotif ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded))
+                .slug("permNotif"));
         items.add(SettingsHelper.asTextDetail(
                 0,
                 R.drawable.msg_speed,
@@ -149,20 +155,25 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
                 formatString("RG_Diag_Battery", R.string.RG_Diag_Battery, RustAutomationManager.INSTANCE.getLastBatteryPct()) +
                         (RustAutomationManager.INSTANCE.isCharging() ? " · " + getString(R.string.RG_Diag_Charging) : "") +
                         " · " + getString(RustAutomationManager.INSTANCE.isCellularMetered() ? R.string.RG_Diag_Metered : R.string.RG_Diag_Unmetered)
-        ));
+        ).slug("deviceState"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Diag_CacheHeader)));
-        items.add(UItem.asButton(ROW_CLEAN_RUST_CACHE, R.drawable.msg_delete, getString(R.string.RG_Diag_RustCache), fmtSize(sizeRustCache)));
-        items.add(UItem.asButton(ROW_CLEAN_IMAGES, R.drawable.msg_photos, getString(R.string.LocalPhotoCache), fmtSize(sizeImages)));
-        items.add(UItem.asButton(ROW_CLEAN_VIDEO, R.drawable.msg_video, getString(R.string.LocalVideoCache), fmtSize(sizeVideo)));
-        items.add(UItem.asButton(ROW_CLEAN_AUDIO, R.drawable.msg_voice_unmuted, getString(R.string.LocalAudioCache), fmtSize(sizeAudio)));
-        items.add(UItem.asButton(ROW_CLEAN_DOCS, R.drawable.msg_filled_data_files, getString(R.string.LocalDocumentCache), fmtSize(sizeDocs)));
+        items.add(UItem.asButton(ROW_CLEAN_RUST_CACHE, R.drawable.msg_delete, getString(R.string.RG_Diag_RustCache), fmtSize(sizeRustCache))
+                .slug("cleanRustCache"));
+        items.add(UItem.asButton(ROW_CLEAN_IMAGES, R.drawable.msg_photos, getString(R.string.LocalPhotoCache), fmtSize(sizeImages))
+                .slug("cleanImages"));
+        items.add(UItem.asButton(ROW_CLEAN_VIDEO, R.drawable.msg_video, getString(R.string.LocalVideoCache), fmtSize(sizeVideo))
+                .slug("cleanVideo"));
+        items.add(UItem.asButton(ROW_CLEAN_AUDIO, R.drawable.msg_voice_unmuted, getString(R.string.LocalAudioCache), fmtSize(sizeAudio))
+                .slug("cleanAudio"));
+        items.add(UItem.asButton(ROW_CLEAN_DOCS, R.drawable.msg_filled_data_files, getString(R.string.LocalDocumentCache), fmtSize(sizeDocs))
+                .slug("cleanDocs"));
         items.add(UItem.asShadow(null));
     }
 
     private String fmtSize(long bytes) {
-        if (bytes < 0) return "…";
+        if (bytes < 0) return getString(R.string.RG_Diag_Loading);
         return AndroidUtilities.formatFileSize(bytes);
     }
 
@@ -177,11 +188,13 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
                     getUserConfig().getCurrentUser(), null
             );
         } else if (id == ROW_PING_WORKER) {
-            pingValue = "…";
+            pingValue = getString(R.string.RG_Diag_Loading);
             SettingsHelper.updateButtonValue(view, pingValue);
             RustPresenceSync.checkWorkerHealthAsync(rtt -> {
                 if (getContext() == null) return kotlin.Unit.INSTANCE;
-                pingValue = rtt >= 0 ? (rtt + " ms") : getString(R.string.RG_Worker_PingFail);
+                pingValue = rtt >= 0
+                        ? formatString("RG_Engine_LatencyValue", R.string.RG_Engine_LatencyValue, String.valueOf(rtt))
+                        : getString(R.string.RG_Worker_PingFail);
                 SettingsHelper.updateButtonValue(view, pingValue);
                 return kotlin.Unit.INSTANCE;
             });
@@ -198,16 +211,21 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         } else if (id == ROW_CLEAN_RUST_CACHE || id == ROW_CLEAN_IMAGES || id == ROW_CLEAN_VIDEO || id == ROW_CLEAN_AUDIO || id == ROW_CLEAN_DOCS) {
             Utilities.globalQueue.postRunnable(() -> {
                 File cacheRoot = ApplicationLoader.applicationContext.getExternalCacheDir();
+                File tgRoot = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "../Telegram");
                 if (id == ROW_CLEAN_RUST_CACHE) {
                     wipeDir(new File(ApplicationLoader.getFilesDirFixed(), "rust_cache"));
                 } else if (id == ROW_CLEAN_IMAGES) {
                     wipeDir(new File(cacheRoot, "Telegram Images"));
+                    wipeDir(new File(tgRoot, "Telegram Images"));
                 } else if (id == ROW_CLEAN_VIDEO) {
                     wipeDir(new File(cacheRoot, "Telegram Video"));
+                    wipeDir(new File(tgRoot, "Telegram Video"));
                 } else if (id == ROW_CLEAN_AUDIO) {
                     wipeDir(new File(cacheRoot, "Telegram Audio"));
+                    wipeDir(new File(tgRoot, "Telegram Audio"));
                 } else if (id == ROW_CLEAN_DOCS) {
                     wipeDir(new File(cacheRoot, "Telegram Documents"));
+                    wipeDir(new File(tgRoot, "Telegram Documents"));
                 }
                 AndroidUtilities.runOnUIThread(() -> {
                     BulletinFactory.of(this).createSuccessBulletin(getString(R.string.ClearCache)).show();
