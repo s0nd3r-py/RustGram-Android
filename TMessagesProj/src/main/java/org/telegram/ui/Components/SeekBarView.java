@@ -9,6 +9,7 @@
 package org.telegram.ui.Components;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MiuixTokens;
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -57,6 +58,10 @@ import java.util.Collections;
 public class SeekBarView extends FrameLayout implements Theme.Colorable {
 
     private int themedOuterColor;
+    private boolean customTrackColors;
+    private final Paint miuixPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float miuixPress;
+    private long miuixLastFrame;
 
     @Override
     public void updateColors() {
@@ -65,7 +70,7 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
                 final int color = getThemedColor(Theme.key_player_progress);
                 if (color != themedOuterColor) {
                     themedOuterColor = color;
-                    setOuterColor(color);
+                    applyOuterColor(color);
                     invalidate();
                 }
             }
@@ -135,6 +140,12 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
         outerPaint1.setColor(themedOuterColor = getThemedColor(Theme.key_player_progress));
 
         selectorWidth = AndroidUtilities.dp(32);
+        InterfaceStyle.observe(this, () -> {
+            miuixLastFrame = 0;
+            miuixPress = 0f;
+            updateColors();
+            invalidate();
+        });
         thumbSize = AndroidUtilities.dp(24);
         currentRadius = AndroidUtilities.dp(6);
 
@@ -196,6 +207,7 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
     }
 
     public void setColors(int inner, int outer) {
+        customTrackColors = true;
         innerPaint1.setColor(inner);
         outerPaint1.setColor(outer);
         if (hoverDrawable != null) {
@@ -212,10 +224,16 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
     }
 
     public void setInnerColor(int color) {
+        customTrackColors = true;
         innerPaint1.setColor(color);
     }
 
     public void setOuterColor(int color) {
+        customTrackColors = true;
+        applyOuterColor(color);
+    }
+
+    private void applyOuterColor(int color) {
         outerPaint1.setColor(color);
         if (hoverDrawable != null) {
             Theme.setSelectorDrawableColor(hoverDrawable, ColorUtils.setAlphaComponent(color, 40), true);
@@ -250,9 +268,17 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
 
     boolean captured;
     float sx, sy;
+    private boolean usesMiuixTrack() {
+        return !customTrackColors && lineWidthDp == 3 && !twoSided && bufferedProgress <= 0f
+                && minProgress <= 0f && (timestamps == null || timestamps.isEmpty())
+                && getMeasuredWidth() > selectorWidth && InterfaceStyle.isMiuix();
+    }
+
     boolean onTouch(MotionEvent ev) {
+        final boolean miuix = usesMiuixTrack();
+        final float x = miuix && getLayoutDirection() == LAYOUT_DIRECTION_RTL ? getMeasuredWidth() - ev.getX() : ev.getX();
         if (ev.getAction() == MotionEvent.ACTION_DOWN) {
-            sx = ev.getX();
+            sx = x;
             sy = ev.getY();
             return true;
         } else if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
@@ -261,15 +287,15 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
                 final ViewConfiguration vc = ViewConfiguration.get(getContext());
                 if (Math.abs(ev.getY() - sy) < vc.getScaledTouchSlop()) {
                     int additionWidth = (getMeasuredHeight() - thumbSize) / 2;
-                    if (!(thumbX - additionWidth <= ev.getX() && ev.getX() <= thumbX + thumbSize + additionWidth)) {
-                        thumbX = (int) ev.getX() - thumbSize / 2;
+                    if (!(thumbX - additionWidth <= x && x <= thumbX + thumbSize + additionWidth)) {
+                        thumbX = (int) x - (miuix ? selectorWidth : thumbSize) / 2;
                         if (thumbX < minThumbX()) {
                             thumbX = minThumbX();
                         } else if (thumbX > getMeasuredWidth() - selectorWidth) {
                             thumbX = getMeasuredWidth() - selectorWidth;
                         }
                     }
-                    thumbDX = (int) (ev.getX() - thumbX);
+                    thumbDX = (int) (x - thumbX);
                     pressed = pressedDelayed = true;
                 }
             }
@@ -301,20 +327,20 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
                 if (Math.abs(ev.getY() - sy) > vc.getScaledTouchSlop()) {
                     return false;
                 }
-                if (Math.abs(ev.getX() - sx) > vc.getScaledTouchSlop()) {
+                if (Math.abs(x - sx) > vc.getScaledTouchSlop()) {
                     captured = true;
                     getParent().requestDisallowInterceptTouchEvent(true);
                     int additionWidth = (getMeasuredHeight() - thumbSize) / 2;
                     if (ev.getY() >= 0 && ev.getY() <= getMeasuredHeight()) {
-                        if (!(thumbX - additionWidth <= ev.getX() && ev.getX() <= thumbX + thumbSize + additionWidth)) {
-                            thumbX = (int) ev.getX() - thumbSize / 2;
+                        if (!(thumbX - additionWidth <= x && x <= thumbX + thumbSize + additionWidth)) {
+                            thumbX = (int) x - (miuix ? selectorWidth : thumbSize) / 2;
                             if (thumbX < minThumbX()) {
                                 thumbX = minThumbX();
                             } else if (thumbX > getMeasuredWidth() - selectorWidth) {
                                 thumbX = getMeasuredWidth() - selectorWidth;
                             }
                         }
-                        thumbDX = (int) (ev.getX() - thumbX);
+                        thumbDX = (int) (x - thumbX);
                         pressed = pressedDelayed = true;
                         delegate.onSeekBarPressed(true);
                         if (Build.VERSION.SDK_INT >= 21 && hoverDrawable != null) {
@@ -327,7 +353,7 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
                 }
             } else {
                 if (pressed) {
-                    thumbX = (int) (ev.getX() - thumbDX);
+                    thumbX = (int) (x - thumbDX);
                     if (thumbX < minThumbX()) {
                         thumbX = minThumbX();
                     } else if (thumbX > getMeasuredWidth() - selectorWidth) {
@@ -466,6 +492,10 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
             float step = (getMeasuredWidth() - selectorWidth) / ((float) delegate.getStepsCount() - 1f);
             thumbX = (int) (Math.round((thumbX) / step) * step);
         }
+        if (usesMiuixTrack()) {
+            drawMiuixTrack(canvas, thumbX);
+            return;
+        }
         int y = (getMeasuredHeight() - thumbSize) / 2;
         innerPaint1.setColor(getThemedColor(Theme.key_player_progressBackground));
 
@@ -558,6 +588,46 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
         }
     }
 
+    private void drawMiuixTrack(Canvas canvas, int position) {
+        final float y = getMeasuredHeight() / 2f;
+        final float r = Math.min(y, AndroidUtilities.dpf2(MiuixTokens.SLIDER_HEIGHT) / 2f);
+        final float start = selectorWidth / 2f;
+        final float travel = getMeasuredWidth() - selectorWidth;
+        final boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+        final boolean enabled = isEnabled();
+        final float fraction = Math.max(0f, Math.min(1f, position / travel));
+        final float x = start + (rtl ? 1f - fraction : fraction) * travel;
+        final float target = enabled && (pressed || isHovered()) ? 1f : 0f;
+        final long now = SystemClock.uptimeMillis();
+        final float step = miuixLastFrame == 0 ? 0f : (now - miuixLastFrame) / 150f;
+        miuixPress += Math.max(-step, Math.min(step, target - miuixPress));
+        miuixLastFrame = miuixPress == target ? 0 : now;
+        if (miuixLastFrame != 0) postInvalidateOnAnimation();
+        miuixPaint.setColor(InterfaceStyle.miuixSliderTrack(enabled, getThemedColor(Theme.key_player_progressBackground)));
+        canvas.drawRoundRect(start - r, y - r, start + travel + r, y + r, r, r, miuixPaint);
+        if (miuixPress > 0f) {
+            miuixPaint.setColor(Math.round(255f * .044f * miuixPress) << 24);
+            canvas.drawRoundRect(start - r, y - r, start + travel + r, y + r, r, r, miuixPaint);
+        }
+        int fill = InterfaceStyle.miuixSliderFill(enabled, themedOuterColor);
+        int thumb = InterfaceStyle.miuixSwitchColor(true, true, enabled, 0xffffffff);
+        miuixPaint.setColor(fill);
+        canvas.drawRoundRect((rtl ? x : start) - r, y - r, (rtl ? start + travel : x) + r, y + r, r, r, miuixPaint);
+        if (separatorsCount > 1) {
+            final int active = InterfaceStyle.miuixSliderPoint(true, thumb);
+            final int inactive = InterfaceStyle.miuixSliderPoint(false, fill);
+            final float pointRadius = r * 2f / MiuixTokens.SLIDER_POINT_DIVISOR;
+            for (int i = 0; i < separatorsCount; i++) {
+                float f = i / (separatorsCount - 1f);
+                miuixPaint.setColor(f <= fraction ? active : inactive);
+                canvas.drawCircle(start + (rtl ? 1f - f : f) * travel, y, pointRadius, miuixPaint);
+            }
+        }
+        miuixPaint.setColor(thumb);
+        float scale = 1f + (MiuixTokens.SLIDER_PRESSED_SCALE - 1f) * miuixPress;
+        canvas.drawCircle(x, y, r * MiuixTokens.SLIDER_THUMB_FRACTION * scale, miuixPaint);
+    }
+
     private void drawThumb(Canvas canvas, float x, float y, float scale, boolean material) {
         if (!material) {
             canvas.drawCircle(x, y, currentRadius * scale, outerPaint1);
@@ -576,8 +646,8 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
     private float timestampsAppearing = 0;
     private long lastTimestampsAppearingUpdate;
     private final float TIMESTAMP_GAP = 1f;
-    private static float[] tmpRadii;
-    private static Path tmpPath;
+    private final float[] tmpRadii = new float[8];
+    private final Path tmpPath = new Path();
 
     private int currentTimestamp = -1, lastTimestamp = -1;
     private StaticLayout[] timestampLabel;
@@ -700,9 +770,6 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
             float right = getMeasuredWidth() - selectorWidth / 2f;
             AndroidUtilities.rectTmp.set(rect);
             float halfGap = AndroidUtilities.dp(TIMESTAMP_GAP * timestampsAppearing) / 2f;
-            if (tmpPath == null) {
-                tmpPath = new Path();
-            }
             tmpPath.reset();
             float minDur = AndroidUtilities.dp(4) / (right - left);
             int start = -1, end = -1;
@@ -747,9 +814,6 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
                     AndroidUtilities.rectTmp.left = rect.left;
                 }
 
-                if (tmpRadii == null) {
-                    tmpRadii = new float[8];
-                }
                 if (i == start || last && AndroidUtilities.rectTmp.left >= rect.left) {
                     tmpRadii[0] = tmpRadii[1] = tmpRadii[6] = tmpRadii[7] = radius;
                     tmpRadii[2] = tmpRadii[3] = tmpRadii[4] = tmpRadii[5] = radius * 0.7f * timestampsAppearing;

@@ -6,6 +6,9 @@
 
 use std::collections::BTreeMap;
 
+#[path = "ios_theme_palette.rs"]
+mod palette;
+
 /// Maximum input bytes accepted from untrusted theme files (2 MiB).
 const MAX_THEME_BYTES: usize = 2 * 1024 * 1024;
 
@@ -25,45 +28,7 @@ struct ParsedWallpaper {
 /// Returns `true` when `raw` looks like a Telegram iOS `.tgios-theme` document
 /// (either YAML-like or JSON), and `false` for Android `.attheme` (`key=int`) files.
 pub fn is_ios_theme_content(raw: &str) -> bool {
-    let trimmed = raw.trim_start_matches('\u{feff}').trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_THEME_BYTES {
-        return false;
-    }
-
-    let mut has_ios_marker = false;
-    let mut equals_lines = 0usize;
-    let mut colon_lines = 0usize;
-
-    for line in trimmed.lines().take(80) {
-        let s = line.trim();
-        if s.is_empty() || s.starts_with('#') || s.starts_with("//") {
-            continue;
-        }
-        if s.contains("basedOn:")
-            || s.contains("\"basedOn\"")
-            || s.starts_with("chatList:")
-            || s.contains("\"chatList\"")
-            || s.starts_with("defaultWallpaper:")
-            || s.contains("\"defaultWallpaper\"")
-            || s.starts_with("inputPanel:")
-            || s.contains("\"inputPanel\"")
-            || s.starts_with("root:")
-            || s.contains("\"root\"")
-            || s.starts_with("actionSheet:")
-            || s.contains("\"actionSheet\"")
-            || s.starts_with("dark:")
-            || s.contains("\"dark\"")
-        {
-            has_ios_marker = true;
-        }
-        if s.contains(':') && !s.starts_with("http") {
-            colon_lines += 1;
-        } else if s.contains('=') {
-            equals_lines += 1;
-        }
-    }
-
-    has_ios_marker && colon_lines >= equals_lines
+    parse_flat_kv(raw).is_ok()
 }
 
 /// Parses hex colors in `#RGB`, `RGB`, `#ARGB`, `#RRGGBB`, `RRGGBB`, `#AARRGGBB`, `AARRGGBB`,
@@ -94,6 +59,9 @@ pub fn parse_ios_color(input: &str) -> Option<i32> {
         .or_else(|| s.strip_prefix("0X"))
         .unwrap_or(s);
 
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let argb: u32 = match hex.len() {
         3 => {
             let mut nibbles = [0u8; 3];
@@ -146,7 +114,8 @@ fn hex_val(b: u8) -> Option<u8> {
 }
 
 fn is_strict_hex_color(token: &str) -> bool {
-    let hex = token.strip_prefix('#').unwrap_or(token);
+    let rgb = token.split_once(':').map_or(token, |(color, _)| color);
+    let hex = rgb.strip_prefix('#').unwrap_or(rgb);
     (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| hex_val(b).is_some())
 }
 
@@ -207,90 +176,81 @@ fn build_wls_url(wp: &ParsedWallpaper) -> Option<String> {
 }
 
 /// Parses Telegram-iOS `chat.defaultWallpaper` matching `PresentationThemeCodable.swift`:
-/// - `"builtin"` -> `None`
+/// - "builtin" -> bundled wallpaper with the classic reference colors
 /// - `"RRGGBB"` / `"AARRGGBB"` -> solid color
 /// - `"c1 c2 [c3] [c4] [rotation] [motion] [blur]"` -> gradient
 /// - `"<slug> [c1] [intensity] [c2] [c3] [c4] [rotation] [motion] [blur]"` -> cloud/pattern wallpaper
 fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
-    let cleaned = raw.trim().trim_matches('"').trim_matches('\'').trim();
-    if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("builtin") {
+    let cleaned = unquote(raw);
+    let cleaned = if cleaned.eq_ignore_ascii_case("builtin") {
+        palette::WALLPAPERS[BaseTheme::Classic as usize]
+    } else {
+        cleaned
+    };
+    if cleaned.is_empty() || cleaned.len() > 512 {
         return None;
     }
 
-    // Direct single color (`#RGB`, `RRGGBB`, `AARRGGBB`, etc.).
-    if !cleaned.contains(' ') && parse_ios_color(cleaned).is_some() && !cleaned.contains('-') {
-        return Some(ParsedWallpaper {
-            slug: None,
-            color: parse_ios_color(cleaned),
-            gradient1: None,
-            gradient2: None,
-            gradient3: None,
-            intensity: None,
-            rotation: None,
-            blur: false,
-            motion: false,
-        });
-    }
-
-    // Preserve slugs containing `-` or `_`: only expand `-` when the whole input is pure hex colors/digits.
-    let owned_normalized;
-    let tokens: Vec<&str> = if cleaned.contains(' ') {
-        cleaned.split_whitespace().collect()
-    } else if cleaned
-        .split('-')
-        .all(|part| is_strict_hex_color(part) || part.parse::<i32>().is_ok())
-        && cleaned.contains('-')
-    {
-        owned_normalized = cleaned.replace('-', " ");
-        owned_normalized.split_whitespace().collect()
-    } else {
-        vec![cleaned]
-    };
-
-    let mut slug: Option<String> = None;
-    let mut colors: Vec<i32> = Vec::new();
-    let mut intensity: Option<i32> = None;
-    let mut rotation: Option<i32> = None;
+    // A dash can be part of a slug or a signed intensity. Only split pure
+    // colour runs, including the dash/tilde notation used in wallpaper links.
+    let mut slug = None;
+    let mut colors = Vec::with_capacity(4);
+    let mut numbers = Vec::with_capacity(2);
     let mut blur = false;
     let mut motion = false;
-
-    for (idx, tok) in tokens.iter().enumerate() {
-        if tok.eq_ignore_ascii_case("blur") {
+    for (index, token) in cleaned.split_whitespace().enumerate() {
+        if token.eq_ignore_ascii_case("blur") {
             blur = true;
-            continue;
-        }
-        if tok.eq_ignore_ascii_case("motion") {
+        } else if token.eq_ignore_ascii_case("motion") {
             motion = true;
-            continue;
-        }
-        // Telegram-iOS treats index 0 with len > 8 (and not a pure hex color) as a wallpaper slug.
-        if idx == 0 && tok.len() > 8 && !is_strict_hex_color(tok) {
-            slug = Some((*tok).to_string());
-            continue;
-        }
-        if is_strict_hex_color(tok) {
-            if let Some(c) = parse_ios_color(tok) {
-                colors.push(c);
-            }
-            continue;
-        }
-        if tok.len() <= 4 {
-            if let Ok(v) = tok.parse::<i32>() {
-                if slug.is_some() {
-                    if intensity.is_none() {
-                        intensity = Some(if (-100..=100).contains(&v) { v } else { 50 });
-                    } else if rotation.is_none() && (0..360).contains(&v) {
-                        rotation = Some(v);
-                    }
-                } else if rotation.is_none() && (0..360).contains(&v) {
-                    rotation = Some(v);
+        } else if token.split(['-', '~']).all(is_strict_hex_color) {
+            for stop in token.split(['-', '~']) {
+                if colors.len() == 4 {
+                    return None;
                 }
+                colors.push(parse_ios_color(stop)?);
             }
+        } else if index == 0 && cleaned == token && parse_ios_color(token).is_some() {
+            colors.push(parse_ios_color(token)?);
+        } else if index == 0 && token.len() > 3 {
+            if token.len() > 256
+                || !token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            {
+                return None;
+            }
+            slug = Some(token.to_owned());
+        } else {
+            if token.len() > 4 || numbers.len() == 2 {
+                return None;
+            }
+            numbers.push(token.parse::<i32>().ok()?);
         }
     }
-
-    if slug.is_none() && colors.is_empty() {
+    if slug.is_none()
+        && (colors.is_empty() || (colors.len() == 1 && cleaned.split_whitespace().count() > 1))
+    {
         return None;
+    }
+    // The Swift encoder omits intensity for linear wallpapers, while the
+    // decoder also accepts two numbers (intensity then rotation).
+    let (intensity, mut rotation) = if slug.is_some() {
+        let strength = numbers
+            .first()
+            .map(|&n| if (-100..=100).contains(&n) { n } else { 50 });
+        (strength, numbers.get(1).copied())
+    } else {
+        (None, numbers.last().copied())
+    };
+    if rotation.is_some_and(|n| !(0..360).contains(&n)) {
+        return None;
+    }
+
+    // Like AndroidUtilities.getWallpaperRotation(angle, false), convert Telegram's
+    // top-to-bottom zero to Android's bottom-to-top zero. Mesh gradients have no axis.
+    if colors.len() == 2 {
+        rotation = Some((rotation.unwrap_or(0) + 180) % 360);
     }
 
     Some(ParsedWallpaper {
@@ -306,115 +266,111 @@ fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
     })
 }
 
-/// Parses a YAML-like `.tgios-theme` (or simple JSON object) into flat dotted keys.
+/// Telegram's PresentationThemeCoder writes arrays as nested numeric keys.
+/// Accept the equivalent inline, YAML and JSON lists used by other editors too.
+const MAX_DEPTH: usize = 24;
+const MAX_FIELDS: usize = 8_192;
+const MAX_PATH: usize = 256;
+const MAX_VALUE: usize = 4_096;
+
+fn field_path(prefix: &str, key: &str) -> Result<String, String> {
+    if key.is_empty() || prefix.len() + key.len() + 1 > MAX_PATH {
+        return Err("Invalid theme key".into());
+    }
+    if prefix.is_empty() {
+        Ok(key.to_owned())
+    } else {
+        Ok(format!("{prefix}.{key}"))
+    }
+}
+
 fn parse_flat_kv(raw: &str) -> Result<BTreeMap<String, String>, String> {
-    let text = raw.trim_start_matches('\u{feff}');
-    if text.trim().is_empty() {
-        return Err("Empty theme content".to_string());
+    if raw.len() > MAX_THEME_BYTES {
+        return Err("Theme file exceeds maximum allowed size".into());
     }
-    if text.len() > MAX_THEME_BYTES {
-        return Err("Theme file exceeds maximum allowed size".to_string());
+    let text = raw.trim_start_matches('\u{feff}').trim_end();
+    if text.is_empty() || text.contains('\0') {
+        return Err("Empty or binary theme content".into());
     }
-
-    let first_char = text.trim_start().chars().next().unwrap_or('\0');
-    if first_char == '{' {
-        return parse_simple_json_kv(text.trim());
-    }
-
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    let mut stack: Vec<(usize, String)> = Vec::new();
-
-    for line in text.lines() {
-        let without_cr = line.trim_end_matches('\r');
-        let trimmed = without_cr.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
-            continue;
-        }
-        // Strip trailing inline comment only when preceded by whitespace and not inside quotes.
-        let clean = strip_inline_comment(without_cr);
-        let content = clean.trim();
-        if content.is_empty() {
-            continue;
-        }
-
-        let indent = clean
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .map(|c| if c == '\t' { 2 } else { 1 })
-            .sum::<usize>();
-
-        // YAML list entry under a key (e.g. `bgList:\n  - ffffff`)
-        if let Some(item) = content.strip_prefix("- ") {
-            if let Some((_, parent_key)) = stack.last() {
-                let list_val = item.trim().trim_matches('"').trim_matches('\'');
-                let entry = map.entry(parent_key.clone()).or_default();
-                if entry.is_empty() {
-                    entry.push_str(list_val);
-                } else {
-                    entry.push(',');
-                    entry.push_str(list_val);
-                }
+    let mut map = BTreeMap::<String, String>::new();
+    if text.trim_start().starts_with('{') {
+        let parsed =
+            serde_json::from_str::<serde_json::Value>(text).map_err(|_| "Malformed JSON theme")?;
+        flatten_json(&parsed, "", 0, &mut map)?;
+    } else {
+        let mut stack: Vec<(usize, String)> = Vec::new();
+        for line in text.lines() {
+            let content = line.trim_start();
+            if content.is_empty() || content.starts_with('#') || content.starts_with("//") {
+                continue;
             }
-            continue;
-        }
-
-        let Some((raw_k, raw_v)) = content.split_once(':') else {
-            continue;
-        };
-        let key = raw_k.trim().trim_matches('"').trim_matches('\'');
-        if key.is_empty() {
-            continue;
-        }
-        let val = raw_v.trim().trim_matches('"').trim_matches('\'').trim();
-
-        while let Some((prev_indent, _)) = stack.last() {
-            if *prev_indent >= indent {
+            let indent = line[..line.len() - content.len()]
+                .bytes()
+                .map(|b| if b == b'\t' { 2 } else { 1 })
+                .sum::<usize>();
+            while stack.last().is_some_and(|(level, _)| *level >= indent) {
                 stack.pop();
+            }
+            if stack.len() > MAX_DEPTH || map.len() >= MAX_FIELDS || content.len() > MAX_VALUE {
+                return Err("Theme nesting or field limit exceeded".into());
+            }
+            let content = strip_inline_comment(content).trim_end();
+            let prefix = stack.last().map_or("", |(_, name)| name.as_str());
+            if let Some(item) = content.strip_prefix("- ") {
+                if !prefix.is_empty() {
+                    let list = map.entry(prefix.to_owned()).or_default();
+                    if list.len() + item.len() + 1 > MAX_VALUE {
+                        return Err("Theme array too long".into());
+                    }
+                    if !list.is_empty() {
+                        list.push(',');
+                    }
+                    list.push_str(unquote(item));
+                }
+                continue;
+            }
+            let Some((key, value)) = content.split_once(':') else {
+                continue;
+            };
+            let path = field_path(prefix, unquote(key))?;
+            let value = unquote(value);
+            if value.is_empty() {
+                stack.push((indent, path));
             } else {
-                break;
+                let value = value
+                    .strip_prefix('[')
+                    .and_then(|v| v.strip_suffix(']'))
+                    .unwrap_or(value);
+                map.insert(path, value.to_owned());
             }
         }
-
-        let full_key = if stack.is_empty() {
-            key.to_string()
-        } else {
-            let mut parts: Vec<&str> = stack.iter().map(|(_, s)| s.as_str()).collect();
-            parts.push(key);
-            parts.join(".")
-        };
-
-        if val.is_empty() {
-            stack.push((indent, key.to_string()));
-        } else {
-            let normalized = if val.starts_with('[') && val.ends_with(']') {
-                val[1..val.len() - 1]
-                    .split(',')
-                    .map(|p| p.trim().trim_matches('"').trim_matches('\''))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            } else {
-                val.to_string()
-            };
-            map.insert(full_key, normalized);
-        }
     }
-
-    if map.is_empty() {
-        return Err("No valid key-value entries found in .tgios-theme".to_string());
+    normalize_keys(&mut map);
+    if !has_theme_fields(&map) {
+        return Err("No supported Telegram theme fields".into());
     }
     Ok(map)
 }
 
+fn unquote(value: &str) -> &str {
+    value.trim().trim_matches(['"', '\'']).trim()
+}
+
 fn strip_inline_comment(line: &str) -> &str {
-    let mut in_single = false;
-    let mut in_double = false;
-    let bytes = line.as_bytes();
-    for i in 0..bytes.len() {
-        match bytes[i] {
-            b'\'' if !in_double => in_single = !in_single,
-            b'"' if !in_single => in_double = !in_double,
-            b'#' if !in_single && !in_double && i > 0 && bytes[i - 1].is_ascii_whitespace() => {
-                return &line[..i];
+    let mut quote = None;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' | '\'' if quote.is_none() => quote = Some(c),
+            _ if quote == Some(c) => quote = None,
+            '#' if quote.is_none() && i > 0 && line.as_bytes()[i - 1].is_ascii_whitespace() => {
+                // A leading # can also introduce a hex colour or a gradient stop.
+                let token = line[i..].split_whitespace().next().unwrap_or("");
+                let token = token.trim_end_matches([',', ']']);
+                if !token.split(['-', '~']).all(is_strict_hex_color)
+                    && parse_ios_color(token).is_none()
+                {
+                    return &line[..i];
+                }
             }
             _ => {}
         }
@@ -422,1212 +378,621 @@ fn strip_inline_comment(line: &str) -> &str {
     line
 }
 
-/// Minimal brace/string-aware JSON flattener so JSON-encoded `.tgios-theme` files also parse cleanly.
-fn parse_simple_json_kv(json: &str) -> Result<BTreeMap<String, String>, String> {
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    let chars: Vec<char> = json.chars().collect();
-    let mut pos = 0usize;
-
-    fn skip_ws(chars: &[char], pos: &mut usize) {
-        while *pos < chars.len() && chars[*pos].is_whitespace() {
-            *pos += 1;
+fn flatten_json(
+    value: &serde_json::Value,
+    path: &str,
+    depth: usize,
+    map: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    use serde_json::Value;
+    if depth > MAX_DEPTH || map.len() >= MAX_FIELDS {
+        return Err("Theme nesting or field limit exceeded".into());
+    }
+    match value {
+        Value::Object(fields) => {
+            for (key, child) in fields {
+                flatten_json(child, &field_path(path, key)?, depth + 1, map)?;
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                flatten_json(item, &field_path(path, &index.to_string())?, depth + 1, map)?;
+            }
+        }
+        Value::Null => {}
+        _ => {
+            let scalar = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned);
+            if scalar.len() > MAX_VALUE {
+                return Err("Theme value too long".into());
+            }
+            map.insert(path.to_owned(), scalar);
         }
     }
-
-    fn read_str(chars: &[char], pos: &mut usize) -> Option<String> {
-        skip_ws(chars, pos);
-        if chars.get(*pos) != Some(&'"') {
-            return None;
-        }
-        *pos += 1;
-        let mut out = String::new();
-        while *pos < chars.len() {
-            let c = chars[*pos];
-            *pos += 1;
-            if c == '\\' && *pos < chars.len() {
-                let esc = chars[*pos];
-                *pos += 1;
-                match esc {
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    _ => out.push(esc),
-                }
-            } else if c == '"' {
-                return Some(out);
-            } else {
-                out.push(c);
-            }
-        }
-        None
-    }
-
-    fn read_object(
-        chars: &[char],
-        pos: &mut usize,
-        prefix: &str,
-        out: &mut BTreeMap<String, String>,
-    ) -> Result<(), String> {
-        skip_ws(chars, pos);
-        if chars.get(*pos) != Some(&'{') {
-            return Err("Expected '{' in JSON theme".to_string());
-        }
-        *pos += 1;
-        loop {
-            skip_ws(chars, pos);
-            if *pos >= chars.len() {
-                return Err("Unexpected end of JSON object".to_string());
-            }
-            if chars[*pos] == '}' {
-                *pos += 1;
-                return Ok(());
-            }
-            let key = read_str(chars, pos).ok_or_else(|| "Expected string key in JSON".to_string())?;
-            skip_ws(chars, pos);
-            if chars.get(*pos) != Some(&':') {
-                return Err("Expected ':' after JSON key".to_string());
-            }
-            *pos += 1;
-            skip_ws(chars, pos);
-            let full_key = if prefix.is_empty() {
-                key
-            } else {
-                format!("{prefix}.{key}")
-            };
-            match chars.get(*pos).copied() {
-                Some('{') => read_object(chars, pos, &full_key, out)?,
-                Some('[') => {
-                    *pos += 1;
-                    let mut items = Vec::new();
-                    loop {
-                        skip_ws(chars, pos);
-                        if chars.get(*pos) == Some(&']') {
-                            *pos += 1;
-                            break;
-                        }
-                        if let Some(s) = read_str(chars, pos) {
-                            items.push(s);
-                        } else {
-                            let start = *pos;
-                            while *pos < chars.len()
-                                && chars[*pos] != ','
-                                && chars[*pos] != ']'
-                            {
-                                *pos += 1;
-                            }
-                            items.push(chars[start..*pos].iter().collect::<String>().trim().to_string());
-                        }
-                        skip_ws(chars, pos);
-                        if chars.get(*pos) == Some(&',') {
-                            *pos += 1;
-                        }
-                    }
-                    out.insert(full_key, items.join(","));
-                }
-                Some('"') => {
-                    let s = read_str(chars, pos).ok_or_else(|| "Unterminated JSON string".to_string())?;
-                    out.insert(full_key, s);
-                }
-                Some(_) => {
-                    let start = *pos;
-                    while *pos < chars.len()
-                        && chars[*pos] != ','
-                        && chars[*pos] != '}'
-                    {
-                        *pos += 1;
-                    }
-                    let prim: String = chars[start..*pos].iter().collect();
-                    out.insert(full_key, prim.trim().to_string());
-                }
-                None => return Err("Unexpected EOF in JSON value".to_string()),
-            }
-            skip_ws(chars, pos);
-            if chars.get(*pos) == Some(&',') {
-                *pos += 1;
-            }
-        }
-    }
-
-    read_object(&chars, &mut pos, "", &mut map)?;
-    if map.is_empty() {
-        return Err("Empty JSON theme object".to_string());
-    }
-    Ok(map)
+    Ok(())
 }
 
-fn determine_is_dark(kv: &BTreeMap<String, String>) -> bool {
-    if let Some(d) = kv.get("dark") {
-        let lower = d.trim().to_ascii_lowercase();
-        if lower == "true" || lower == "1" || lower == "yes" {
-            return true;
-        }
-        if lower == "false" || lower == "0" || lower == "no" {
-            return false;
-        }
+fn explicit_dark(kv: &BTreeMap<String, String>) -> Option<bool> {
+    match kv.get("dark")?.trim().to_ascii_lowercase().as_str() {
+        "true" | "yes" | "1" => Some(true),
+        "false" | "no" | "0" => Some(false),
+        _ => None,
     }
-    if let Some(base) = kv.get("basedOn") {
-        let lower = base.trim().to_ascii_lowercase();
-        if lower.contains("night") || lower.contains("dark") {
-            return true;
-        }
-        if lower.contains("day") || lower.contains("classic") || lower.contains("light") {
-            return false;
-        }
-    }
-    false
 }
 
-/// Seeds full Android fallback palette matching Telegram-iOS Day/Dark defaults
-/// so partial `.tgios-theme` files never produce invisible text or black holes.
-fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
-    let mut out = BTreeMap::new();
-    let entries: &[(&'static str, i32)] = if is_dark {
-        &[
-            ("windowBackgroundWhite", 0xFF1C_1C1Du32 as i32),
-            ("windowBackgroundGray", 0xFF00_0000u32 as i32),
-            ("windowBackgroundWhiteBlackText", 0xFFFF_FFFFu32 as i32),
-            ("windowBackgroundWhiteGrayText", 0xFF98_989Eu32 as i32),
-            ("windowBackgroundWhiteGrayText2", 0xFF98_989Eu32 as i32),
-            ("windowBackgroundWhiteGrayText4", 0xFF8D_8E93u32 as i32),
-            ("windowBackgroundWhiteGrayIcon", 0xFF8D_8E93u32 as i32),
-            ("windowBackgroundWhiteBlueText", 0xFF3E_A6FFu32 as i32),
-            ("windowBackgroundWhiteBlueText4", 0xFF3E_A6FFu32 as i32),
-            ("windowBackgroundWhiteBlueHeader", 0xFF3E_A6FFu32 as i32),
-            ("windowBackgroundWhiteBlueIcon", 0xFF3E_A6FFu32 as i32),
-            ("windowBackgroundWhiteLinkText", 0xFF3E_A6FFu32 as i32),
-            ("windowBackgroundWhiteRedText", 0xFFEC_5B5Bu32 as i32),
-            ("text_RedRegular", 0xFFEC_5B5Bu32 as i32),
-            ("divider", 0x8C54_5458u32 as i32),
-            ("actionBarDefault", 0xFF14_1414u32 as i32),
-            ("actionBarDefaultTitle", 0xFFFF_FFFFu32 as i32),
-            ("actionBarDefaultSubtitle", 0xFF8D_8E93u32 as i32),
-            ("actionBarDefaultIcon", 0xFFFF_FFFFu32 as i32),
-            ("actionBarDefaultSearch", 0xFFFF_FFFFu32 as i32),
-            ("actionBarDefaultSearchPlaceholder", 0xFF8D_8E93u32 as i32),
-            ("actionBarTabActiveText", 0xFF3E_A6FFu32 as i32),
-            ("actionBarTabUnactiveText", 0xFF8D_8E93u32 as i32),
-            ("actionBarTabLine", 0xFF3E_A6FFu32 as i32),
-            ("profile_title", 0xFFFF_FFFFu32 as i32),
-            ("chats_name", 0xFFFF_FFFFu32 as i32),
-            ("chats_secretName", 0xFF3F_BF6Du32 as i32),
-            ("chats_message", 0xFF8D_8E93u32 as i32),
-            ("chats_nameMessage", 0xFFEB_EBF5u32 as i32),
-            ("chats_date", 0xFF8D_8E93u32 as i32),
-            ("chats_draft", 0xFFFF_453Au32 as i32),
-            ("chats_sentCheck", 0xFF3E_A6FFu32 as i32),
-            ("chats_sentReadCheck", 0xFF3E_A6FFu32 as i32),
-            ("chats_sentClock", 0xFF8D_8E93u32 as i32),
-            ("chats_muteIcon", 0xFF6E_6E73u32 as i32),
-            ("chats_pinnedIcon", 0xFF8D_8E93u32 as i32),
-            ("chats_unreadCounter", 0xFF3E_A6FFu32 as i32),
-            ("chats_unreadCounterText", 0xFFFF_FFFFu32 as i32),
-            ("chats_unreadCounterMuted", 0xFF5A_5A5Eu32 as i32),
-            ("chats_onlineCircle", 0xFF30_D158u32 as i32),
-            ("chats_verifiedBackground", 0xFF3E_A6FFu32 as i32),
-            ("chats_verifiedCheck", 0xFFFF_FFFFu32 as i32),
-            ("chats_actionBackground", 0xFF3E_A6FFu32 as i32),
-            ("chats_actionIcon", 0xFFFF_FFFFu32 as i32),
-            ("chats_pinnedOverlay", 0xFF1F_1F22u32 as i32),
-            ("chat_wallpaper", 0xFF0E_0F11u32 as i32),
-            ("chat_inBubble", 0xFF1F_1F22u32 as i32),
-            ("chat_inBubbleSelected", 0xFF2B_2B30u32 as i32),
-            ("chat_inBubbleShadow", 0x0000_0000u32 as i32),
-            ("chat_outBubble", 0xFF2B_5278u32 as i32),
-            ("chat_outBubbleSelected", 0xFF35_6492u32 as i32),
-            ("chat_outBubbleShadow", 0x0000_0000u32 as i32),
-            ("chat_messageTextIn", 0xFFFF_FFFFu32 as i32),
-            ("chat_messageTextOut", 0xFFFF_FFFFu32 as i32),
-            ("chat_messageLinkIn", 0xFF5E_B5F7u32 as i32),
-            ("chat_messageLinkOut", 0xFF9E_D0FFu32 as i32),
-            ("chat_inTimeText", 0xFF8D_8E93u32 as i32),
-            ("chat_outTimeText", 0xC0FF_FFFFu32 as i32),
-            ("chat_outSentCheck", 0xFFFF_FFFFu32 as i32),
-            ("chat_outSentCheckRead", 0xFFFF_FFFFu32 as i32),
-            ("chat_outSentClock", 0xB3FF_FFFFu32 as i32),
-            ("chat_inReplyLine", 0xFF5E_B5F7u32 as i32),
-            ("chat_outReplyLine", 0xFFFF_FFFFu32 as i32),
-            ("chat_inReplyNameText", 0xFF5E_B5F7u32 as i32),
-            ("chat_outReplyNameText", 0xFFFF_FFFFu32 as i32),
-            ("chat_serviceBackground", 0x8000_0000u32 as i32),
-            ("chat_serviceText", 0xFFFF_FFFFu32 as i32),
-            ("chat_serviceLink", 0xFF5E_B5F7u32 as i32),
-            ("chat_unreadMessagesStartBackground", 0xFF1C_1C1Du32 as i32),
-            ("chat_unreadMessagesStartText", 0xFFFF_FFFFu32 as i32),
-            ("chat_messagePanelBackground", 0xFF14_1414u32 as i32),
-            ("chat_messagePanelText", 0xFFFF_FFFFu32 as i32),
-            ("chat_messagePanelHint", 0xFF8D_8E93u32 as i32),
-            ("chat_messagePanelIcons", 0xFF8D_8E93u32 as i32),
-            ("chat_messagePanelSend", 0xFF3E_A6FFu32 as i32),
-            ("chat_messagePanelShadow", 0x4400_0000u32 as i32),
-            ("dialogBackground", 0xFF1C_1C1Du32 as i32),
-            ("dialogTextBlack", 0xFFFF_FFFFu32 as i32),
-            ("dialogTextGray2", 0xFF98_989Eu32 as i32),
-            ("dialogButton", 0xFF3E_A6FFu32 as i32),
-            ("dialogTextRed", 0xFFEC_5B5Bu32 as i32),
-            ("dialogSearchBackground", 0xFF2C_2C2Eu32 as i32),
-            ("dialogSearchText", 0xFFFF_FFFFu32 as i32),
-            ("switchTrack", 0xFF39_393Du32 as i32),
-            ("switchTrackChecked", 0xFF30_D158u32 as i32),
-            ("featuredStickers_addButton", 0xFF3E_A6FFu32 as i32),
-            ("featuredStickers_buttonText", 0xFFFF_FFFFu32 as i32),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BaseTheme {
+    Classic,
+    Day,
+    Night,
+    NightTinted,
+}
+
+impl BaseTheme {
+    fn from_fields(kv: &BTreeMap<String, String>) -> Option<Self> {
+        match kv.get("basedOn")?.trim().to_ascii_lowercase().as_str() {
+            "day" | "light" => Some(Self::Day),
+            "classic" | "dayclassic" => Some(Self::Classic),
+            "night" | "dark" | "neutralnight" => Some(Self::Night),
+            "nighttinted" | "nightaccent" | "tintednight" => Some(Self::NightTinted),
+            _ => None,
+        }
+    }
+
+    fn is_dark(self) -> bool {
+        matches!(self, Self::Night | Self::NightTinted)
+    }
+}
+
+type Fields = BTreeMap<String, String>;
+type AndroidColors = BTreeMap<&'static str, i32>;
+
+// Normalize pre-v2 input field names and older editor spellings once. A native
+// CodingKey wins regardless of the order in which the two names occurred.
+fn normalize_keys(fields: &mut Fields) {
+    let mut aliases = Vec::new();
+    for key in fields.keys() {
+        let canonical = match key.as_str() {
+            "wallpaper" => "chat.defaultWallpaper".to_owned(),
+            "chat.inputPanel.inputText"
+            | "chat.inputPanel.inputPlaceholder"
+            | "chat.inputPanel.inputControl"
+            | "chat.inputPanel.panelControl" => format!("{key}_v2"),
+            _ if key.contains(".withWallpaper.") => key.replace(".withWallpaper.", ".withWp."),
+            _ if key.contains(".withoutWallpaper.") => {
+                key.replace(".withoutWallpaper.", ".withoutWp.")
+            }
+            _ => continue,
+        };
+        aliases.push((key.clone(), canonical));
+    }
+    for (alias, canonical) in aliases {
+        if let Some(value) = fields.remove(&alias) {
+            fields.entry(canonical).or_insert(value);
+        }
+    }
+}
+
+fn has_theme_fields(kv: &Fields) -> bool {
+    explicit_dark(kv).is_some()
+        || BaseTheme::from_fields(kv).is_some()
+        || wallpaper_override(kv).is_some()
+        || kv.iter().any(|(key, value)| {
+            if key == "chat.animateMessageColors" {
+                return matches!(value.as_str(), "true" | "false");
+            }
+            if let Some((prefix, _)) = key.split_once(".bgList") {
+                return matches!(
+                    prefix,
+                    "chat.message.incoming.bubble.withWp"
+                        | "chat.message.incoming.bubble.withoutWp"
+                        | "chat.message.outgoing.bubble.withWp"
+                        | "chat.message.outgoing.bubble.withoutWp"
+                ) && color_list(kv, &format!("{prefix}.bgList")).is_some();
+            }
+            palette::COLORS
+                .binary_search_by_key(&key.as_str(), |&(name, _)| name)
+                .is_ok()
+                && parse_ios_color(value).is_some()
+        })
+}
+
+fn base_theme(kv: &Fields) -> BaseTheme {
+    // Swift decodes the reference independently of the dark appearance flag.
+    if let Some(base) = BaseTheme::from_fields(kv) {
+        return base;
+    }
+    let dark = explicit_dark(kv).unwrap_or_else(|| {
+        [
+            "chatList.bg",
+            "list.itemBlocksBg",
+            "list.plainBg",
+            "list.blocksBg",
+            "root.navBar.opaqueBackground",
         ]
+        .iter()
+        .filter_map(|key| parse_ios_color(kv.get(*key)?))
+        .find(|&color| (color as u32) >> 24 >= 0xc0)
+        .is_some_and(|color| relative_luminance(color) < 0.18)
+    });
+    if dark {
+        BaseTheme::Night
     } else {
-        &[
-            ("windowBackgroundWhite", 0xFFFF_FFFFu32 as i32),
-            ("windowBackgroundGray", 0xFFEF_EFF4u32 as i32),
-            ("windowBackgroundWhiteBlackText", 0xFF00_0000u32 as i32),
-            ("windowBackgroundWhiteGrayText", 0xFF8E_8E93u32 as i32),
-            ("windowBackgroundWhiteGrayText2", 0xFF8E_8E93u32 as i32),
-            ("windowBackgroundWhiteGrayText4", 0xFF8E_8E93u32 as i32),
-            ("windowBackgroundWhiteGrayIcon", 0xFF8E_8E93u32 as i32),
-            ("windowBackgroundWhiteBlueText", 0xFF00_7AFFu32 as i32),
-            ("windowBackgroundWhiteBlueText4", 0xFF00_7AFFu32 as i32),
-            ("windowBackgroundWhiteBlueHeader", 0xFF00_7AFFu32 as i32),
-            ("windowBackgroundWhiteBlueIcon", 0xFF00_7AFFu32 as i32),
-            ("windowBackgroundWhiteLinkText", 0xFF00_4BADu32 as i32),
-            ("windowBackgroundWhiteRedText", 0xFFFF_3824u32 as i32),
-            ("text_RedRegular", 0xFFFF_3824u32 as i32),
-            ("divider", 0xFFC8_C7CCu32 as i32),
-            ("actionBarDefault", 0xFFF7_F7F7u32 as i32),
-            ("actionBarDefaultTitle", 0xFF00_0000u32 as i32),
-            ("actionBarDefaultSubtitle", 0xFF8E_8E93u32 as i32),
-            ("actionBarDefaultIcon", 0xFF00_7AFFu32 as i32),
-            ("actionBarDefaultSearch", 0xFF00_0000u32 as i32),
-            ("actionBarDefaultSearchPlaceholder", 0xFF8E_8E93u32 as i32),
-            ("actionBarTabActiveText", 0xFF00_7AFFu32 as i32),
-            ("actionBarTabUnactiveText", 0xFF8E_8E93u32 as i32),
-            ("actionBarTabLine", 0xFF00_7AFFu32 as i32),
-            ("profile_title", 0xFF00_0000u32 as i32),
-            ("chats_name", 0xFF00_0000u32 as i32),
-            ("chats_secretName", 0xFF00_A700u32 as i32),
-            ("chats_message", 0xFF8E_8E93u32 as i32),
-            ("chats_nameMessage", 0xFF00_0000u32 as i32),
-            ("chats_date", 0xFF8E_8E93u32 as i32),
-            ("chats_draft", 0xFFFF_3B30u32 as i32),
-            ("chats_sentCheck", 0xFF00_7AFFu32 as i32),
-            ("chats_sentReadCheck", 0xFF00_7AFFu32 as i32),
-            ("chats_sentClock", 0xFF8E_8E93u32 as i32),
-            ("chats_muteIcon", 0xFFA7_A7ADu32 as i32),
-            ("chats_pinnedIcon", 0xFFA7_A7ADu32 as i32),
-            ("chats_unreadCounter", 0xFF00_7AFFu32 as i32),
-            ("chats_unreadCounterText", 0xFFFF_FFFFu32 as i32),
-            ("chats_unreadCounterMuted", 0xFFB6_B6BBu32 as i32),
-            ("chats_onlineCircle", 0xFF34_C759u32 as i32),
-            ("chats_verifiedBackground", 0xFF00_7AFFu32 as i32),
-            ("chats_verifiedCheck", 0xFFFF_FFFFu32 as i32),
-            ("chats_actionBackground", 0xFF00_7AFFu32 as i32),
-            ("chats_actionIcon", 0xFFFF_FFFFu32 as i32),
-            ("chats_pinnedOverlay", 0xFFF7_F7F7u32 as i32),
-            ("chat_wallpaper", 0xFFDB_DDBBu32 as i32),
-            ("chat_inBubble", 0xFFFF_FFFFu32 as i32),
-            ("chat_inBubbleSelected", 0xFFD9_E8FFu32 as i32),
-            ("chat_inBubbleShadow", 0x1E00_0000u32 as i32),
-            ("chat_outBubble", 0xFFE1_FFC7u32 as i32),
-            ("chat_outBubbleSelected", 0xFFC5_F2A5u32 as i32),
-            ("chat_outBubbleShadow", 0x1E00_0000u32 as i32),
-            ("chat_messageTextIn", 0xFF00_0000u32 as i32),
-            ("chat_messageTextOut", 0xFF00_0000u32 as i32),
-            ("chat_messageLinkIn", 0xFF00_4BADu32 as i32),
-            ("chat_messageLinkOut", 0xFF00_4BADu32 as i32),
-            ("chat_inTimeText", 0xFF8E_8E93u32 as i32),
-            ("chat_outTimeText", 0xFF53_9F4Eu32 as i32),
-            ("chat_outSentCheck", 0xFF42_B72Au32 as i32),
-            ("chat_outSentCheckRead", 0xFF42_B72Au32 as i32),
-            ("chat_outSentClock", 0xFF53_9F4Eu32 as i32),
-            ("chat_inReplyLine", 0xFF00_7AFFu32 as i32),
-            ("chat_outReplyLine", 0xFF42_B72Au32 as i32),
-            ("chat_inReplyNameText", 0xFF00_7AFFu32 as i32),
-            ("chat_outReplyNameText", 0xFF42_B72Au32 as i32),
-            ("chat_serviceBackground", 0x6600_0000u32 as i32),
-            ("chat_serviceText", 0xFFFF_FFFFu32 as i32),
-            ("chat_serviceLink", 0xFFFF_FFFFu32 as i32),
-            ("chat_unreadMessagesStartBackground", 0xFFFF_FFFFu32 as i32),
-            ("chat_unreadMessagesStartText", 0xFF00_0000u32 as i32),
-            ("chat_messagePanelBackground", 0xFFDD_DFD7u32 as i32),
-            ("chat_messagePanelText", 0xFF00_0000u32 as i32),
-            ("chat_messagePanelHint", 0xFF8E_8E93u32 as i32),
-            ("chat_messagePanelIcons", 0xFF8E_8E93u32 as i32),
-            ("chat_messagePanelSend", 0xFF00_7AFFu32 as i32),
-            ("chat_messagePanelShadow", 0x2200_0000u32 as i32),
-            ("dialogBackground", 0xFFFF_FFFFu32 as i32),
-            ("dialogTextBlack", 0xFF00_0000u32 as i32),
-            ("dialogTextGray2", 0xFF8E_8E93u32 as i32),
-            ("dialogButton", 0xFF00_7AFFu32 as i32),
-            ("dialogTextRed", 0xFFFF_3824u32 as i32),
-            ("dialogSearchBackground", 0xFFE9_E9EEu32 as i32),
-            ("dialogSearchText", 0xFF00_0000u32 as i32),
-            ("switchTrack", 0xFFE5_E5EAu32 as i32),
-            ("switchTrackChecked", 0xFF34_C759u32 as i32),
-            ("featuredStickers_addButton", 0xFF00_7AFFu32 as i32),
-            ("featuredStickers_buttonText", 0xFFFF_FFFFu32 as i32),
-        ]
-    };
-    for &(k, v) in entries {
-        out.insert(k, v);
+        BaseTheme::Classic
     }
-    out
 }
 
-fn first_color(kv: &BTreeMap<String, String>, keys: &[&str]) -> Option<i32> {
-    for &k in keys {
-        if let Some(raw) = kv.get(k) {
-            if let Some(c) = parse_ios_color(raw) {
-                return Some(c);
+struct Palette<'a> {
+    // These paths are generated from Swift CodingKeys, not the (sometimes
+    // different) internal property names of PresentationTheme.
+    colors: BTreeMap<&'static str, i32>,
+    fields: &'a Fields,
+}
+
+impl<'a> Palette<'a> {
+    fn new(base: BaseTheme, fields: &'a Fields) -> Self {
+        let mut colors: BTreeMap<_, _> = palette::COLORS
+            .iter()
+            .map(|&(name, defaults)| (name, defaults[base as usize] as i32))
+            .collect();
+        let explicit = |key: &str| fields.get(key).and_then(|s| parse_ios_color(s));
+        // PresentationThemeDecodingContainer looks in the source document
+        // for a fallback path *before* consulting the reference theme.
+        for &(key, fallback) in palette::FALLBACKS {
+            if let Some(value) = explicit(fallback) {
+                colors.insert(key, value);
             }
-            // Handle comma-separated color list (e.g. `bgList`), taking first color.
-            if let Some(first) = raw.split(',').next() {
-                if let Some(c) = parse_ios_color(first) {
-                    return Some(c);
-                }
+        }
+        for (name, color) in &mut colors {
+            if let Some(value) = explicit(name) {
+                *color = value;
             }
+        }
+        Self { colors, fields }
+    }
+
+    fn explicit(&self, name: &str) -> Option<i32> {
+        self.fields.get(name).and_then(|s| parse_ios_color(s))
+    }
+
+    fn color(&self, name: &str) -> i32 {
+        self.colors[name]
+    }
+
+    // Android sometimes has a single surface where iOS offers translucent
+    // and opaque alternatives. Prefer an explicit match over either default.
+    fn pick(&self, names: &[&str]) -> i32 {
+        names
+            .iter()
+            .find_map(|name| self.explicit(name))
+            .unwrap_or_else(|| self.color(names[0]))
+    }
+}
+
+// Check the entire array. A missing or invalid stop must not shift every
+// following color, or splice stops from a different wallpaper variant.
+fn color_list(kv: &Fields, path: &str) -> Option<Vec<i32>> {
+    let mut colors = Vec::with_capacity(4);
+    if let Some(raw) = kv.get(path) {
+        for value in raw.split(',') {
+            if colors.len() == 4 {
+                return None;
+            }
+            colors.push(parse_ios_color(value)?);
+        }
+    } else {
+        let prefix = format!("{path}.");
+        for (key, value) in kv.range(prefix.clone()..) {
+            let Some(index) = key.strip_prefix(&prefix) else {
+                break;
+            };
+            if colors.len() == 4 || index != colors.len().to_string() {
+                return None;
+            }
+            colors.push(parse_ios_color(value)?);
+        }
+    }
+    (!colors.is_empty()).then_some(colors)
+}
+
+fn wallpaper_override(kv: &Fields) -> Option<ParsedWallpaper> {
+    kv.get("chat.defaultWallpaper")
+        .and_then(|s| parse_wallpaper_value(s))
+}
+
+fn apply_wallpaper(out: &mut AndroidColors, wp: &ParsedWallpaper) -> Option<String> {
+    if let Some(link) = build_wls_url(wp) {
+        return Some(link);
+    }
+    for (name, value) in [
+        ("chat_wallpaper", wp.color),
+        ("chat_wallpaper_gradient_to", wp.gradient1),
+        ("key_chat_wallpaper_gradient_to2", wp.gradient2),
+        ("key_chat_wallpaper_gradient_to3", wp.gradient3),
+        ("chat_wallpaper_gradient_rotation", wp.rotation),
+    ] {
+        if let Some(value) = value {
+            out.insert(name, value);
         }
     }
     None
 }
 
-fn apply_color(
-    out: &mut BTreeMap<&'static str, i32>,
-    kv: &BTreeMap<String, String>,
-    ios_keys: &[&str],
-    android_keys: &[&'static str],
-) {
-    if let Some(c) = first_color(kv, ios_keys) {
-        for &ak in android_keys {
-            out.insert(ak, c);
+// The right-hand side uses serialized .attheme names from ThemeColors.java.
+// Order in a source group is the preference for a shared Android color.
+#[rustfmt::skip]
+static MAPPING: &[(&[&str], &[&str])] = &[
+    (&["root.navBar.primaryText"], &["actionBarDefaultTitle", "actionBarDefaultArchivedTitle", "profile_title", "chat_topPanelTitle"]),
+    (&["root.navBar.secondaryText"], &["actionBarDefaultSubtitle", "profile_status", "chat_topPanelMessage", "actionBarTabUnactiveText", "profile_tabText"]),
+    (&["root.navBar.button", "root.navBar.control"], &["actionBarDefaultIcon", "actionBarDefaultArchivedIcon", "chat_topPanelClose", "chat_replyPanelClose"]),
+    (&["root.navBar.accentText"], &["actionBarTabActiveText", "actionBarTabLine", "profile_tabSelectedText", "profile_tabSelectedLine", "chat_topPanelLine", "chat_replyPanelLine", "chat_replyPanelName"]),
+    (&["root.searchBar.inputText"], &["actionBarDefaultSearch", "dialogSearchText"]),
+    (&["root.searchBar.inputPlaceholderText"], &["actionBarDefaultSearchPlaceholder", "dialogSearchHint"]),
+    (&["root.searchBar.inputFill"], &["dialogSearchBackground"]),
+    (&["root.searchBar.inputIcon"], &["dialogSearchIcon"]),
+    (&["root.tabBar.badgeBackground"], &["chats_tabUnreadActiveBackground"]),
+    (&["list.primaryText"], &["windowBackgroundWhiteBlackText"]),
+    (&["list.secondaryText"], &["windowBackgroundWhiteGrayText", "windowBackgroundWhiteGrayText2", "key_graySectionText"]),
+    (&["list.disabledText"], &["windowBackgroundWhiteGrayText4"]),
+    (&["list.accent"], &["windowBackgroundWhiteBlueText", "windowBackgroundWhiteBlueText2", "windowBackgroundWhiteBlueText3", "windowBackgroundWhiteBlueText4", "windowBackgroundWhiteBlueText5", "windowBackgroundWhiteBlueText6", "windowBackgroundWhiteBlueText7", "windowBackgroundWhiteBlueButton", "windowBackgroundChecked", "windowBackgroundWhiteBlueIcon", "windowBackgroundWhiteLinkText", "windowBackgroundWhiteValueText", "dialogTextBlue", "dialogTextBlue2", "dialogFloatingButton", "dialogCheckboxSquareBackground", "checkboxSquareBackground", "switch2TrackChecked", "featuredStickers_addButton", "featuredStickers_addButton2", "featuredStickers_addButtonPressed", "chats_actionBackground", "chats_actionPressedBackground", "radioBackgroundChecked", "player_progress", "profile_verifiedBackground"]),
+    (&["list.itemHighlightedBg", "list.highlighted"], &["listSelectorSDK21"]),
+    (&["list.sectionHeaderText"], &["windowBackgroundWhiteBlueHeader"]),
+    (&["list.freeMonoIcon"], &["windowBackgroundWhiteGrayIcon"]),
+    (&["list.freeTextSuccess"], &["windowBackgroundWhiteGreenText", "windowBackgroundWhiteGreenText2"]),
+    (&["list.destructive", "list.freeTextError"], &["color_red", "text_RedRegular"]),
+    (&["list.blocksSeparator", "list.plainSeparator"], &["divider"]),
+    (&["list.switch.frame"], &["switchTrack", "switchTrackBlue"]),
+    (&["list.switch.positive"], &["switchTrackChecked", "switchTrackBlueChecked"]),
+    (&["list.check.bg"], &["checkbox"]),
+    (&["list.check.fg"], &["checkboxCheck"]),
+    (&["list.check.stroke"], &["radioBackground"]),
+    (&["actionSheet.opaqueItemBg", "actionSheet.itemBg"], &["dialogBackground"]),
+    (&["actionSheet.opaqueItemHighlightedBg", "actionSheet.itemHighlightedBg"], &["dialogBackgroundGray"]),
+    (&["actionSheet.opaqueItemSeparator"], &["dialogShadowLine"]),
+    (&["actionSheet.primaryText"], &["dialogTextBlack"]),
+    (&["actionSheet.secondaryText"], &["dialogTextGray2", "dialogIcon"]),
+    (&["actionSheet.standardActionText", "actionSheet.controlAccent"], &["dialogButton", "dialogTextLink"]),
+    (&["actionSheet.destructiveActionText"], &["text_RedBold"]),
+    (&["contextMenu.background"], &["actionBarDefaultSubmenuBackground"]),
+    (&["contextMenu.primary"], &["actionBarDefaultSubmenuItem", "actionBarDefaultSubmenuItemIcon"]),
+    (&["contextMenu.itemSeparator", "contextMenu.sectionSeparator"], &["actionBarDefaultSubmenuSeparator"]),
+    (&["chatList.pinnedItemBg"], &["chats_pinnedOverlay"]),
+    (&["chatList.title"], &["chats_name"]),
+    (&["chatList.secretTitle"], &["chats_secretName"]),
+    (&["chatList.secretIcon"], &["chats_secretIcon"]),
+    (&["chatList.messageText"], &["chats_message"]),
+    (&["chatList.authorName"], &["chats_nameMessage"]),
+    (&["chatList.dateText"], &["chats_date"]),
+    (&["chatList.messageDraftText"], &["chats_draft"]),
+    (&["chatList.checkmark"], &["chats_sentCheck", "chats_sentReadCheck"]),
+    (&["chatList.pendingIndicator"], &["chats_sentClock"]),
+    (&["chatList.failedFill"], &["chats_sentError"]),
+    (&["chatList.failedFg"], &["chats_sentErrorIcon"]),
+    (&["chatList.muteIcon"], &["chats_muteIcon"]),
+    (&["chatList.pinnedBadge"], &["chats_pinnedIcon"]),
+    (&["chatList.unreadBadgeActiveBg"], &["chats_unreadCounter"]),
+    (&["chatList.unreadBadgeActiveText"], &["chats_unreadCounterText"]),
+    (&["chatList.unreadBadgeInactiveBg"], &["chats_unreadCounterMuted", "chats_tabUnreadUnactiveBackground"]),
+    (&["chatList.onlineDot"], &["chats_onlineCircle"]),
+    (&["chatList.verifiedIconBg"], &["chats_verifiedBackground"]),
+    (&["chatList.verifiedIconFg"], &["chats_verifiedCheck"]),
+    (&["chatList.pinnedArchiveAvatar.background.bottom", "chatList.pinnedArchiveAvatar.background.top"], &["chats_archivePinBackground"]),
+    (&["chatList.unpinnedArchiveAvatar.background.bottom", "chatList.unpinnedArchiveAvatar.background.top"], &["chats_archiveBackground"]),
+    (&["chatList.pinnedArchiveAvatar.foreground", "chatList.unpinnedArchiveAvatar.foreground"], &["chats_archiveIcon"]),
+    (&["chat.message.incoming.primaryText"], &["chat_messageTextIn", "chat_inReplyMessageText"]),
+    (&["chat.message.incoming.secondaryText"], &["chat_inTimeText", "chat_inViews", "chat_inMenu", "chat_inReplyMediaMessageText"]),
+    (&["chat.message.incoming.linkText"], &["chat_messageLinkIn"]),
+    (&["chat.message.incoming.accentText"], &["chat_inReplyNameText", "chat_inReplyLine", "chat_inForwardedNameText", "chat_inViaBotNameText", "chat_inSiteNameText", "chat_inContactNameText", "chat_inPreviewLine"]),
+    (&["chat.message.incoming.mediaActiveControl", "chat.message.incoming.accentControl"], &["chat_inLoader", "chat_inAudioSeekbarFill", "chat_inVoiceSeekbarFill", "chat_inAudioProgress"]),
+    (&["chat.message.incoming.mediaInactiveControl"], &["chat_inAudioSeekbar", "chat_inVoiceSeekbar"]),
+    (&["chat.message.incoming.fileTitle"], &["chat_inFileNameText", "chat_inAudioTitleText"]),
+    (&["chat.message.incoming.fileDescription"], &["chat_inFileInfoText", "chat_inAudioPerfomerText"]),
+    (&["chat.message.incoming.fileDuration"], &["chat_inAudioDurationText"]),
+    (&["chat.message.incoming.textSelection"], &["chat_inTextSelectionHighlight", "chat_textSelectBackground"]),
+    (&["chat.message.incoming.textSelectionKnob"], &["chat_TextSelectionCursor"]),
+    (&["chat.message.outgoing.primaryText"], &["chat_messageTextOut", "chat_outReplyMessageText"]),
+    (&["chat.message.outgoing.secondaryText"], &["chat_outTimeText", "chat_outSentClock", "chat_outViews", "chat_outMenu", "chat_outReplyMediaMessageText"]),
+    (&["chat.message.outgoing.linkText"], &["chat_messageLinkOut"]),
+    (&["chat.message.outgoing.accentText"], &["chat_outReplyNameText", "chat_outReplyLine", "chat_outForwardedNameText", "chat_outViaBotNameText", "chat_outSiteNameText", "chat_outContactNameText", "chat_outPreviewLine"]),
+    (&["chat.message.outgoing.mediaActiveControl", "chat.message.outgoing.accentControl"], &["chat_outLoader", "chat_outAudioSeekbarFill", "chat_outVoiceSeekbarFill", "chat_outAudioProgress"]),
+    (&["chat.message.outgoing.mediaInactiveControl"], &["chat_outAudioSeekbar", "chat_outVoiceSeekbar"]),
+    (&["chat.message.outgoing.fileTitle"], &["chat_outFileNameText", "chat_outAudioTitleText"]),
+    (&["chat.message.outgoing.fileDescription"], &["chat_outFileInfoText", "chat_outAudioPerfomerText"]),
+    (&["chat.message.outgoing.fileDuration"], &["chat_outAudioDurationText"]),
+    (&["chat.message.outgoing.textSelection"], &["chat_outTextSelectionHighlight"]),
+    (&["chat.message.outgoing.textSelectionKnob"], &["chat_outTextSelectionCursor"]),
+    (&["chat.message.outgoingCheck"], &["chat_outSentCheck", "chat_outSentCheckRead"]),
+    (&["chat.message.mediaDateAndStatusBg"], &["chat_mediaTimeBackground"]),
+    (&["chat.message.mediaDateAndStatusText"], &["chat_mediaTimeText", "chat_mediaSentCheck", "chat_mediaSentClock", "chat_mediaViews", "chat_mediaMenu"]),
+    (&["chat.serviceMessage.unreadBarBg"], &["chat_unreadMessagesStartBackground"]),
+    (&["chat.serviceMessage.unreadBarText"], &["chat_unreadMessagesStartText"]),
+    (&["chat.inputPanel.panelSeparator"], &["chat_messagePanelShadow"]),
+    (&["chat.inputPanel.inputText_v2"], &["chat_messagePanelText"]),
+    (&["chat.inputPanel.inputPlaceholder_v2"], &["chat_messagePanelHint"]),
+    (&["chat.inputPanel.panelControl_v2"], &["chat_messagePanelIcons", "chat_replyPanelIcons"]),
+    (&["chat.inputPanel.actionControlBg", "chat.inputPanel.panelControlAccent"], &["chat_messagePanelSend"]),
+    (&["chat.inputPanel.panelControlAccent"], &["chat_messagePanelCursor"]),
+    (&["chat.inputPanel.mediaRecordDot"], &["chat_recordedVoiceDot"]),
+    (&["chat.inputPanel.mediaRecordControl.button"], &["chat_messagePanelVoiceBackground", "chat_messagePanelVoicePressed"]),
+    (&["chat.inputMediaPanel.stickersBg", "chat.inputMediaPanel.gifsBg"], &["chat_emojiPanelBackground"]),
+    (&["chat.inputMediaPanel.panelSeparator"], &["chat_emojiPanelShadowLine"]),
+    (&["chat.inputMediaPanel.panelIcon"], &["chat_emojiPanelIcon", "chat_emojiSearchIcon", "chat_emojiPanelEmptyText"]),
+    (&["chat.inputMediaPanel.stickersSearchBg"], &["chat_emojiSearchBackground"]),
+    (&["chat.inputButtonPanel.buttonBg"], &["chat_botKeyboardButtonBackground"]),
+    (&["chat.inputButtonPanel.buttonHighlightedBg"], &["chat_botKeyboardButtonBackgroundPressed"]),
+    (&["chat.inputButtonPanel.buttonText"], &["chat_botKeyboardButtonText"]),
+    (&["chat.historyNav.bg"], &["chat_goDownButton"]),
+    (&["chat.historyNav.badgeBg"], &["chat_goDownButtonCounterBackground"]),
+    (&["chat.historyNav.badgeText"], &["chat_goDownButtonCounter"]),
+    (&["root.tabBar.selectedIcon"], &["glass_tabSelected"]),
+    (&["root.tabBar.selectedText"], &["glass_tabSelectedText"]),
+    (&["root.tabBar.icon"], &["glass_tabUnselected"]),
+    (&["root.tabBar.badgeText"], &["chats_tabBadgeText"]),
+    (&["chatList.itemSelectedBg"], &["chats_tabletSelectedOverlay"]),
+    (&["chatList.itemSeparator"], &["chats_separator"]),
+    (&["chat.message.deliveryFailed.bg"], &["chat_sentError"]),
+    (&["chat.message.deliveryFailed.fg"], &["chat_sentErrorIcon"]),
+    (&["chat.inputPanel.inputBg"], &["chat_messageInputBackground"]),
+    (&["chat.inputPanel.inputControl_v2"], &["chat_messagePanelCancelInlineBot"]),
+    (&["chat.inputPanel.inputStroke"], &["chat_compact_inputGlassOutline"]),
+    (&["chat.inputPanel.panelControlDestructive"], &["chat_messagePanelVoiceDelete"]),
+];
+
+fn apply_bubble(out: &mut AndroidColors, p: &Palette<'_>, outgoing: bool, plain: bool) {
+    let direction = if outgoing { "outgoing" } else { "incoming" };
+    let variant = if plain { "withoutWp" } else { "withWp" };
+    let prefix = format!("chat.message.{direction}.bubble.{variant}");
+    let mut fill = color_list(p.fields, &format!("{prefix}.bgList")).unwrap_or_else(|| {
+        let mut first = p.color(&format!("{prefix}.bg"));
+        let mut last = p.color(&format!("{prefix}.gradientBg"));
+        // PresentationThemeBubbleColorComponents.init(from:) makes *only*
+        // legacy gradients with different RGB components fully opaque.
+        if (first ^ last) & 0xffffff != 0 {
+            first |= 0xff00_0000u32 as i32;
+            last |= 0xff00_0000u32 as i32;
+        }
+        vec![first, last]
+    });
+    if fill.iter().all(|&c| c == fill[0]) {
+        fill.truncate(1);
+    }
+    let animated = fill.len() >= 3
+        && p.fields
+            .get("chat.animateMessageColors")
+            .is_some_and(|s| s == "true");
+    // MessageDrawable builds its vertical shader from the final gradient
+    // stop down to the base. MotionBackgroundDrawable takes natural order.
+    if !animated {
+        fill.reverse();
+    }
+    let keys = if outgoing {
+        [
+            "chat_outBubble",
+            "chat_outBubbleGradient",
+            "chat_outBubbleGradient2",
+            "chat_outBubbleGradient3",
+        ]
+    } else {
+        [
+            "chat_inBubble",
+            "chat_inBubbleGradient",
+            "chat_inBubbleGradient2",
+            "chat_inBubbleGradient3",
+        ]
+    };
+    for (name, color) in keys.into_iter().zip(fill) {
+        out.insert(name, color);
+    }
+    if animated {
+        out.insert(
+            if outgoing {
+                "chat_outBubbleGradientAnimated"
+            } else {
+                "chat_inBubbleGradientAnimated"
+            },
+            1,
+        );
+    }
+    for (field, incoming_key, outgoing_key) in [
+        (
+            "highlightedBg",
+            "chat_inBubbleSelected",
+            "chat_outBubbleSelected",
+        ),
+        (
+            "reactionActiveBg",
+            "chat_inReactionButtonBackground",
+            "chat_outReactionButtonBackground",
+        ),
+        (
+            "reactionInactiveFg",
+            "chat_inReactionButtonText",
+            "chat_outReactionButtonText",
+        ),
+        (
+            "reactionActiveFg",
+            "chat_inReactionButtonTextSelected",
+            "chat_outReactionButtonTextSelected",
+        ),
+    ] {
+        out.insert(
+            if outgoing { outgoing_key } else { incoming_key },
+            p.color(&format!("{prefix}.{field}")),
+        );
+    }
+    // Swift's bubble shadow is optional; fall back to an explicit stroke border.
+    if let Some(color) = p
+        .explicit(&format!("{prefix}.shadow.color"))
+        .or_else(|| p.explicit(&format!("{prefix}.stroke")))
+    {
+        if ((color as u32) >> 24) != 0 {
+            out.insert(
+                if outgoing {
+                    "chat_outBubbleShadow"
+                } else {
+                    "chat_inBubbleShadow"
+                },
+                color,
+            );
         }
     }
 }
 
-/// Converts a Telegram iOS `.tgios-theme` string into a valid Android `.attheme` string.
+fn apply_service(out: &mut AndroidColors, p: &Palette<'_>, wp: &ParsedWallpaper) {
+    // serviceMessageColorHasDefaultWallpaper only matches a solid white
+    // color. WallpaperUtils.isEmpty also counts a single white pattern.
+    let white = wp.color == Some(-1) && wp.gradient1.is_none();
+    let variant = if white && wp.slug.is_none() {
+        "withDefaultWp"
+    } else {
+        "withCustomWp"
+    };
+    let prefix = format!("chat.serviceMessage.components.{variant}");
+    out.insert("chat_serviceBackground", p.color(&format!("{prefix}.bg")));
+    out.insert(
+        "chat_serviceBackgroundSelected",
+        p.color(&format!("{prefix}.dateFillFloat")),
+    );
+    let text = p.pick(&[
+        &format!("{prefix}.primaryText"),
+        if white {
+            "chat.serviceMessage.dateText.withoutWp"
+        } else {
+            "chat.serviceMessage.dateText.withWp"
+        },
+    ]);
+    for key in ["chat_serviceText", "chat_serviceIcon", "chat_serviceLink"] {
+        out.insert(key, text);
+    }
+}
+
+fn apply_surfaces(out: &mut AndroidColors, p: &Palette<'_>, plain: bool) {
+    // The same Android window color used to overwrite both the dialog list
+    // and the grouped settings cards. Resolve each on its own underlay.
+    let blocks = alpha_blend(p.color("list.blocksBg"), p.color("list.plainBg"));
+    let card = alpha_blend(p.color("list.itemBlocksBg"), blocks);
+    let list = alpha_blend(p.color("chatList.bg"), p.color("list.plainBg"));
+    let row = alpha_blend(p.color("chatList.itemBg"), list);
+    out.insert("windowBackgroundGray", blocks);
+    out.insert("graySection", blocks);
+    out.insert("dialogBackgroundGray", blocks);
+    out.insert("windowBackgroundWhite", card);
+    out.insert("chats_listBackground", list);
+    out.insert("chats_itemBackground", row);
+    out.insert("chats_menuBackground", card);
+    out.insert("player_background", card);
+    out.insert("inappPlayerBackground", card);
+    out.insert("profile_actionBackground", card);
+    out.insert("actionBarActionModeDefault", card);
+    out.insert("chat_stickersHintPanel", card);
+    out.insert("chats_menuItemText", p.color("list.primaryText"));
+    out.insert("chats_menuItemIcon", p.color("list.freeMonoIcon"));
+    out.insert("player_actionBarTitle", p.color("root.navBar.primaryText"));
+    out.insert("player_button", p.color("root.navBar.button"));
+    out.insert("profile_actionIcon", p.color("root.navBar.button"));
+    out.insert("chat_inFileBackground", p.color("list.itemHighlightedBg"));
+    let out_variant = if plain { "withoutWp" } else { "withWp" };
+    let out_bg = p.color(&format!("chat.message.outgoing.bubble.{out_variant}.bg"));
+    let out_fg = p.color("chat.message.outgoing.primaryText");
+    let out_card = mix_rgb(out_bg, out_fg, 0.08, ((out_bg as u32) >> 24).max(200));
+    out.insert("chat_outFileBackground", out_card);
+    out.insert("chat_inCodeBackground", p.color("list.itemHighlightedBg"));
+    out.insert("chat_outCodeBackground", out_card);
+    let modal_blocks = p
+        .explicit("list.modalBlocksBg")
+        .map(|c| alpha_blend(c, blocks))
+        .unwrap_or(blocks);
+    let modal_card = p
+        .explicit("list.itemModalBlocksBg")
+        .map(|c| alpha_blend(c, modal_blocks))
+        .unwrap_or(card);
+    if modal_card == card {
+        let lift_target = if relative_luminance(card) < 0.179 {
+            0xFFFF_FFFFu32 as i32
+        } else {
+            0xFF00_0000u32 as i32
+        };
+        out.insert("dialogBackground", mix_rgb(card, lift_target, 0.04, 255));
+        if p.explicit("contextMenu.background").is_none() {
+            out.insert(
+                "actionBarDefaultSubmenuBackground",
+                mix_rgb(card, lift_target, 0.08, 255),
+            );
+        }
+    } else {
+        out.insert("dialogBackground", modal_card);
+    }
+    if modal_blocks != blocks {
+        out.insert("dialogBackgroundGray", modal_blocks);
+    }
+    let header = alpha_blend(
+        p.pick(&["root.navBar.opaqueBackground", "root.navBar.background"]),
+        list,
+    );
+    for key in [
+        "actionBarDefault",
+        "actionBarDefaultArchived",
+        "chat_topPanelBackground",
+        "glass_targetMainTopPanel",
+    ] {
+        out.insert(key, header);
+    }
+    out.insert(
+        "glass_targetMainTabs",
+        alpha_blend(p.color("root.tabBar.background"), list),
+    );
+    let tab_sel = p.color("root.tabBar.selectedIcon");
+    let tab_unsel = p.color("root.tabBar.icon");
+    if tab_unsel == tab_sel {
+        // Telegram-iOS Night defaults set both selected and unselected icons to white.
+        out.insert(
+            "glass_tabUnselected",
+            if (tab_sel & 0x00ff_ffff) > 0x0080_8080 { 0xff9b_9ba1_u32 as i32 } else { 0xff8e_8e93_u32 as i32 },
+        );
+    }
+    let panel = p.color("chat.inputPanel.panelBg");
+    let panel = if plain {
+        p.explicit("chat.inputPanel.panelBgNoWallpaper")
+            .unwrap_or(panel)
+    } else {
+        panel
+    };
+    out.insert("chat_messagePanelBackground", panel);
+}
+
+/// Converts a Telegram iOS theme to the signed ARGB keys understood by Android.
 pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     let kv = parse_flat_kv(raw)?;
-    let is_dark = determine_is_dark(&kv);
-    let mut out = seed_base_palette(is_dark);
-
-    // 1. Root navigation bar & search bar
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.navBar.opaqueBackground", "root.navBar.background"],
-        &["actionBarDefault", "actionBarDefaultArchived", "chat_topPanelBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.navBar.primaryText"],
-        &["actionBarDefaultTitle", "actionBarDefaultArchivedTitle", "profile_title", "chat_topPanelTitle"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.navBar.secondaryText"],
-        &["actionBarDefaultSubtitle", "profile_status", "chat_topPanelMessage"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.navBar.button", "root.navBar.control"],
-        &["actionBarDefaultIcon", "actionBarDefaultArchivedIcon", "chat_topPanelClose", "chat_replyPanelClose"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.navBar.accentText"],
-        &[
-            "actionBarTabActiveText",
-            "actionBarTabLine",
-            "profile_tabSelectedText",
-            "profile_tabSelectedLine",
-            "chat_topPanelLine",
-            "chat_replyPanelLine",
-            "chat_replyPanelName",
-        ],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.searchBar.inputText"],
-        &["actionBarDefaultSearch", "dialogSearchText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.searchBar.inputPlaceholderText"],
-        &["actionBarDefaultSearchPlaceholder", "dialogSearchHint"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.searchBar.inputFill"],
-        &["dialogSearchBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.searchBar.inputIcon"],
-        &["dialogSearchIcon"],
-    );
-
-    // 2. Root tab bar / accents
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.tabBar.selectedIcon", "root.tabBar.selectedText"],
-        &["actionBarTabActiveText", "actionBarTabLine", "profile_tabSelectedText", "profile_tabSelectedLine"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.tabBar.icon", "root.tabBar.text"],
-        &["actionBarTabUnactiveText", "profile_tabText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["root.tabBar.badgeBackground"],
-        &["chats_tabUnreadActiveBackground"],
-    );
-
-    // 3. List / Settings / Surfaces
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.itemBlocksBg", "list.plainBg"],
-        &["windowBackgroundWhite"],
-    );
-    apply_color(&mut out, &kv, &["list.blocksBg"], &["windowBackgroundGray", "graySection"]);
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.primaryText"],
-        &["windowBackgroundWhiteBlackText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.secondaryText"],
-        &["windowBackgroundWhiteGrayText", "windowBackgroundWhiteGrayText2", "key_graySectionText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.disabledText"],
-        &["windowBackgroundWhiteGrayText4"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.accent"],
-        &[
-            "windowBackgroundWhiteBlueText",
-            "windowBackgroundWhiteBlueText4",
-            "windowBackgroundWhiteBlueIcon",
-            "windowBackgroundWhiteLinkText",
-            "windowBackgroundWhiteValueText",
-            "featuredStickers_addButton",
-            "chats_actionBackground",
-            "chats_tabUnreadActiveBackground",
-            "radioBackgroundChecked",
-            "checkbox",
-        ],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.highlighted", "list.itemHighlightedBg"],
-        &["listSelectorSDK21"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.sectionHeaderText"],
-        &["windowBackgroundWhiteBlueHeader"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.freeMonoIcon"],
-        &["windowBackgroundWhiteGrayIcon"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.freeTextSuccess"],
-        &["windowBackgroundWhiteGreenText", "windowBackgroundWhiteGreenText2"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.destructive", "list.freeTextError"],
-        &["windowBackgroundWhiteRedText", "text_RedRegular"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.blocksSeparator", "list.plainSeparator"],
-        &["divider"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.switch.frame"],
-        &["switchTrack", "switchTrackBlue"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.switch.positive"],
-        &["switchTrackChecked", "switchTrackBlueChecked"],
-    );
-    apply_color(&mut out, &kv, &["list.check.bg"], &["checkbox"]);
-    apply_color(&mut out, &kv, &["list.check.fg"], &["checkboxCheck"]);
-    apply_color(&mut out, &kv, &["list.check.stroke"], &["radioBackground"]);
-
-    // 4. Intro
-    apply_color(
-        &mut out,
-        &kv,
-        &["intro.startButton"],
-        &["featuredStickers_addButton"],
-    );
-
-    // 5. ActionSheet / Dialogs / Context menus
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.opaqueItemBg", "actionSheet.itemBg"],
-        &["dialogBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.opaqueItemHighlightedBg", "actionSheet.itemHighlightedBg"],
-        &["dialogBackgroundGray"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.opaqueItemSeparator"],
-        &["dialogShadowLine"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.primaryText"],
-        &["dialogTextBlack"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.secondaryText"],
-        &["dialogTextGray2", "dialogIcon"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.standardActionText", "actionSheet.controlAccent"],
-        &["dialogButton", "dialogTextLink"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["actionSheet.destructiveActionText"],
-        &["dialogTextRed"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["contextMenu.background"],
-        &["actionBarDefaultSubmenuBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["contextMenu.primary"],
-        &["actionBarDefaultSubmenuItem", "actionBarDefaultSubmenuItemIcon"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["contextMenu.itemSeparator", "contextMenu.sectionSeparator"],
-        &["actionBarDefaultSubmenuSeparator"],
-    );
-
-    // 6. Chat list
-    // Avoid letting translucent iOS row fills (e.g. `1ed6d6d6`) overwrite the opaque Android surface.
-    if let Some(c) = first_color(&kv, &["chatList.bg"]) {
-        if ((c as u32) >> 24) >= 0xE0 {
-            out.insert("windowBackgroundWhite", c);
-        }
-    } else if let Some(c) = first_color(&kv, &["chatList.itemBg"]) {
-        if ((c as u32) >> 24) >= 0xE0 {
-            out.insert("windowBackgroundWhite", c);
+    let base = base_theme(&kv);
+    let is_dark = explicit_dark(&kv).unwrap_or_else(|| base.is_dark());
+    let p = Palette::new(base, &kv);
+    let wp = wallpaper_override(&kv)
+        .or_else(|| parse_wallpaper_value(palette::WALLPAPERS[base as usize]))
+        .ok_or("Invalid wallpaper in reference palette")?;
+    let plain = wp.color == Some(-1) && wp.gradient1.is_none();
+    let mut out = AndroidColors::new();
+    for &(paths, destinations) in MAPPING {
+        let color = p.pick(paths);
+        for &key in destinations {
+            out.insert(key, color);
         }
     }
-    apply_color(&mut out, &kv, &["chatList.pinnedItemBg"], &["chats_pinnedOverlay"]);
-    apply_color(&mut out, &kv, &["chatList.title"], &["chats_name"]);
-    apply_color(&mut out, &kv, &["chatList.secretTitle"], &["chats_secretName"]);
-    apply_color(&mut out, &kv, &["chatList.secretIcon"], &["chats_secretIcon"]);
-    apply_color(&mut out, &kv, &["chatList.messageText"], &["chats_message"]);
-    apply_color(&mut out, &kv, &["chatList.authorName"], &["chats_nameMessage"]);
-    apply_color(&mut out, &kv, &["chatList.dateText"], &["chats_date"]);
-    apply_color(&mut out, &kv, &["chatList.messageDraftText"], &["chats_draft"]);
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.checkmark"],
-        &["chats_sentCheck", "chats_sentReadCheck"],
-    );
-    apply_color(&mut out, &kv, &["chatList.pendingIndicator"], &["chats_sentClock"]);
-    apply_color(&mut out, &kv, &["chatList.failedFill"], &["chats_sentError"]);
-    apply_color(&mut out, &kv, &["chatList.failedFg"], &["chats_sentErrorIcon"]);
-    apply_color(&mut out, &kv, &["chatList.muteIcon"], &["chats_muteIcon"]);
-    apply_color(&mut out, &kv, &["chatList.pinnedBadge"], &["chats_pinnedIcon"]);
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.unreadBadgeActiveBg"],
-        &["chats_unreadCounter"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.unreadBadgeActiveText"],
-        &["chats_unreadCounterText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.unreadBadgeInactiveBg"],
-        &["chats_unreadCounterMuted", "chats_tabUnreadUnactiveBackground"],
-    );
-    apply_color(&mut out, &kv, &["chatList.onlineDot"], &["chats_onlineCircle"]);
-    apply_color(&mut out, &kv, &["chatList.verifiedIconBg"], &["chats_verifiedBackground"]);
-    apply_color(&mut out, &kv, &["chatList.verifiedIconFg"], &["chats_verifiedCheck"]);
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.pinnedArchiveAvatar.background.bottom", "chatList.pinnedArchiveAvatar.background.top"],
-        &["chats_archivePinBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.unpinnedArchiveAvatar.background.bottom", "chatList.unpinnedArchiveAvatar.background.top"],
-        &["chats_archiveBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chatList.pinnedArchiveAvatar.foreground", "chatList.unpinnedArchiveAvatar.foreground"],
-        &["chats_archiveIcon"],
-    );
+    let wallpaper_link = apply_wallpaper(&mut out, &wp);
+    apply_surfaces(&mut out, &p, plain);
+    apply_bubble(&mut out, &p, false, plain);
+    apply_bubble(&mut out, &p, true, plain);
+    apply_service(&mut out, &p, &wp);
 
-    // 7. Chat wallpaper / gradient / cloud pattern (`WLS=`)
-    let mut wallpaper_link: Option<String> = None;
-    if let Some(wp_raw) = kv.get("chat.defaultWallpaper") {
-        if let Some(wp) = parse_wallpaper_value(wp_raw) {
-            if let Some(link) = build_wls_url(&wp) {
-                // Per Theme.java:821-825 and 9484-9525, Android ignores `WLS=` whenever
-                // `chat_wallpaper` is non-zero, so omit solid/gradient keys when emitting WLS.
-                out.remove("chat_wallpaper");
-                out.remove("chat_wallpaper_gradient_to");
-                out.remove("key_chat_wallpaper_gradient_to2");
-                out.remove("key_chat_wallpaper_gradient_to3");
-                out.remove("chat_wallpaper_gradient_rotation");
-                wallpaper_link = Some(link);
-            } else {
-                if let Some(c) = wp.color {
-                    out.insert("chat_wallpaper", c);
-                }
-                if let Some(g1) = wp.gradient1 {
-                    out.insert("chat_wallpaper_gradient_to", g1);
-                }
-                if let Some(g2) = wp.gradient2 {
-                    out.insert("key_chat_wallpaper_gradient_to2", g2);
-                }
-                if let Some(g3) = wp.gradient3 {
-                    out.insert("key_chat_wallpaper_gradient_to3", g3);
-                }
-                if let Some(rot) = wp.rotation {
-                    out.insert("chat_wallpaper_gradient_rotation", rot);
-                }
-            }
-        }
-    }
-
-    // 8. Incoming message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.bg",
-            "chat.message.incoming.bubble.withoutWp.bg",
-            "chat.message.incoming.bubble.withWp.bgList",
-            "chat.message.incoming.bubble.withWallpaper.bg",
-            "chat.message.incoming.bubble.withoutWallpaper.bg",
-            "chat.message.incoming.bubble.withWallpaper.bgList",
-        ],
-        &["chat_inBubble"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.highlightedBg",
-            "chat.message.incoming.bubble.withoutWp.highlightedBg",
-            "chat.message.incoming.bubble.withWallpaper.highlightedBg",
-            "chat.message.incoming.bubble.withoutWallpaper.highlightedBg",
-        ],
-        &["chat_inBubbleSelected"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.shadow.color",
-            "chat.message.incoming.bubble.withoutWp.shadow.color",
-            "chat.message.incoming.bubble.withWallpaper.shadow.color",
-            "chat.message.incoming.bubble.withoutWallpaper.shadow.color",
-        ],
-        &["chat_inBubbleShadow"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.reactionInactiveBg",
-            "chat.message.incoming.bubble.withoutWp.reactionInactiveBg",
-        ],
-        &["chat_inReactionButtonBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.reactionInactiveFg",
-            "chat.message.incoming.bubble.withoutWp.reactionInactiveFg",
-        ],
-        &["chat_inReactionButtonText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.primaryText"],
-        &["chat_messageTextIn", "chat_inReplyMessageText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.secondaryText"],
-        &["chat_inTimeText", "chat_inViews", "chat_inMenu", "chat_inReplyMediaMessageText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.linkText"],
-        &["chat_messageLinkIn"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.accentText"],
-        &[
-            "chat_inReplyNameText",
-            "chat_inReplyLine",
-            "chat_inForwardedNameText",
-            "chat_inViaBotNameText",
-            "chat_inSiteNameText",
-            "chat_inContactNameText",
-            "chat_inPreviewLine",
-        ],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.mediaActiveControl", "chat.message.incoming.accentControl"],
-        &["chat_inLoader", "chat_inAudioSeekbarFill", "chat_inVoiceSeekbarFill", "chat_inAudioProgress"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.mediaInactiveControl"],
-        &["chat_inAudioSeekbar", "chat_inVoiceSeekbar"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.fileTitle"],
-        &["chat_inFileNameText", "chat_inAudioTitleText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.fileDescription"],
-        &["chat_inFileInfoText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.fileDuration"],
-        &["chat_inAudioDurationText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.textSelection"],
-        &["chat_inTextSelectionHighlight", "chat_textSelectBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.incoming.textSelectionKnob"],
-        &["chat_TextSelectionCursor"],
-    );
-
-    // 9. Outgoing message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.bg",
-            "chat.message.outgoing.bubble.withoutWp.bg",
-            "chat.message.outgoing.bubble.withWp.bgList",
-            "chat.message.outgoing.bubble.withWallpaper.bg",
-            "chat.message.outgoing.bubble.withoutWallpaper.bg",
-            "chat.message.outgoing.bubble.withWallpaper.bgList",
-        ],
-        &["chat_outBubble"],
-    );
-    // Support multi-stop outgoing bubble gradients (`gradientBg` or up to 4 stops in `bgList`).
-    if let Some(grad_raw) = kv
-        .get("chat.message.outgoing.bubble.withWp.gradientBg")
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.gradientBg"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.gradientBg"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWallpaper.gradientBg"))
-    {
-        if let Some(c) = parse_ios_color(grad_raw) {
-            out.insert("chat_outBubbleGradient", c);
-        }
-    } else if let Some(list_raw) = kv
-        .get("chat.message.outgoing.bubble.withWp.bgList")
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.bgList"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.bgList"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWallpaper.bgList"))
-    {
-        let mut iter = list_raw.split(',');
-        let _first = iter.next();
-        if let Some(c) = iter.next().and_then(parse_ios_color) {
-            out.insert("chat_outBubbleGradient", c);
-        }
-        if let Some(c) = iter.next().and_then(parse_ios_color) {
-            out.insert("chat_outBubbleGradient2", c);
-        }
-        if let Some(c) = iter.next().and_then(parse_ios_color) {
-            out.insert("chat_outBubbleGradient3", c);
-        }
-    }
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.highlightedBg",
-            "chat.message.outgoing.bubble.withoutWp.highlightedBg",
-            "chat.message.outgoing.bubble.withWallpaper.highlightedBg",
-            "chat.message.outgoing.bubble.withoutWallpaper.highlightedBg",
-        ],
-        &["chat_outBubbleSelected"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.shadow.color",
-            "chat.message.outgoing.bubble.withoutWp.shadow.color",
-            "chat.message.outgoing.bubble.withWallpaper.shadow.color",
-            "chat.message.outgoing.bubble.withoutWallpaper.shadow.color",
-        ],
-        &["chat_outBubbleShadow"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.reactionInactiveBg",
-            "chat.message.outgoing.bubble.withoutWp.reactionInactiveBg",
-        ],
-        &["chat_outReactionButtonBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.reactionInactiveFg",
-            "chat.message.outgoing.bubble.withoutWp.reactionInactiveFg",
-        ],
-        &["chat_outReactionButtonText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.primaryText"],
-        &["chat_messageTextOut", "chat_outReplyMessageText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.secondaryText"],
-        &["chat_outTimeText", "chat_outSentClock", "chat_outViews", "chat_outMenu", "chat_outReplyMediaMessageText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.linkText"],
-        &["chat_messageLinkOut"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.accentText"],
-        &[
-            "chat_outReplyNameText",
-            "chat_outReplyLine",
-            "chat_outForwardedNameText",
-            "chat_outViaBotNameText",
-            "chat_outSiteNameText",
-            "chat_outContactNameText",
-            "chat_outPreviewLine",
-        ],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.mediaActiveControl", "chat.message.outgoing.accentControl"],
-        &["chat_outLoader", "chat_outAudioSeekbarFill", "chat_outVoiceSeekbarFill", "chat_outAudioProgress"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.mediaInactiveControl"],
-        &["chat_outAudioSeekbar", "chat_outVoiceSeekbar"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.fileTitle"],
-        &["chat_outFileNameText", "chat_outAudioTitleText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.fileDescription"],
-        &["chat_outFileInfoText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.fileDuration"],
-        &["chat_outAudioDurationText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.textSelection"],
-        &["chat_outTextSelectionHighlight"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoing.textSelectionKnob"],
-        &["chat_outTextSelectionCursor"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.outgoingCheck"],
-        &["chat_outSentCheck", "chat_outSentCheckRead"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.mediaDateAndStatusBg"],
-        &["chat_mediaTimeBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.message.mediaDateAndStatusText"],
-        &["chat_mediaTimeText", "chat_mediaSentCheck", "chat_mediaSentClock", "chat_mediaViews", "chat_mediaMenu"],
-    );
-
-    // 10. Service messages & unread divider
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.serviceMessage.components.withCustomWp.bg",
-            "chat.serviceMessage.components.withDefaultWp.bg",
-        ],
-        &["chat_serviceBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.serviceMessage.components.withCustomWp.dateFillFloat",
-            "chat.serviceMessage.components.withDefaultWp.dateFillFloat",
-        ],
-        &["chat_serviceBackgroundSelected"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.serviceMessage.components.withCustomWp.primaryText",
-            "chat.serviceMessage.components.withDefaultWp.primaryText",
-            "chat.serviceMessage.dateText.withWp",
-            "chat.serviceMessage.dateText.withoutWp",
-        ],
-        &["chat_serviceText", "chat_serviceIcon", "chat_serviceLink"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.serviceMessage.unreadBarBg"],
-        &["chat_unreadMessagesStartBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.serviceMessage.unreadBarText"],
-        &["chat_unreadMessagesStartText"],
-    );
-
-    // 11. Chat input panel, media panel, bot buttons & scroll-to-bottom button
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.panelBg", "chat.inputPanel.panelBgNoWallpaper"],
-        &["chat_messagePanelBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.panelSeparator"],
-        &["chat_messagePanelShadow"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.inputText_v2", "chat.inputPanel.inputText"],
-        &["chat_messagePanelText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.inputPanel.inputPlaceholder_v2",
-            "chat.inputPanel.inputPlaceholder",
-        ],
-        &["chat_messagePanelHint"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.panelControl_v2", "chat.inputPanel.panelControl"],
-        &["chat_messagePanelIcons", "chat_replyPanelIcons"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.panelControlAccent", "chat.inputPanel.actionControlBg"],
-        &["chat_messagePanelSend", "chat_messagePanelCursor"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.mediaRecordDot"],
-        &["chat_recordedVoiceDot"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputPanel.mediaRecordControl.button"],
-        &["chat_messagePanelVoiceBackground", "chat_messagePanelVoicePressed"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputMediaPanel.stickersBg", "chat.inputMediaPanel.gifsBg"],
-        &["chat_emojiPanelBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputMediaPanel.panelSeparator"],
-        &["chat_emojiPanelShadowLine"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputMediaPanel.panelIcon"],
-        &["chat_emojiPanelIcon", "chat_emojiSearchIcon", "chat_emojiPanelEmptyText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputMediaPanel.stickersSearchBg"],
-        &["chat_emojiSearchBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputButtonPanel.buttonBg"],
-        &["chat_botKeyboardButtonBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputButtonPanel.buttonHighlightedBg"],
-        &["chat_botKeyboardButtonBackgroundPressed"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.inputButtonPanel.buttonText"],
-        &["chat_botKeyboardButtonText"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.historyNav.bg"],
-        &["chat_goDownButton"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.historyNav.badgeBg"],
-        &["chat_goDownButtonCounterBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &["chat.historyNav.badgeText"],
-        &["chat_goDownButtonCounter"],
-    );
-
-    // 12. Liquid Glass hairline & outline keys (ThemeColors.java:1249-1253).
+    // Keep the compact Android chrome legible where iOS has no equivalent.
     if is_dark {
         out.insert("chat_compact_glassOutline", 0x2EFF_FFFFu32 as i32);
         out.insert("chat_compact_glassHairline", 0x1CFF_FFFFu32 as i32);
-        out.insert("chat_compact_inputGlassOutline", 0x26FF_FFFFu32 as i32);
     } else {
         out.insert("chat_compact_glassOutline", 0x1F00_0000u32 as i32);
         out.insert("chat_compact_glassHairline", 0x1200_0000u32 as i32);
-        out.insert("chat_compact_inputGlassOutline", 0x1F00_0000u32 as i32);
     }
 
-    // 13. General readability guard & hairline bubble separation for all .tgios-theme files.
     enforce_readable_contrast(&mut out, is_dark, wallpaper_link.is_none());
 
     let mut result = String::with_capacity(out.len() * 34 + 128);
@@ -1645,22 +1010,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     Ok(result)
 }
 
-#[inline]
-fn srgb_channel_to_linear(c: u8) -> f32 {
-    let v = (c as f32) / 255.0;
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 fn relative_luminance(argb: i32) -> f32 {
-    let u = argb as u32;
-    let r = srgb_channel_to_linear(((u >> 16) & 0xFF) as u8);
-    let g = srgb_channel_to_linear(((u >> 8) & 0xFF) as u8);
-    let b = srgb_channel_to_linear((u & 0xFF) as u8);
-    0.2126 * r + 0.7152 * g + 0.0722 * b
+    crate::theme_engine::relative_luminance(argb as u32)
 }
 
 fn contrast_ratio(c1: i32, c2: i32) -> f32 {
@@ -1703,33 +1054,46 @@ fn ensure_contrast_key(
     let (Some(&fg), Some(&bg)) = (out.get(fg_key), out.get(bg_key)) else {
         return;
     };
-    let effective_bg = if ((bg as u32) >> 24) < 0xE0 {
-        // Composite translucent surfaces onto the theme base before measuring.
-        let fallback_base = out.get("windowBackgroundWhite").copied().unwrap_or(0xFF00_0000u32 as i32);
-        alpha_blend(bg, fallback_base)
-    } else {
-        bg
+    let window = out.get("windowBackgroundWhite").copied().unwrap_or(bg);
+    let wallpaper = out.get("chat_wallpaper").copied().unwrap_or(window);
+    let underlay = match bg_key {
+        "chat_inBubble" | "chat_outBubble" | "chat_messagePanelBackground" => wallpaper,
+        "chat_messageInputBackground" => alpha_blend(out["chat_messagePanelBackground"], wallpaper),
+        _ => window,
     };
+    let effective_bg = alpha_blend(bg, underlay);
     let cur_alpha = (fg as u32) >> 24;
     let composed = alpha_blend(fg, effective_bg);
-    if contrast_ratio(composed, effective_bg) >= min_ratio && cur_alpha >= min_alpha {
+    // Retain the source palette, including intentional translucent hints. Only
+    // rescue near-invisible text in inconsistent custom themes.
+    if cur_alpha == 0 || contrast_ratio(composed, effective_bg) >= 1.6 {
         return;
     }
-    let target = if relative_luminance(effective_bg) < 0.4 {
+    // Choose the endpoint with the highest attainable contrast.
+    let target = if relative_luminance(effective_bg) < 0.179 {
         0xFFFF_FFFFu32 as i32
     } else {
         0xFF00_0000u32 as i32
     };
     let out_alpha = cur_alpha.max(min_alpha);
-    // Walk subtly toward light/dark target while preserving the original hue as much as possible.
-    let mut fixed = mix_rgb(fg, target, 0.0, out_alpha);
-    for step in 1..=20 {
-        let t = (step as f32) / 20.0;
-        let candidate = mix_rgb(fg, target, t, out_alpha);
-        fixed = candidate;
-        if contrast_ratio(alpha_blend(candidate, effective_bg), effective_bg) >= min_ratio {
-            break;
+    // Only increase opacity if alpha is itself limiting contrast.
+    let mut fixed = target;
+    for alpha in [cur_alpha, out_alpha, 255] {
+        if contrast_ratio(
+            alpha_blend(mix_rgb(fg, target, 1.0, alpha), effective_bg),
+            effective_bg,
+        ) < min_ratio
+        {
+            continue;
         }
+        for step in 0..=20 {
+            let candidate = mix_rgb(fg, target, step as f32 / 20.0, alpha);
+            if contrast_ratio(alpha_blend(candidate, effective_bg), effective_bg) >= min_ratio {
+                fixed = candidate;
+                break;
+            }
+        }
+        break;
     }
     out.insert(fg_key, fixed);
 }
@@ -1744,13 +1108,28 @@ fn enforce_readable_contrast(
         ("actionBarDefaultSubtitle", "actionBarDefault", 3.2, 0xC8),
         ("profile_title", "actionBarDefault", 4.5, 0xFF),
         ("profile_status", "actionBarDefault", 3.2, 0xC8),
-        ("windowBackgroundWhiteBlackText", "windowBackgroundWhite", 4.5, 0xFF),
-        ("windowBackgroundWhiteGrayText", "windowBackgroundWhite", 3.2, 0xC8),
-        ("windowBackgroundWhiteGrayText2", "windowBackgroundWhite", 3.2, 0xC8),
-        ("chats_name", "windowBackgroundWhite", 4.5, 0xFF),
-        ("chats_message", "windowBackgroundWhite", 3.2, 0xC8),
-        ("chats_nameMessage", "windowBackgroundWhite", 3.2, 0xD0),
-        ("chats_date", "windowBackgroundWhite", 3.2, 0xC0),
+        (
+            "windowBackgroundWhiteBlackText",
+            "windowBackgroundWhite",
+            4.5,
+            0xFF,
+        ),
+        (
+            "windowBackgroundWhiteGrayText",
+            "windowBackgroundWhite",
+            3.2,
+            0xC8,
+        ),
+        (
+            "windowBackgroundWhiteGrayText2",
+            "windowBackgroundWhite",
+            3.2,
+            0xC8,
+        ),
+        ("chats_name", "chats_itemBackground", 4.5, 0xFF),
+        ("chats_message", "chats_itemBackground", 3.2, 0xC8),
+        ("chats_nameMessage", "chats_itemBackground", 3.2, 0xD0),
+        ("chats_date", "chats_itemBackground", 3.2, 0xC0),
         ("chat_messageTextIn", "chat_inBubble", 4.0, 0xFF),
         ("chat_messageTextOut", "chat_outBubble", 4.0, 0xFF),
         ("chat_inTimeText", "chat_inBubble", 3.2, 0xC0),
@@ -1759,9 +1138,24 @@ fn enforce_readable_contrast(
         ("chat_outViews", "chat_outBubble", 3.2, 0xC0),
         ("chat_messageLinkIn", "chat_inBubble", 3.5, 0xFF),
         ("chat_messageLinkOut", "chat_outBubble", 3.5, 0xFF),
-        ("chat_messagePanelText", "chat_messagePanelBackground", 4.5, 0xFF),
-        ("chat_messagePanelHint", "chat_messagePanelBackground", 3.2, 0xC0),
-        ("chat_messagePanelIcons", "chat_messagePanelBackground", 3.2, 0xC8),
+        (
+            "chat_messagePanelText",
+            "chat_messageInputBackground",
+            4.5,
+            0xFF,
+        ),
+        (
+            "chat_messagePanelHint",
+            "chat_messageInputBackground",
+            3.2,
+            0xC0,
+        ),
+        (
+            "chat_messagePanelIcons",
+            "chat_messagePanelBackground",
+            3.2,
+            0xC8,
+        ),
         ("dialogTextBlack", "dialogBackground", 4.5, 0xFF),
         ("dialogTextGray2", "dialogBackground", 3.2, 0xC8),
     ];
@@ -1778,17 +1172,18 @@ fn enforce_readable_contrast(
             };
             if let Some(&in_b) = out.get("chat_inBubble") {
                 if contrast_ratio(alpha_blend(in_b, wp), wp) < 1.15 {
-                    out.insert("chat_inBubbleShadow", subtle_stroke);
+                    out.entry("chat_inBubbleShadow").or_insert(subtle_stroke);
                 }
             }
             if let Some(&out_b) = out.get("chat_outBubble") {
                 if contrast_ratio(alpha_blend(out_b, wp), wp) < 1.15 {
-                    out.insert("chat_outBubbleShadow", subtle_stroke);
+                    out.entry("chat_outBubbleShadow").or_insert(subtle_stroke);
                 }
             }
             if let Some(&panel_bg) = out.get("chat_messagePanelBackground") {
                 if contrast_ratio(alpha_blend(panel_bg, wp), wp) < 1.15 {
-                    out.insert("chat_messagePanelShadow", subtle_stroke);
+                    out.entry("chat_messagePanelShadow")
+                        .or_insert(subtle_stroke);
                 }
             }
         }
@@ -1816,7 +1211,9 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustIosThemeBridge_nativeIsI
 
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustIosThemeBridge_nativeConvertToAtTheme<'local>(
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustIosThemeBridge_nativeConvertToAtTheme<
+    'local,
+>(
     mut env: jni::JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     raw: jni::objects::JString<'local>,
@@ -1845,6 +1242,211 @@ mod tests {
             .collect()
     }
 
+    // Android's instrumentation probe reads this same independently checked
+    // manifest after loading the theme. The digest binds it to the real file,
+    // including its line endings, instead of a reduced/reformatted example.
+    fn assert_public(file: &str, source: &str) {
+        use sha2::{Digest, Sha256};
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../testdata/ios_theme/expectations.json")).unwrap();
+        let expected = manifest["fixtures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["file"] == file)
+            .unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(source.as_bytes())),
+            expected["sha256"].as_str().unwrap()
+        );
+        assert!(is_ios_theme_content(source));
+        let att = convert_ios_theme_to_attheme(source).unwrap();
+        assert!(!att.contains("WLS="));
+        let map = parse_attheme(&att);
+        for (id, value) in expected["colors"].as_object().unwrap() {
+            let key = match id.as_str() {
+                "chat_wallpaper_gradient_to1" => "chat_wallpaper_gradient_to",
+                "chat_wallpaper_gradient_to2" => "key_chat_wallpaper_gradient_to2",
+                "chat_wallpaper_gradient_to3" => "key_chat_wallpaper_gradient_to3",
+                key => key,
+            };
+            let color = u32::from_str_radix(value.as_str().unwrap(), 16).unwrap() as i32;
+            if color == 0 {
+                assert!(!map.contains_key(key), "unexpected stop {file}: {key}");
+            } else {
+                assert_eq!(map.get(key), Some(&color), "{file}: {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn public_dark_shell_preserves_alpha_and_wallpaper() {
+        assert_public(
+            "DarkShell.tgios-theme",
+            include_str!("../testdata/ios_theme/DarkShell.tgios-theme"),
+        );
+    }
+
+    #[test]
+    fn public_roveliese_light_preserves_outgoing_gradient() {
+        assert_public(
+            "roveliese-light.tgios-theme",
+            include_str!("../testdata/ios_theme/roveliese-light.tgios-theme"),
+        );
+    }
+
+    #[test]
+    fn public_roveliese_storm_keeps_dark_bubbles_solid() {
+        assert_public(
+            "roveliese-storm.tgios-theme",
+            include_str!("../testdata/ios_theme/roveliese-storm.tgios-theme"),
+        );
+    }
+
+    #[test]
+    fn mapping_is_unambiguous_and_uses_generated_coding_keys() {
+        let mut targets = std::collections::BTreeSet::new();
+        assert!(palette::COLORS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        for &(paths, destinations) in MAPPING {
+            assert!(!paths.is_empty() && !destinations.is_empty());
+            for &path in paths {
+                assert!(
+                    palette::COLORS
+                        .binary_search_by_key(&path, |&(name, _)| name)
+                        .is_ok(),
+                    "unknown CodingKey {path}"
+                );
+            }
+            for &key in destinations {
+                assert!(targets.insert(key), "duplicate Android key {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_swift_reference_applies_before_partial_overrides() {
+        for (name, accent, card, incoming, outgoing, stop, pattern) in [
+            (
+                "classic",
+                0xff0088ffu32,
+                0xffffffffu32,
+                0xffffffffu32,
+                0xffe1ffc7u32,
+                None,
+                Some("intensity=50&bg_color=dbddbb~6ba587~d5d88d~88b884"),
+            ),
+            (
+                "day",
+                0xff0088ff,
+                0xffffffff,
+                0xfff1f1f4,
+                0xff0088ff,
+                Some(0xff57b2e0u32),
+                None,
+            ),
+            (
+                "night",
+                0xffffffff,
+                0xff1c1c1d,
+                0xe51d1d1d,
+                0xff0088ff,
+                Some(0xff61bcf9),
+                Some("intensity=-34&bg_color=598bf6~7a5eef~d67cff~f38b58"),
+            ),
+            (
+                "nighttinted",
+                0xff2ea6ff,
+                0xff21303f,
+                0xe521303f,
+                0xff3c6a96,
+                Some(0xff5d7f93),
+                Some("intensity=50&bg_color=1b2836~121a22~1b2836~121a22"),
+            ),
+        ] {
+            let att = convert_ios_theme_to_attheme(&format!(
+                "basedOn: {name}\nchatList.itemSeparator: 123456"
+            ))
+            .unwrap();
+            let colors = parse_attheme(&att);
+            for (key, expected) in [
+                ("windowBackgroundWhiteBlueText", accent),
+                ("windowBackgroundWhite", card),
+                ("chat_inBubble", incoming),
+                ("chat_outBubble", outgoing),
+            ] {
+                assert_eq!(colors[key] as u32, expected, "{name} {key}");
+            }
+            assert_eq!(
+                colors.get("chat_outBubbleGradient").map(|v| *v as u32),
+                stop,
+                "{name}"
+            );
+            if let Some(options) = pattern {
+                assert!(
+                    att.contains(&format!("slug=fqv01SQemVIBAAAApND8LDRUhRU&{options}")),
+                    "{name}"
+                );
+                assert!(!colors.contains_key("chat_wallpaper"));
+            } else {
+                assert_eq!(colors["chat_wallpaper"], -1);
+                assert!(!att.contains("WLS="));
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_fallback_precedes_reference_and_explicit_key_wins() {
+        let mut kv = parse_flat_kv("basedOn: night\nlist.itemBlocksBg: 010203").unwrap();
+        let path = "list.itemModalBlocksBg";
+        assert_eq!(
+            Palette::new(BaseTheme::Night, &kv).color(path) as u32,
+            0xff010203
+        );
+        kv.insert(path.into(), "112233".into());
+        assert_eq!(
+            Palette::new(BaseTheme::Night, &kv).color(path) as u32,
+            0xff112233
+        );
+        let input =
+            "basedOn: day\nchat.inputPanel.inputText_v2: 000011\nchat.inputPanel.inputText: 002200";
+        assert_eq!(
+            parse_attheme(&convert_ios_theme_to_attheme(input).unwrap())["chat_messagePanelText"]
+                as u32,
+            0xff000011
+        );
+    }
+
+    #[test]
+    fn distinct_underlays_for_translucent_chat_rows_and_settings() {
+        let input = "basedOn: day\nchatList.bg: 000000\nchatList.itemBg: ff0000:0.5\nlist.blocksBg: ffffff\nlist.itemBlocksBg: 80000000";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+        assert_eq!(map["chats_itemBackground"] as u32, 0xff800000);
+        assert_eq!(map["windowBackgroundWhite"] as u32, 0xff7f7f7f);
+    }
+
+    #[test]
+    fn white_pattern_and_white_color_have_different_service_variants() {
+        let input = "basedOn: day\nchat.message.incoming.bubble.withoutWp.bg: 111111\nchat.message.incoming.bubble.withWp.bg: 222222\nchat.serviceMessage.components.withDefaultWp.bg: 333333\nchat.serviceMessage.components.withCustomWp.bg: 444444";
+        for (wp, bubble, service) in [
+            ("ffffff", 0xff111111u32, 0xff333333u32),
+            ("pattern_123 ffffff 55", 0xff111111, 0xff444444),
+            ("eeeeee", 0xff222222, 0xff444444),
+        ] {
+            let out = convert_ios_theme_to_attheme(&format!("{input}\nwallpaper: {wp}")).unwrap();
+            let map = parse_attheme(&out);
+            assert_eq!(map["chat_inBubble"] as u32, bubble, "{wp}");
+            assert_eq!(map["chat_serviceBackground"] as u32, service, "{wp}");
+        }
+    }
+
+    #[test]
+    fn sparse_array_does_not_replace_legacy_opaque_gradient() {
+        let input = "basedOn: day\nchat.message.incoming.bubble.withoutWp:\n  bgList:\n    0: 123456\n    2: 010203\n  bg: 80aabbcc\n  gradientBg: 20ddeeff";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+        assert_eq!(map["chat_inBubble"] as u32, 0xffddeeff);
+        assert_eq!(map["chat_inBubbleGradient"] as u32, 0xffaabbcc);
+    }
+
     #[test]
     fn parses_various_hex_color_formats() {
         assert_eq!(parse_ios_color("#fff"), Some(0xFFFF_FFFFu32 as i32));
@@ -1860,7 +1462,8 @@ mod tests {
 
     #[test]
     fn detects_ios_theme_vs_attheme() {
-        let ios = "name: Ocean\nbasedOn: night\ndark: true\nroot:\n  navBar:\n    background: 101820\n";
+        let ios =
+            "name: Ocean\nbasedOn: night\ndark: true\nroot:\n  navBar:\n    background: 101820\n";
         let android = "windowBackgroundWhite=-1\nchat_inBubble=-986896\nchat_outBubble=-16743221\n";
         assert!(is_ios_theme_content(ios));
         assert!(!is_ios_theme_content(android));
@@ -1900,15 +1503,30 @@ chat:
         let out = convert_ios_theme_to_attheme(input).expect("should convert light theme");
         let map = parse_attheme(&out);
         assert_eq!(map.get("actionBarDefault"), Some(&(0xFFF5_F8FAu32 as i32)));
-        assert_eq!(map.get("windowBackgroundWhiteBlueText"), Some(&(0xFF00_A884u32 as i32)));
+        assert_eq!(
+            map.get("windowBackgroundWhiteBlueText"),
+            Some(&(0xFF00_A884u32 as i32))
+        );
         assert_eq!(map.get("chat_wallpaper"), Some(&(0xFFDB_DDBBu32 as i32)));
-        assert_eq!(map.get("chat_wallpaper_gradient_to"), Some(&(0xFF6B_A587u32 as i32)));
-        assert_eq!(map.get("key_chat_wallpaper_gradient_to2"), Some(&(0xFFD5_D88Du32 as i32)));
+        assert_eq!(
+            map.get("chat_wallpaper_gradient_to"),
+            Some(&(0xFF6B_A587u32 as i32))
+        );
+        assert_eq!(
+            map.get("key_chat_wallpaper_gradient_to2"),
+            Some(&(0xFFD5_D88Du32 as i32))
+        );
         assert_eq!(map.get("chat_wallpaper_gradient_rotation"), Some(&45));
-        assert_eq!(map.get("chat_outBubble"), Some(&(0xFFD9_FDD3u32 as i32)));
-        assert_eq!(map.get("chat_outBubbleGradient"), Some(&(0xFFC2_F0BCu32 as i32)));
+        assert_eq!(map.get("chat_outBubble"), Some(&(0xFFC2_F0BCu32 as i32)));
+        assert_eq!(
+            map.get("chat_outBubbleGradient"),
+            Some(&(0xFFD9_FDD3u32 as i32))
+        );
         // Missing input panel inherits Day base palette.
-        assert_eq!(map.get("chat_messagePanelText"), Some(&(0xFF00_0000u32 as i32)));
+        assert_eq!(
+            map.get("chat_messagePanelText"),
+            Some(&(0xFF00_0000u32 as i32))
+        );
     }
 
     #[test]
@@ -1942,9 +1560,40 @@ contextMenu:
         assert!(!map.contains_key("chat_wallpaper_gradient_to"));
         assert!(!map.contains_key("key_chat_wallpaper_gradient_to2"));
         assert_eq!(map.get("chat_goDownButton"), Some(&(0xFF10_1214u32 as i32)));
-        assert_eq!(map.get("chat_goDownButtonCounterBackground"), Some(&(0xFF3E_A6FFu32 as i32)));
-        assert_eq!(map.get("actionBarDefaultSubmenuBackground"), Some(&(0xC625_2525u32 as i32)));
-        assert_eq!(map.get("actionBarDefaultSubmenuItem"), Some(&(0xFFFF_FFFFu32 as i32)));
+        assert_eq!(
+            map.get("chat_goDownButtonCounterBackground"),
+            Some(&(0xFF3E_A6FFu32 as i32))
+        );
+        assert_eq!(
+            map.get("actionBarDefaultSubmenuBackground"),
+            Some(&(0xC625_2525u32 as i32))
+        );
+        assert_eq!(
+            map.get("actionBarDefaultSubmenuItem"),
+            Some(&(0xFFFF_FFFFu32 as i32))
+        );
+    }
+
+    // Public wallpaper fields from Psalms and -TATA- (see testdata/ios_theme/README.md).
+    #[test]
+    fn public_wallpapers_preserve_argb_stops_and_photo_slug() {
+        let convert = |value: &str| {
+            convert_ios_theme_to_attheme(&format!(
+                "basedOn: day\ndark: false\nchat:\n  defaultWallpaper: {value}\n"
+            ))
+            .unwrap()
+        };
+        let gradient = parse_attheme(&convert("fffff4e6 fffffdeb 0"));
+        assert_eq!(gradient["chat_wallpaper"], 0xffff_f4e6u32 as i32);
+        assert_eq!(gradient["chat_wallpaper_gradient_to"], 0xffff_fdebu32 as i32);
+        assert_eq!(gradient["chat_wallpaper_gradient_rotation"], 180);
+        assert!(!gradient.contains_key("key_chat_wallpaper_gradient_to2"));
+
+        let photo = convert("bi4aC5DLQFMUAAAAxtTgH0UOmOU");
+        assert!(photo.lines().any(|line| {
+            line == "WLS=https://attheme.org?slug=bi4aC5DLQFMUAAAAxtTgH0UOmOU&intensity=50"
+        }));
+        assert!(!parse_attheme(&photo).contains_key("chat_wallpaper"));
     }
 
     #[test]
@@ -1982,10 +1631,182 @@ chat:
 "#;
         let out = convert_ios_theme_to_attheme(input).expect("should convert multi-stop bubble");
         let map = parse_attheme(&out);
-        assert_eq!(map.get("chat_outBubble"), Some(&(0xFF11_1111u32 as i32)));
-        assert_eq!(map.get("chat_outBubbleGradient"), Some(&(0xFF22_2222u32 as i32)));
-        assert_eq!(map.get("chat_outBubbleGradient2"), Some(&(0xFF33_3333u32 as i32)));
-        assert_eq!(map.get("chat_outBubbleGradient3"), Some(&(0xFF44_4444u32 as i32)));
+        assert_eq!(map.get("chat_outBubble"), Some(&(0xFF44_4444u32 as i32)));
+        assert_eq!(
+            map.get("chat_outBubbleGradient"),
+            Some(&(0xFF33_3333u32 as i32))
+        );
+        assert_eq!(
+            map.get("chat_outBubbleGradient2"),
+            Some(&(0xFF22_2222u32 as i32))
+        );
+        assert_eq!(
+            map.get("chat_outBubbleGradient3"),
+            Some(&(0xFF11_1111u32 as i32))
+        );
+    }
+
+    #[test]
+    fn handles_numbered_swift_arrays_and_prefers_the_active_wallpaper_variant() {
+        let input = r#"
+basedOn: day
+chat:
+  animateMessageColors: true
+  message:
+    outgoing:
+      bubble:
+        withoutWp:
+          bg: 000000
+          bgList:
+            2: 334455
+            0: 80112233
+            1: 223344
+          reactionInactiveFg: 99123456
+          shadow:
+            color: 33112233
+        withWp:
+          bg: ffffff
+  inputPanel:
+    panelBg: 555555
+    panelBgNoWallpaper: ddf0f0f0
+"#;
+        let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+        assert_eq!(map["chat_outBubble"], 0x8011_2233u32 as i32);
+        assert_eq!(map["chat_outBubbleGradient"], 0xff22_3344u32 as i32);
+        assert_eq!(map["chat_outBubbleGradient2"], 0xff33_4455u32 as i32);
+        assert!(!map.contains_key("chat_outBubbleGradient3"));
+        assert_eq!(map["chat_outBubbleGradientAnimated"], 1);
+        assert_eq!(map["chat_outBubbleShadow"], 0x3311_2233);
+        assert_eq!(map["chat_outReactionButtonText"], 0x9912_3456u32 as i32);
+        assert_eq!(map["chat_messagePanelBackground"], 0xddf0_f0f0u32 as i32);
+    }
+
+    #[test]
+    fn accepts_json_and_yaml_color_lists_with_alpha_and_comments() {
+        let inputs = [
+            r##"{"basedOn":"night","chat":{"message":{"outgoing":{"bubble":{"withWp":{"bgList":["#c0112233", "#223344"]}}}}}}"##,
+            "\u{feff}basedOn: night\nchat.message.outgoing.bubble.withWp.bgList:\n  - #c0112233\n  - #223344 # stop\n",
+            "basedOn: night\nchat.message.outgoing.bubble.withWp.bgList: [#c0112233, #223344]",
+        ];
+        for input in inputs {
+            let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+            assert_eq!(map["chat_outBubble"], 0xff22_3344u32 as i32);
+            assert_eq!(map["chat_outBubbleGradient"], 0xc011_2233u32 as i32);
+        }
+    }
+
+    #[test]
+    fn based_on_selects_the_reference_independently_of_the_dark_flag() {
+        for (source, expected) in [
+            ("basedOn: day", BaseTheme::Day),
+            ("basedOn: classic", BaseTheme::Classic),
+            ("basedOn: NightTinted", BaseTheme::NightTinted),
+            ("basedOn: night", BaseTheme::Night),
+            ("basedOn: Day\ndark: true", BaseTheme::Day),
+            ("basedOn: night\ndark: false", BaseTheme::Night),
+            ("chatList.bg: #171717", BaseTheme::Night),
+            ("chatList.bg: #fafafa", BaseTheme::Classic),
+        ] {
+            assert_eq!(
+                base_theme(&parse_flat_kv(source).unwrap()),
+                expected,
+                "{source}"
+            );
+        }
+        let input =
+            "basedOn: night\nroot.navBar.background: 000000\nroot.navBar.primaryText: 80ffffff";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+        assert_eq!(map["actionBarDefaultTitle"], 0x80ff_ffffu32 as i32);
+    }
+
+    #[test]
+    fn explicit_fills_remove_all_obsolete_reference_stops() {
+        let source = "basedOn: nightTinted\nchat.defaultWallpaper: 102030\nchat.message.outgoing.bubble.withWp.bg: 222222";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(source).unwrap());
+        assert_eq!(map["chat_wallpaper"], 0xff10_2030u32 as i32);
+        assert!(!map.keys().any(|key| key.contains("wallpaper_gradient")));
+        assert!(!map.contains_key("chat_outBubbleGradient"));
+
+        let source = "basedOn: classic\nchat.defaultWallpaper: #332211-ccbbaa 0";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(source).unwrap());
+        assert_eq!(map["chat_wallpaper_gradient_to"], 0xffcc_bbaau32 as i32);
+        assert_eq!(map["chat_wallpaper_gradient_rotation"], 180);
+        assert!(!map.contains_key("key_chat_wallpaper_gradient_to2"));
+    }
+
+    #[test]
+    fn linear_wallpapers_use_android_angles_with_and_without_a_pattern() {
+        for angle in [0, 1, 27, 45, 89, 90, 135, 180, 225, 270, 315, 359] {
+            let android = (angle + 180) % 360;
+            let input = format!("chat.defaultWallpaper: 123456 abcdef {angle}");
+            let map = parse_attheme(&convert_ios_theme_to_attheme(&input).unwrap());
+            assert_eq!(map["chat_wallpaper_gradient_rotation"], android);
+
+            let input =
+                format!("chat.defaultWallpaper: pattern_1 123456 -20 abcdef {angle} motion");
+            let output = convert_ios_theme_to_attheme(&input).unwrap();
+            assert!(output.contains(&format!(
+                "&bg_color=123456-abcdef&rotation={android}&mode=motion"
+            )));
+        }
+        assert_eq!(
+            parse_wallpaper_value("123456 abcdef").unwrap().rotation,
+            Some(180)
+        );
+        assert_eq!(parse_wallpaper_value("123456").unwrap().rotation, None);
+    }
+
+    #[test]
+    fn builtin_resolves_to_local_pattern_and_complex_colors_keep_their_stops() {
+        let builtin =
+            convert_ios_theme_to_attheme("basedOn: night\nchat.defaultWallpaper: builtin").unwrap();
+        assert!(builtin.contains("WLS=https://attheme.org?slug=fqv01SQemVIBAAAApND8LDRUhRU&intensity=50&bg_color=dbddbb~6ba587~d5d88d~88b884\n"));
+        let bg = parse_wallpaper_value("#223344:0.5 #80112233:0.25 27").unwrap();
+        assert_eq!(bg.color, Some(0x80223344u32 as i32));
+        assert_eq!(bg.gradient1, Some(0x20112233));
+        assert_eq!(bg.rotation, Some(207));
+        assert!(parse_wallpaper_value("112233:NaN 000000 27").is_none());
+        assert!(parse_wallpaper_value("112233 000000:2.0 27").is_none());
+    }
+
+    #[test]
+    fn keeps_signed_pattern_intensity_and_rejects_non_slug_characters() {
+        for intensity in [-75, 0, 75] {
+            let input = format!("chat.defaultWallpaper: a-b_c-d_001 223344 {intensity} 567890 678901 abcdef 270 motion");
+            let output = convert_ios_theme_to_attheme(&input).unwrap();
+            assert!(output.contains(&format!("slug=a-b_c-d_001&intensity={intensity}&bg_color=223344~567890~678901~abcdef&rotation=270&mode=motion")));
+        }
+        for invalid in [
+            "myWallpaper&other=1",
+            "example.com/a.png",
+            "abcde?slug=test",
+            "../images/wall",
+        ] {
+            assert!(parse_wallpaper_value(invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_or_unbounded_input() {
+        for input in [
+            "{\"chat\":[",
+            "{\"dark\":true,}",
+            "foo: abc",
+            "list: abc",
+            "name: hello",
+            "dark: true\0",
+        ] {
+            assert!(convert_ios_theme_to_attheme(input).is_err(), "{input:?}");
+        }
+        let nested = format!(
+            "{{\"dark\":true,\"chat\":{}0{}}}",
+            "[".repeat(MAX_DEPTH),
+            "]".repeat(MAX_DEPTH)
+        );
+        assert!(convert_ios_theme_to_attheme(&nested).is_err());
+        let oversized = format!("dark: true\n{}", "x".repeat(MAX_THEME_BYTES));
+        assert!(convert_ios_theme_to_attheme(&oversized).is_err());
+        assert_eq!(parse_ios_color("+12345"), None);
     }
 
     #[test]
@@ -1999,11 +1820,23 @@ list:
 "#;
         let out = convert_ios_theme_to_attheme(input).expect("should convert partial dark theme");
         let map = parse_attheme(&out);
-        assert_eq!(map.get("windowBackgroundWhiteBlueText"), Some(&(0xFFFF_6B00u32 as i32)));
-        assert_eq!(map.get("windowBackgroundWhite"), Some(&(0xFF1C_1C1Du32 as i32)));
-        assert_eq!(map.get("windowBackgroundWhiteBlackText"), Some(&(0xFFFF_FFFFu32 as i32)));
-        assert_eq!(map.get("chat_messageTextIn"), Some(&(0xFFFF_FFFFu32 as i32)));
-        assert_eq!(map.get("chat_inBubble"), Some(&(0xFF1F_1F22u32 as i32)));
+        assert_eq!(
+            map.get("windowBackgroundWhiteBlueText"),
+            Some(&(0xFFFF_6B00u32 as i32))
+        );
+        assert_eq!(
+            map.get("windowBackgroundWhite"),
+            Some(&(0xFF1C_1C1Du32 as i32))
+        );
+        assert_eq!(
+            map.get("windowBackgroundWhiteBlackText"),
+            Some(&(0xFFFF_FFFFu32 as i32))
+        );
+        assert_eq!(
+            map.get("chat_messageTextIn"),
+            Some(&(0xFFFF_FFFFu32 as i32))
+        );
+        assert_eq!(map.get("chat_inBubble"), Some(&(0xE51D_1D1Du32 as i32)));
     }
 
     #[test]
@@ -2019,7 +1852,10 @@ list:
         let out = convert_ios_theme_to_attheme(input).expect("should convert json theme");
         let map = parse_attheme(&out);
         assert_eq!(map.get("chat_outBubble"), Some(&(0xFF22_4466u32 as i32)));
-        assert_eq!(map.get("windowBackgroundWhiteBlackText"), Some(&(0xFFFF_FFFFu32 as i32)));
+        assert_eq!(
+            map.get("windowBackgroundWhiteBlackText"),
+            Some(&(0xFFFF_FFFFu32 as i32))
+        );
     }
 
     #[test]
@@ -2059,17 +1895,38 @@ chat:
         let out = convert_ios_theme_to_attheme(input).expect("should convert real-world theme");
         let map = parse_attheme(&out);
         // Translucent itemBg (0x1E alpha) must NOT overwrite opaque black windowBackgroundWhite.
-        assert_eq!(map.get("windowBackgroundWhite"), Some(&(0xFF00_0000u32 as i32)));
+        assert_eq!(
+            map.get("windowBackgroundWhite"),
+            Some(&(0xFF00_0000u32 as i32))
+        );
         assert_eq!(map.get("chat_wallpaper"), Some(&(0xFF00_0000u32 as i32)));
         assert_eq!(map.get("chat_inBubble"), Some(&(0xFF00_0000u32 as i32)));
         assert_eq!(map.get("chat_outBubble"), Some(&(0xFF00_0000u32 as i32)));
-        assert_eq!(map.get("chat_messageTextIn"), Some(&(0xFF60_7080u32 as i32)));
-        assert_eq!(map.get("chat_messageTextOut"), Some(&(0xFFFF_FFFFu32 as i32)));
-        assert_eq!(map.get("windowBackgroundWhiteBlueText"), Some(&(0xFF70_90A0u32 as i32)));
-        assert_eq!(map.get("chat_compact_glassOutline"), Some(&(0x2EFF_FFFFu32 as i32)));
+        assert_eq!(
+            map.get("chat_messageTextIn"),
+            Some(&(0xFF60_7080u32 as i32))
+        );
+        assert_eq!(
+            map.get("chat_messageTextOut"),
+            Some(&(0xFFFF_FFFFu32 as i32))
+        );
+        assert_eq!(
+            map.get("windowBackgroundWhiteBlueText"),
+            Some(&(0xFF70_90A0u32 as i32))
+        );
+        assert_eq!(
+            map.get("chat_compact_glassOutline"),
+            Some(&(0x2EFF_FFFFu32 as i32))
+        );
         // Blending black bubbles on black wallpaper must gain subtle Liquid Glass shadow separation.
-        assert_eq!(map.get("chat_inBubbleShadow"), Some(&(0x2EFF_FFFFu32 as i32)));
-        assert_eq!(map.get("chat_outBubbleShadow"), Some(&(0x2EFF_FFFFu32 as i32)));
+        assert_eq!(
+            map.get("chat_inBubbleShadow"),
+            Some(&(0x2EFF_FFFFu32 as i32))
+        );
+        assert_eq!(
+            map.get("chat_outBubbleShadow"),
+            Some(&(0x2EFF_FFFFu32 as i32))
+        );
     }
 
     #[test]
@@ -2084,6 +1941,7 @@ root:
     secondaryText: 262D33
 chatList:
   bg: 000000
+  itemBg: 000000
   messageText: 262D33
 chat:
   defaultWallpaper: 000000
@@ -2095,6 +1953,7 @@ chat:
       secondaryText: 262D33
   inputPanel:
     panelBg: 000000
+    inputBg: 000000
     inputPlaceholder: 33262D33
     panelControl: 262D33
 "#;

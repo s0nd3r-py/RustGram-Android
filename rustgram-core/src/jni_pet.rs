@@ -593,10 +593,12 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePrese
     uid_b: jlong,
     token: JString,
 ) -> jstring {
-    let base = read_jstring(&mut env, &base_url);
-    let tok = read_jstring(&mut env, &token);
-    let url = presence_sync::build_pet_room_ws_url(&base, uid_a, uid_b, &tok);
-    new_jstring_or_null(&env, Some(url))
+    crate::net_core::ffi_guard("nativePresenceBuildWsUrl", std::ptr::null_mut(), || {
+        let base = read_jstring(&mut env, &base_url);
+        let tok = read_jstring(&mut env, &token);
+        let url = presence_sync::build_pet_room_ws_url(&base, uid_a, uid_b, &tok);
+        new_jstring_or_null(&env, url)
+    })
 }
 
 #[no_mangle]
@@ -607,10 +609,12 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePrese
     user_id: jlong,
     cached_token: JString,
 ) -> jstring {
-    let base = read_jstring(&mut env, &base_url);
-    let cached = read_jstring(&mut env, &cached_token);
-    let tok = presence_sync::register_session_token(&base, user_id, &cached);
-    new_jstring_or_null(&env, tok)
+    crate::net_core::ffi_guard("nativePresenceRegisterSession", std::ptr::null_mut(), || {
+        let base = read_jstring(&mut env, &base_url);
+        let cached = read_jstring(&mut env, &cached_token);
+        let tok = presence_sync::register_session_token(&base, user_id, &cached);
+        new_jstring_or_null(&env, tok)
+    })
 }
 
 #[no_mangle]
@@ -619,8 +623,10 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePrese
     _class: JClass,
     base_url: JString,
 ) -> jlong {
-    let base = read_jstring(&mut env, &base_url);
-    presence_sync::check_worker_health(&base)
+    crate::net_core::ffi_guard("nativePresenceHealthCheck", -1, || {
+        let base = read_jstring(&mut env, &base_url);
+        presence_sync::check_worker_health(&base)
+    })
 }
 
 #[no_mangle]
@@ -632,14 +638,16 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBanne
     token: JString,
     banner_json: JString,
 ) -> jboolean {
-    let base = read_jstring(&mut env, &base_url);
-    let tok = read_jstring(&mut env, &token);
-    let json = read_jstring(&mut env, &banner_json);
-    if presence_sync::sync_banner_if_changed(&base, user_id, &tok, &json) {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
+    crate::net_core::ffi_guard("nativeBannerSyncIfChanged", JNI_FALSE, || {
+        let base = read_jstring(&mut env, &base_url);
+        let tok = read_jstring(&mut env, &token);
+        let json = read_jstring(&mut env, &banner_json);
+        if presence_sync::sync_banner_if_changed(&base, user_id, &tok, &json) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    })
 }
 
 #[no_mangle]
@@ -653,18 +661,22 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBanne
     grad2: JString,
     image_bytes: JByteArray,
 ) -> jstring {
-    if image_bytes.is_null() {
-        return std::ptr::null_mut();
-    }
-    let base = read_jstring(&mut env, &base_url);
-    let tok = read_jstring(&mut env, &token);
-    let g1 = read_jstring(&mut env, &grad1);
-    let g2 = read_jstring(&mut env, &grad2);
-    let Ok(bytes) = env.convert_byte_array(&image_bytes) else {
-        return std::ptr::null_mut();
-    };
-    let ver = presence_sync::upload_banner_image(&base, user_id, &tok, &g1, &g2, &bytes);
-    new_jstring_or_null(&env, ver)
+    crate::net_core::ffi_guard("nativeBannerUploadImage", std::ptr::null_mut(), || {
+        if image_bytes.is_null() || !env.get_array_length(&image_bytes).is_ok_and(|n| {
+            n > 0 && n as usize <= presence_sync::MAX_BANNER_IMAGE_BYTES
+        }) {
+            return std::ptr::null_mut();
+        }
+        let base = read_jstring(&mut env, &base_url);
+        let tok = read_jstring(&mut env, &token);
+        let g1 = read_jstring(&mut env, &grad1);
+        let g2 = read_jstring(&mut env, &grad2);
+        let Ok(bytes) = env.convert_byte_array(&image_bytes) else {
+            return std::ptr::null_mut();
+        };
+        let ver = presence_sync::upload_banner_image(&base, user_id, &tok, &g1, &g2, &bytes);
+        new_jstring_or_null(&env, ver)
+    })
 }
 
 #[no_mangle]
@@ -675,14 +687,16 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBanne
     user_id: jlong,
     version: JString,
 ) -> jbyteArray {
-    let base = read_jstring(&mut env, &base_url);
-    let ver = read_jstring(&mut env, &version);
-    let Some(bytes) = presence_sync::download_banner_image(&base, user_id, &ver) else {
-        return std::ptr::null_mut();
-    };
-    env.byte_array_from_slice(&bytes)
-        .map(|a| a.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    crate::net_core::ffi_guard("nativeBannerFetchImage", std::ptr::null_mut(), || {
+        let base = read_jstring(&mut env, &base_url);
+        let ver = read_jstring(&mut env, &version);
+        let Some(bytes) = presence_sync::download_banner_image(&base, user_id, &ver) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(&bytes)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    })
 }
 
 #[no_mangle]
@@ -695,24 +709,32 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePrese
     dedup_key: JString,
     presence_json: JString,
 ) -> jboolean {
-    let base = read_jstring(&mut env, &base_url);
-    let tok = read_jstring(&mut env, &token);
-    let dkey = read_jstring(&mut env, &dedup_key);
-    let json = read_jstring(&mut env, &presence_json);
-    if presence_sync::sync_presence_dedup(&base, user_id, &tok, &dkey, &json) {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
+    crate::net_core::ffi_guard("nativePresenceSyncDedup", JNI_FALSE, || {
+        let base = read_jstring(&mut env, &base_url);
+        let tok = read_jstring(&mut env, &token);
+        let dkey = read_jstring(&mut env, &dedup_key);
+        let json = read_jstring(&mut env, &presence_json);
+        if presence_sync::sync_presence_dedup(&base, user_id, &tok, &dkey, &json) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    })
 }
 
 #[no_mangle]
-pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeProfileGetCachedOnly(
-    env: JNIEnv,
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceInvalidateSession(
+    mut env: JNIEnv,
     _class: JClass,
+    base_url: JString,
     user_id: jlong,
-) -> jstring {
-    new_jstring_or_null(&env, presence_sync::get_cached_profile_only(user_id))
+    stale_token: JString,
+) {
+    crate::net_core::ffi_guard("nativePresenceInvalidateSession", (), || {
+        let base = read_jstring(&mut env, &base_url);
+        let token = read_jstring(&mut env, &stale_token);
+        presence_sync::invalidate_session_token(&base, user_id, &token);
+    })
 }
 
 #[no_mangle]
@@ -723,9 +745,11 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeProfi
     user_id: jlong,
     force_refresh: jboolean,
 ) -> jstring {
-    let base = read_jstring(&mut env, &base_url);
-    let res = presence_sync::fetch_profile_cached(&base, user_id, force_refresh != 0);
-    new_jstring_or_null(&env, res)
+    crate::net_core::ffi_guard("nativeProfileFetchCached", std::ptr::null_mut(), || {
+        let base = read_jstring(&mut env, &base_url);
+        let res = presence_sync::fetch_profile_cached(&base, user_id, force_refresh != 0);
+        new_jstring_or_null(&env, res)
+    })
 }
 
 #[no_mangle]
@@ -735,9 +759,11 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePrese
     base_url: JString,
     user_ids_json: JString,
 ) -> jstring {
-    let base = read_jstring(&mut env, &base_url);
-    let ids = read_jstring(&mut env, &user_ids_json);
-    new_jstring_or_null(&env, presence_sync::fetch_presence_batch(&base, &ids))
+    crate::net_core::ffi_guard("nativePresenceFetchBatch", std::ptr::null_mut(), || {
+        let base = read_jstring(&mut env, &base_url);
+        let ids = read_jstring(&mut env, &user_ids_json);
+        new_jstring_or_null(&env, presence_sync::fetch_presence_batch(&base, &ids))
+    })
 }
 
 #[no_mangle]

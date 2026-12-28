@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check effect labels in generator inputs and, when supplied, real APK assets."""
+"""Check RustGram settings and effect labels in generator inputs and, when supplied, real APK assets."""
 import argparse
 from pathlib import Path
 import re
@@ -42,6 +42,26 @@ def source_labels():
         assert all(labels[language].values()), f"{language}: empty effect label"
         for key, value in labels[language].items():
             assert value.strip() and not value.startswith(("RG_", "LOC_ERR")), f"{language}: unresolved effect label {key}"
+    # AAPT can generate a resource ID even if the value never made it
+    # into Telegram's binary dictionary. Check both inside the final APK.
+    settings = RES.with_name("res")
+    files = {path.name for path in (settings / "values").glob("rg_*.xml")}
+    assert {"rg_compact.xml", "rg_cosmetics.xml", "rg_icons.xml", "rg_plugins.xml"} <= files
+    expected = {}
+    for language, directory in (("en", "values"), ("ru", "values-ru"), ("uk", "values-uk")):
+        localized = labels.setdefault(language, {})
+        for name in sorted(files):
+            path = settings / directory / name
+            seen = set()
+            for entry in ET.parse(path).getroot().findall("string"):
+                key = entry.attrib["name"]
+                assert key not in localized, f"{path}: duplicate {key}"
+                seen.add(key)
+                value = "".join(entry.itertext()).replace("\\n", "\n").replace("\\", "").replace("&lt;", "<")
+                assert value.strip() and not value.startswith("LOC_ERR"), f"{path}: empty {key}"
+                localized[key] = value
+            assert seen, f"{path}: missing strings"
+            assert seen == expected.setdefault(name, seen), f"{path}: mismatched keys {seen ^ expected[name]}"
     return labels
 
 
@@ -77,7 +97,7 @@ def check_apk(path, labels):
                 hashed = java_hash(key)
                 assert hashed in hashes, f"{path.name}: missing resource binding for {key}"
                 assert entries.get(hashed) == expected, f"{path.name}: missing/wrong {language} label {key}"
-    print(f"{path.name}: English/Russian effect labels and resource bindings passed")
+    print(f"{path.name}: RustGram labels and resource bindings passed (en, ru, uk)")
 
 
 def main():
@@ -85,7 +105,7 @@ def main():
     parser.add_argument("--apk-dir", type=Path, help="Check every APK under this build output directory")
     args = parser.parse_args()
     labels = source_labels()
-    print(f"Generator inputs: {len(labels['en'])} effect labels present in English and Russian")
+    print("Labels per language:", {lang: len(values) for lang, values in labels.items()})
     if args.apk_dir:
         apks = sorted(args.apk_dir.rglob("*.apk"))
         assert apks, f"No APKs found under {args.apk_dir}"

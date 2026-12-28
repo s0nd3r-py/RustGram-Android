@@ -355,7 +355,6 @@ public class NotificationCenter {
     public static final int premiumPromoUpdated = totalEvents++;
     public static final int premiumStatusChangedGlobal = totalEvents++;
     public static final int currentUserShowLimitReachedDialog = totalEvents++;
-    public static final int billingProductDetailsUpdated = totalEvents++;
     public static final int billingConfirmPurchaseError = totalEvents++;
     public static final int premiumStickersPreviewLoaded = totalEvents++;
     public static final int userEmojiStatusUpdated = totalEvents++;
@@ -1303,6 +1302,7 @@ public class NotificationCenter {
     public static final int cgUnreadCounterChanged = totalEvents++;
     public static final int localPremiumChanged = totalEvents++;
     public static final int cgUpdateCenterTitle = totalEvents++;
+    public static final int rustGramCosmeticsUpdated = totalEvents++;
     /** RustGram finish */
 
 }

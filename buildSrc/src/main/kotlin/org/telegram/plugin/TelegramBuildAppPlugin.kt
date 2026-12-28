@@ -26,10 +26,10 @@ class TelegramBuildAppPlugin : Plugin<Project> {
             ) {
                 stringsXml.from(
                     telegramModule.fileTree("src/main/res/values") {
-                        include("strings.xml")
+                        include("strings.xml", "rg_*.xml")
                     },
                     project.fileTree("src/main/res/values") {
-                        include("strings.xml")
+                        include("strings.xml", "rg_*.xml")
                     },
 
                     telegramModule.fileTree("src/main/res-cherrygram/values") {
@@ -42,10 +42,10 @@ class TelegramBuildAppPlugin : Plugin<Project> {
 
                 localizationFiles.from(
                     telegramModule.fileTree("src/main/res") {
-                        include("values-*/strings.xml")
+                        include("values-*/strings.xml", "values-*/rg_*.xml")
                     },
                     project.fileTree("src/main/res") {
-                        include("values-*/strings.xml")
+                        include("values-*/strings.xml", "values-*/rg_*.xml")
                     },
 
                     telegramModule.fileTree("src/main/res-cherrygram") {

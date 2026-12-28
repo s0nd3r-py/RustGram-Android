@@ -4293,7 +4293,11 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			builder.setSmallIcon(isMicMute() ? R.drawable.voicechat_muted : R.drawable.voicechat_active);
 		} else {
 			builder.setContentTitle(LocaleController.getString(R.string.VoipOutgoingCall));
-			builder.setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon());
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+				builder.setSmallIcon(CGResourcesHelper.getNotificationSmallIcon().toIcon(this));
+			} else {
+				builder.setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon());
+			}
 			builder.setOngoing(true);
 		}
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
@@ -5483,8 +5487,12 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 
 		Notification.Builder builder = new Notification.Builder(this)
 				.setContentTitle(video ? LocaleController.getString(R.string.VoipInVideoCallBranding) : LocaleController.getString(R.string.VoipInCallBranding))
-				.setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon())
 				.setContentIntent(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_MUTABLE));
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+			builder.setSmallIcon(CGResourcesHelper.getNotificationSmallIcon().toIcon(this));
+		} else {
+			builder.setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon());
+		}
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 			SharedPreferences nprefs = MessagesController.getGlobalNotificationsSettings();
 			int chanIndex = nprefs.getInt("calls_notification_channel", 0);
@@ -5970,7 +5978,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		PhoneAccountHandle handle = new PhoneAccountHandle(new ComponentName(this, TelegramConnectionService.class), "" + self.id);
 		PhoneAccount account = new PhoneAccount.Builder(handle, ContactsController.formatName(self.first_name, self.last_name))
 				.setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
-				.setIcon(Icon.createWithResource(this, R.drawable.ic_launcher_dr))
+				.setIcon(Icon.createWithBitmap(CGResourcesHelper.getNotificationLauncherBitmap()))
 				.setHighlightColor(0xff2ca5e0)
 				.addSupportedUriScheme("sip")
 				.build();

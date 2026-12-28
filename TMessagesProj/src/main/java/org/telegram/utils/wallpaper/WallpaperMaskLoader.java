@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.LruCache;
 
 import androidx.annotation.Nullable;
 
@@ -34,6 +35,13 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
     private static final String REJECTED_PREFIX = "rejected_";
     private static final long REJECTED_TIMEOUT = 24 * 60 * 60 * 1000L;
     private static final long RETRY_TIMEOUT = 60 * 1000L;
+    private static final long JOB_TIMEOUT = 45_000L;
+    private static final LruCache<String, WallpaperBitmapHolder> previews = new LruCache<String, WallpaperBitmapHolder>(2 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, WallpaperBitmapHolder holder) {
+            return holder.bitmap.getByteCount();
+        }
+    };
 
     private static class Job {
         final WallpaperMaskStore.Key key;
@@ -44,6 +52,10 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
         TLRPC.Document document;
         Object parentObject;
         boolean requestedBySlug;
+        boolean preview;
+        int requestId;
+        String downloadName;
+        Runnable timeout;
 
         Job(WallpaperMaskStore.Key key, String slug) {
             this.key = key;
@@ -53,8 +65,8 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
 
     private final int account;
     private final HashMap<String, Job> jobs = new HashMap<>();
-    private final HashMap<String, Job> downloads = new HashMap<>();
-    private final HashMap<String, Long> failedAt = new HashMap<>();
+    private final HashMap<String, ArrayList<Job>> downloads = new HashMap<>();
+    private final LruCache<String, Long> failedAt = new LruCache<>(128);
 
     private WallpaperMaskLoader(int account) {
         this.account = account;
@@ -79,7 +91,7 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
     public static void load(int account, TLRPC.WallPaper wallPaper, Utilities.Callback<WallpaperBitmapHolder> callback) {
         final String name = getPatternName(wallPaper);
         final boolean hasSlug = !TextUtils.isEmpty(wallPaper.slug);
-        AndroidUtilities.runOnUIThread(() -> getInstance(account).loadInternal(name, hasSlug, wallPaper.document, wallPaper, callback));
+        AndroidUtilities.runOnUIThread(() -> getInstance(account).loadInternal(name, hasSlug, wallPaper.document, wallPaper, false, callback));
     }
 
     /**
@@ -87,12 +99,33 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
      * @param callback receives the mask, or null if the pattern could not be loaded
      */
     public static void load(int account, String slug, @Nullable TLRPC.Document document, @Nullable Object parentObject, @Nullable Utilities.Callback<WallpaperBitmapHolder> callback) {
-        AndroidUtilities.runOnUIThread(() -> getInstance(account).loadInternal(slug, true, document, parentObject, callback));
+        AndroidUtilities.runOnUIThread(() -> getInstance(account).loadInternal(slug, true, document, parentObject, false, callback));
     }
 
-    private void loadInternal(String slug, boolean hasSlug, TLRPC.Document document, Object parentObject, Utilities.Callback<WallpaperBitmapHolder> callback) {
-        final WallpaperMaskStore.Key key = WallpaperMaskStore.Key.of(slug);
+    /** The small carousel needs a thumbnail, including when the only local source is the bundled SVG. */
+    public static void loadPreview(int account, @Nullable String slug, @Nullable TLRPC.WallPaper wallpaper, Utilities.Callback<WallpaperBitmapHolder> callback) {
+        String name = !TextUtils.isEmpty(slug) ? slug : wallpaper == null
+                ? WallpaperMaskStore.BUNDLED_PATTERN_SLUG : getPatternName(wallpaper);
+        boolean hasSlug = !TextUtils.isEmpty(slug) || wallpaper == null || !TextUtils.isEmpty(wallpaper.slug);
+        AndroidUtilities.runOnUIThread(() -> getInstance(account).loadInternal(name, hasSlug,
+                wallpaper == null ? null : wallpaper.document, wallpaper, true, callback));
+    }
+
+    private void loadInternal(String slug, boolean hasSlug, TLRPC.Document document, Object parentObject, boolean preview, Utilities.Callback<WallpaperBitmapHolder> callback) {
+        if (TextUtils.isEmpty(slug)) {
+            if (callback != null) callback.run(null);
+            return;
+        }
+        final WallpaperMaskStore.Key key = preview ? WallpaperMaskStore.Key.of(slug, Math.min(432, AndroidUtilities.dp(120)))
+                : WallpaperMaskStore.Key.of(slug);
         final String name = key.fileName();
+        if (preview) {
+            WallpaperBitmapHolder cached = previews.get(name);
+            if (cached != null && !cached.bitmap.isRecycled()) {
+                if (callback != null) callback.run(cached);
+                return;
+            }
+        }
         final Long failed = failedAt.get(name);
         if (failed != null && SystemClock.elapsedRealtime() - failed < RETRY_TIMEOUT) {
             if (callback != null) {
@@ -102,6 +135,10 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
         }
         Job job = jobs.get(name);
         if (job != null) {
+            if (job.document == null && document != null) {
+                job.document = document;
+                job.parentObject = parentObject;
+            }
             if (callback != null) {
                 job.callbacks.add(callback);
             }
@@ -117,9 +154,17 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
         jobs.put(name, job);
 
         final Job finalJob = job;
+        job.preview = preview;
+        job.timeout = () -> {
+            if (jobs.get(name) != finalJob) return;
+            if (finalJob.requestId != 0) ConnectionsManager.getInstance(account).cancelRequest(finalJob.requestId, true);
+            finish(finalJob, null);
+        };
+        AndroidUtilities.runOnUIThread(job.timeout, JOB_TIMEOUT);
         queue.postRunnable(() -> {
-            final WallpaperBitmapHolder holder = WallpaperMaskStore.isBundled(slug) ? WallpaperMaskStore.loadBundled() : WallpaperMaskStore.load(key);
+            final WallpaperBitmapHolder holder = WallpaperMaskStore.isBundled(slug) ? WallpaperMaskStore.loadBundled(key) : WallpaperMaskStore.load(key);
             AndroidUtilities.runOnUIThread(() -> {
+                if (jobs.get(name) != finalJob) return;
                 if (holder != null) {
                     finish(finalJob, holder);
                 } else if (finalJob.document != null) {
@@ -141,14 +186,16 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
         final TLRPC.TL_inputWallPaperSlug inputWallPaper = new TLRPC.TL_inputWallPaperSlug();
         inputWallPaper.slug = job.slug;
         req.wallpaper = inputWallPaper;
-        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        job.requestId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (jobs.get(job.key.fileName()) != job) return;
+            job.requestId = 0;
             if (response instanceof TLRPC.TL_wallPaper && ((TLRPC.TL_wallPaper) response).document != null) {
                 final TLRPC.TL_wallPaper wallPaper = (TLRPC.TL_wallPaper) response;
                 job.document = wallPaper.document;
                 job.parentObject = wallPaper;
                 loadDocument(job);
             } else {
-                if (error != null) {
+                if (error != null && error.code == 400 && "WALLPAPER_INVALID".equals(error.text)) {
                     setRejected(job.slug);
                 }
                 finish(job, null);
@@ -167,7 +214,15 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
             NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoaded);
             NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoadFailed);
         }
-        downloads.put(fileName, job);
+        job.downloadName = fileName;
+        ArrayList<Job> waiting = downloads.get(fileName);
+        if (waiting != null) {
+            waiting.add(job);
+            return;
+        }
+        waiting = new ArrayList<>();
+        waiting.add(job);
+        downloads.put(fileName, waiting);
         FileLoader.getInstance(account).loadFile(ImageLocation.getForDocument(job.document), job.parentObject != null ? job.parentObject : "wallpaper", null, FileLoader.PRIORITY_NORMAL, 1);
     }
 
@@ -193,14 +248,29 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
         return ApplicationLoader.applicationContext.getSharedPreferences(test ? "wallpaper_patterns_test" : "wallpaper_patterns", Context.MODE_PRIVATE);
     }
 
+    private void removeDownload(String name) {
+        downloads.remove(name);
+        if (downloads.isEmpty()) {
+            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoaded);
+            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoadFailed);
+        }
+    }
+
     private void finish(Job job, WallpaperBitmapHolder holder) {
         final String name = job.key.fileName();
+        if (jobs.get(name) != job) return;
+        jobs.remove(name);
+        AndroidUtilities.cancelRunOnUIThread(job.timeout);
+        if (job.downloadName != null) {
+            ArrayList<Job> waiting = downloads.get(job.downloadName);
+            if (waiting != null && waiting.remove(job) && waiting.isEmpty()) removeDownload(job.downloadName);
+        }
         if (holder == null) {
             failedAt.put(name, SystemClock.elapsedRealtime());
         } else {
             failedAt.remove(name);
+            if (job.preview) previews.put(name, holder);
         }
-        jobs.remove(name);
         for (int a = 0, N = job.callbacks.size(); a < N; a++) {
             job.callbacks.get(a).run(holder);
         }
@@ -211,19 +281,22 @@ public final class WallpaperMaskLoader implements NotificationCenter.Notificatio
         if (id != NotificationCenter.fileLoaded && id != NotificationCenter.fileLoadFailed) {
             return;
         }
-        final Job job = downloads.remove((String) args[0]);
-        if (job == null) {
-            return;
-        }
-        if (downloads.isEmpty()) {
-            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoaded);
-            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoadFailed);
-        }
-        if (id == NotificationCenter.fileLoaded) {
-            rasterize(job, FileLoader.getInstance(account).getPathToAttach(job.document, true));
-        } else {
-            // the document we were given may be stale: ask the server for the pattern again
-            requestWallpaper(job);
+        if (this.account != account || args.length == 0 || !(args[0] instanceof String)) return;
+        String name = (String) args[0];
+        ArrayList<Job> waiting = downloads.get(name);
+        if (waiting == null) return;
+        removeDownload(name);
+        for (Job job : waiting) {
+            job.downloadName = null;
+            if (jobs.get(job.key.fileName()) != job) continue;
+            if (id == NotificationCenter.fileLoaded) {
+                File file = args.length > 1 && args[1] instanceof File ? (File) args[1]
+                        : FileLoader.getInstance(account).getPathToAttach(job.document, true);
+                rasterize(job, file);
+            } else {
+                // The document reference may be stale. Resolve its slug once.
+                requestWallpaper(job);
+            }
         }
     }
 }

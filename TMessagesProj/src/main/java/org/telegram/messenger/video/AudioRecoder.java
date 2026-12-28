@@ -2,8 +2,6 @@ package org.telegram.messenger.video;
 
 import android.media.MediaCodec;
 import android.media.MediaFormat;
-import android.os.Build;
-import android.util.Log;
 
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MediaController;
@@ -12,137 +10,139 @@ import org.telegram.messenger.video.audio_input.AudioInput;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 
 public class AudioRecoder {
 
     private static final int BYTES_PER_SHORT = 2;
-    private final int TIMEOUT_USEC = 2500;
-    private final int DEFAULT_SAMPLE_RATE = 44100;
-    private final int DEFAULT_BIT_RATE = 128000;
-    private final int DEFAULT_CHANNEL_COUNT = 2;
-
-    private ByteBuffer[] encoderInputBuffers;
-    private ByteBuffer[] encoderOutputBuffers;
+    private static final int TIMEOUT_USEC = 2500;
+    private static final long STALL_NANOS = 30_000_000_000L;
+    private static final int DEFAULT_SAMPLE_RATE = 44100;
+    private static final int DEFAULT_BIT_RATE = 128000;
+    private static final int CHANNEL_COUNT = 2;
     private final MediaCodec.BufferInfo encoderOutputBufferInfo = new MediaCodec.BufferInfo();
-
-    private final MediaCodec encoder;
-
-
-    private boolean extractorDone = false;
-    private boolean decoderDone = false;
-    private boolean encoderInputDone = false;
-
-    private int pendingAudioDecoderOutputBufferIndex = -1;
-
-    private int sampleRate = DEFAULT_SAMPLE_RATE;
-    private int channelCount = DEFAULT_CHANNEL_COUNT;
-
-    public final MediaFormat format;
-
-    AudioInput mainInput;
-    ArrayList<AudioInput> audioInputs;
-    private long encoderInputPresentationTimeUs = 0;
+    private MediaCodec encoder;
+    private boolean encoderInputDone;
     private boolean encoderDone;
-    private long totalDurationUs;
+    private boolean released;
+    private long lastProgressNs;
+    private int sampleRate = DEFAULT_SAMPLE_RATE;
+    public final MediaFormat format;
+    private final AudioInput mainInput;
+    private final ArrayList<AudioInput> audioInputs;
+    private final long frameLimit;
+    private long queuedFrames;
+    private MixBuffers mixBuffers;
 
     public AudioRecoder(ArrayList<AudioInput> audioInputs, long totalDurationUs) throws IOException {
         this.audioInputs = audioInputs;
-        this.totalDurationUs = totalDurationUs;
-        mainInput = audioInputs.get(0);
-
-        for (int i = 0; i < audioInputs.size(); i++) {
-            if (audioInputs.get(i).getSampleRate() > sampleRate) {
-                sampleRate = audioInputs.get(i).getSampleRate();
+        boolean ready = false;
+        try {
+            mainInput = audioInputs.get(0);
+            for (AudioInput input : audioInputs) {
+                sampleRate = Math.max(sampleRate, input.getSampleRate());
             }
-        }
-
-        encoder = MediaCodec.createEncoderByType(MediaController.AUDIO_MIME_TYPE);
-        format = MediaFormat.createAudioFormat(MediaController.AUDIO_MIME_TYPE,
-                sampleRate,
-                channelCount
-        );
-        format.setInteger(MediaFormat.KEY_BIT_RATE, DEFAULT_BIT_RATE);
-        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        encoder.start();
-
-        encoderInputBuffers = encoder.getInputBuffers();
-        encoderOutputBuffers = encoder.getOutputBuffers();
-
-        for (int i = 0; i < audioInputs.size(); i++) {
-            audioInputs.get(i).start(sampleRate, channelCount);
+            frameLimit = totalDurationUs < 0 ? Long.MAX_VALUE : (long) Math.ceil(totalDurationUs * (double) sampleRate / 1_000_000);
+            encoder = MediaCodec.createEncoderByType(MediaController.AUDIO_MIME_TYPE);
+            format = MediaFormat.createAudioFormat(MediaController.AUDIO_MIME_TYPE, sampleRate, CHANNEL_COUNT);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, DEFAULT_BIT_RATE);
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoder.start();
+            for (AudioInput input : audioInputs) {
+                input.start(sampleRate, CHANNEL_COUNT);
+            }
+            lastProgressNs = System.nanoTime();
+            ready = true;
+        } finally {
+            if (!ready) release();
         }
     }
 
     public void release() {
-        try {
-            encoder.stop();
-            for (int i = 0; i < audioInputs.size(); i++) {
-                audioInputs.get(i).release();
+        if (released) return;
+        released = true;
+        mixBuffers = null;
+        if (encoder != null) {
+            try {
+                encoder.release();
+            } catch (Exception e) {
+                FileLog.e(e);
             }
-        } catch (Exception e) {
-            FileLog.e(e);
+        }
+        for (AudioInput input : audioInputs) {
+            try {
+                input.release();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
         }
     }
 
     public boolean step(MediaCodecVideoConvertor.Muxer muxer, int audioTrackIndex) throws Exception {
+        if (encoderDone) return true;
         if (!encoderInputDone) {
-            int encoderBufferIndex = encoder.dequeueInputBuffer(TIMEOUT_USEC);
-            if (encoderBufferIndex >= 0) {
-                if (isInputAvailable()) {
-                    ShortBuffer encoderBuffer;
-                    if (Build.VERSION.SDK_INT >= 21) {
-                        encoderBuffer = encoder.getInputBuffer(encoderBufferIndex).asShortBuffer();
-                    } else {
-                        encoderBuffer = encoder.getInputBuffers()[encoderBufferIndex].asShortBuffer();
-                    }
-                    // mix the audios and add to encoder input buffer
-                    mix(encoderBuffer);
-
-                    encoder.queueInputBuffer(encoderBufferIndex,
-                            0,
-                            encoderBuffer.position() * BYTES_PER_SHORT,
-                            encoderInputPresentationTimeUs,
-                            MediaCodec.BUFFER_FLAG_KEY_FRAME);
-                    encoderInputPresentationTimeUs += AudioConversions.shortsToUs(encoderBuffer.position(), sampleRate, channelCount);
-                } else {
-                    encoder.queueInputBuffer(encoderBufferIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                    encoderInputDone = true;
+            int slot = encoder.dequeueInputBuffer(0);
+            if (slot >= 0) {
+                // Derive each timestamp from the absolute frame count. Rounding each
+                // buffer's duration separately introduces drift on long recordings.
+                long timeUs = queuedFrames * 1_000_000L / sampleRate;
+                int frames = 0;
+                if (queuedFrames < frameLimit && mainInput.hasRemaining()) {
+                    ByteBuffer bytes = encoder.getInputBuffer(slot);
+                    if (bytes == null) throw new IOException("Missing audio encoder input");
+                    bytes.clear();
+                    ShortBuffer pcm = bytes.order(ByteOrder.nativeOrder()).asShortBuffer();
+                    int capacity = (int) Math.min(frameLimit - queuedFrames, pcm.remaining() / CHANNEL_COUNT);
+                    if (capacity <= 0) throw new IOException("Audio encoder cannot hold a frame");
+                    pcm.limit(capacity * CHANNEL_COUNT);
+                    mix(pcm);
+                    frames = pcm.position() / CHANNEL_COUNT;
                 }
+                encoderInputDone = frames == 0;
+                encoder.queueInputBuffer(slot, 0, frames * CHANNEL_COUNT * BYTES_PER_SHORT, timeUs,
+                        encoderInputDone ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+                queuedFrames += frames;
+                lastProgressNs = System.nanoTime();
             }
         }
 
-        if (!encoderDone) {
-            int encoderOutputBufferIndex = encoder.dequeueOutputBuffer(encoderOutputBufferInfo, TIMEOUT_USEC);
-            if (encoderOutputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                return encoderDone;
-            }
-            if (encoderOutputBufferIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
-                encoderOutputBuffers = encoder.getOutputBuffers();
-            }
-            if (encoderOutputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                return encoderDone;
-            }
-
-            ByteBuffer encoderOutputBuffer =
-                    encoderOutputBuffers[encoderOutputBufferIndex];
-            if ((encoderOutputBufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
-                    != 0) {
-                encoder.releaseOutputBuffer(encoderOutputBufferIndex, false);
-                return encoderDone;
-            }
-
-            if (encoderOutputBufferInfo.size != 0) {
-                muxer.writeSampleData(audioTrackIndex, encoderOutputBuffer, encoderOutputBufferInfo, false);
-            }
-            if ((encoderOutputBufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                encoderDone = true;
-            }
-            encoder.releaseOutputBuffer(encoderOutputBufferIndex, false);
+        int slot = encoder.dequeueOutputBuffer(encoderOutputBufferInfo, TIMEOUT_USEC);
+        if (slot < 0) {
+            // Format/buffer changes are notifications, never output indices.
+            if (System.nanoTime() - lastProgressNs > STALL_NANOS) throw new IOException("Audio encoder stalled");
+            return false;
         }
+        try {
+            int flags = encoderOutputBufferInfo.flags;
+            if (encoderOutputBufferInfo.size > 0 && (flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                ByteBuffer data = encoder.getOutputBuffer(slot);
+                if (data == null) throw new IOException("Missing audio encoder output");
+                muxer.writeSampleData(audioTrackIndex, data, encoderOutputBufferInfo, false);
+            }
+            encoderDone = (flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            lastProgressNs = System.nanoTime();
+            return encoderDone;
+        } finally {
+            encoder.releaseOutputBuffer(slot, false);
+        }
+    }
 
-        return encoderDone;
+    private static final class MixBuffers {
+        final short[] samples;
+        final byte[] active;
+        final float[] volumes;
+        final short[] output;
+
+        MixBuffers(int size, int tracks) {
+            int count = Math.multiplyExact(size, tracks);
+            samples = new short[count];
+            active = new byte[count];
+            volumes = new float[count];
+            output = new short[size];
+        }
     }
 
     private void mix(ShortBuffer inputBuffer) {
@@ -152,37 +152,33 @@ public class AudioRecoder {
             return;
         }
 
-        final int sampleCount;
-        try {
-            sampleCount = Math.multiplyExact(size, tracks);
-        } catch (ArithmeticException e) {
+        if (!RustAudioStageBridge.isAvailable()) {
             mixJava(inputBuffer);
             return;
         }
 
-        // Snapshot the exact values, per-sample availability and volume reads
-        // before choosing native or Java compute. Decoder state is advanced
-        // only once, and neither path writes the encoder buffer before the
-        // fallback choice is known.
-        final short[] samples;
-        final byte[] active;
-        final float[] volumes;
-        final short[] output;
+        // Reuse the snapshots across encoder buffers. Reset availability, including
+        // the tail after a short input, before consuming any more decoder samples.
         try {
-            samples = new short[sampleCount];
-            active = new byte[sampleCount];
-            volumes = new float[sampleCount];
-            output = new short[size];
-        } catch (OutOfMemoryError e) {
+            if (mixBuffers == null || mixBuffers.output.length != size) {
+                mixBuffers = new MixBuffers(size, tracks);
+            } else {
+                Arrays.fill(mixBuffers.active, (byte) 0);
+            }
+        } catch (ArithmeticException | OutOfMemoryError e) {
             mixJava(inputBuffer);
             return;
         }
+        final short[] samples = mixBuffers.samples;
+        final byte[] active = mixBuffers.active;
+        final float[] volumes = mixBuffers.volumes;
+        final short[] output = mixBuffers.output;
 
         for (int i = 0; i < size; i++) {
-            if (!isInputAvailable()) break;
+            if (!mainInput.hasRemaining()) break;
             final int row = i * tracks;
             for (int j = 0; j < tracks; j++) {
-                if (!isInputAvailable()) break;
+                if (!mainInput.hasRemaining()) break;
                 AudioInput input = audioInputs.get(j);
                 if (input.hasRemaining()) {
                     final int index = row + j;
@@ -224,11 +220,11 @@ public class AudioRecoder {
     private void mixJava(ShortBuffer inputBuffer) {
         final int size = inputBuffer.remaining();
         for (int i = 0; i < size; i++) {
-            if (!isInputAvailable()) break;
+            if (!mainInput.hasRemaining()) break;
             boolean put = false;
             short result = 0;
             for (int j = 0; j < audioInputs.size(); j++) {
-                if (!isInputAvailable()) break;
+                if (!mainInput.hasRemaining()) break;
                 AudioInput input = audioInputs.get(j);
                 if (input.hasRemaining()) {
                     short value = input.getNext();
@@ -239,12 +235,5 @@ public class AudioRecoder {
             }
             if (put) inputBuffer.put(result);
         }
-    }
-
-    private boolean isInputAvailable() {
-        if (encoderInputPresentationTimeUs > totalDurationUs) {
-            return false;
-        }
-        return mainInput.hasRemaining();
     }
 }

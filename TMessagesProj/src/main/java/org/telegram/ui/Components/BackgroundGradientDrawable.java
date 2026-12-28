@@ -95,8 +95,8 @@ public class BackgroundGradientDrawable extends GradientDrawable {
 
     private final int[] colors;
     private final ArrayMap<IntSize, Bitmap> bitmaps = new ArrayMap<>();
-    private final ArrayMap<IntSize, Boolean> isForExactBounds = new ArrayMap<>();
-    private final ArrayMap<View, Disposable> disposables = new ArrayMap<>();
+    private final ArrayMap<IntSize, Disposable> exactTasks = new ArrayMap<>();
+    private final ArrayMap<View, PreviewHandle> previews = new ArrayMap<>();
     private final List<Runnable[]> ditheringRunnables = new ArrayList<>();
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -130,6 +130,34 @@ public class BackgroundGradientDrawable extends GradientDrawable {
         return drawExactBoundsSize(canvas, ownerView, DEFAULT_COMPRESS_RATIO);
     }
 
+    private final class PreviewHandle implements Disposable {
+        final View owner;
+        final IntSize size;
+        final Disposable task;
+
+        PreviewHandle(View owner, IntSize size, Disposable task) {
+            this.owner = owner;
+            this.size = size;
+            this.task = task;
+        }
+
+        @Override
+        public void dispose() {
+            if (previews.get(owner) != this) {
+                return;
+            }
+            previews.remove(owner);
+            for (int i = 0; i < previews.size(); i++) {
+                if (previews.valueAt(i).task == task) {
+                    return;
+                }
+            }
+            if (exactTasks.get(size) == task) {
+                task.dispose();
+            }
+        }
+    }
+
     public Disposable drawExactBoundsSize(Canvas canvas, View ownerView, float compressRatio) {
         if (disposed) {
             super.draw(canvas);
@@ -139,42 +167,49 @@ public class BackgroundGradientDrawable extends GradientDrawable {
         final Rect bounds = getBounds();
         final int width = (int) (bounds.width() * compressRatio);
         final int height = (int) (bounds.height() * compressRatio);
+        PreviewHandle handle = previews.get(ownerView);
+        if (handle != null && (handle.size.width != width || handle.size.height != height || exactTasks.get(handle.size) != handle.task)) {
+            handle.dispose();
+            handle = null;
+        }
+        if (width <= 0 || height <= 0) {
+            super.draw(canvas);
+            return null;
+        }
 
-        for (int i = 0, count = bitmaps.size(); i < count; i++) {
-            final IntSize size = bitmaps.keyAt(i);
-            if (size.width == width && size.height == height) {
-                final Bitmap bitmap = bitmaps.valueAt(i);
-
-                if (bitmap != null) { // ready
-                    canvas.drawBitmap(bitmap, null, bounds, bitmapPaint);
-                } else { // processing
-                    super.draw(canvas);
+        // Equal-sized previews share the raster until the last view releases it.
+        final IntSize size = handle == null ? new IntSize(width, height) : handle.size;
+        final int index = bitmaps.indexOfKey(size);
+        if (index < 0) {
+            bitmaps.put(size, null);
+            exactTasks.put(size, startDitheringInternal(new IntSize[]{size}, new ListenerAdapter() {
+                @Override
+                public void onAllSizesReady() {
+                    if (bitmaps.get(size) == null) {
+                        return;
+                    }
+                    for (int i = 0; i < previews.size(); i++) {
+                        if (size.equals(previews.valueAt(i).size)) {
+                            previews.keyAt(i).invalidate();
+                        }
+                    }
                 }
-
-                return disposables.get(ownerView);
+            }, 0));
+        }
+        if (handle == null) {
+            final Disposable task = exactTasks.get(size);
+            if (task != null) {
+                handle = new PreviewHandle(ownerView, size, task);
+                previews.put(ownerView, handle);
             }
         }
-
-        final Disposable oldDisposable = disposables.remove(ownerView);
-        if (oldDisposable != null) {
-            oldDisposable.dispose();
+        final Bitmap bitmap = index < 0 ? null : bitmaps.valueAt(index);
+        if (bitmap != null) {
+            canvas.drawBitmap(bitmap, null, bounds, bitmapPaint);
+        } else {
+            super.draw(canvas);
         }
-
-        final IntSize size = new IntSize(width, height);
-        bitmaps.put(size, null);
-        isForExactBounds.put(size, true);
-        final Disposable delegate = startDitheringInternal(new IntSize[]{size}, new ListenerAdapter() {
-            @Override
-            public void onAllSizesReady() {
-                ownerView.invalidate();
-            }
-        }, 0);
-        final Disposable disposable = disposables.put(ownerView, () -> {
-            disposables.remove(ownerView);
-            delegate.dispose();
-        });
-        super.draw(canvas);
-        return disposable;
+        return handle;
     }
 
     @Override
@@ -261,7 +296,7 @@ public class BackgroundGradientDrawable extends GradientDrawable {
                             bitmaps.put(size, bitmap);
                         } else {
                             bitmaps.remove(size);
-                            isForExactBounds.remove(size);
+                            exactTasks.remove(size);
                         }
                         runnables[index] = null;
                         boolean hasNotNull = false;
@@ -297,7 +332,7 @@ public class BackgroundGradientDrawable extends GradientDrawable {
             for (int i = 0; i < sizesArr.length; i++) {
                 final IntSize size = sizesArr[i];
                 final Bitmap bitmap = bitmaps.remove(size);
-                isForExactBounds.remove(size);
+                exactTasks.remove(size);
                 if (bitmap != null) {
                     bitmap.recycle();
                 }
@@ -316,8 +351,8 @@ public class BackgroundGradientDrawable extends GradientDrawable {
                     bitmap.recycle();
                 }
             }
-            isForExactBounds.clear();
-            disposables.clear();
+            exactTasks.clear();
+            previews.clear();
             disposed = true;
         }
     }
@@ -331,8 +366,7 @@ public class BackgroundGradientDrawable extends GradientDrawable {
             if (dist < minDist) {
                 final Bitmap bitmap = bitmaps.valueAt(i);
                 if (bitmap != null) {
-                    final Boolean forExactBounds = isForExactBounds.get(size);
-                    if (forExactBounds == null || !forExactBounds) {
+                    if (!exactTasks.containsKey(size)) {
                         bestBitmap = bitmap;
                         minDist = dist;
                     }

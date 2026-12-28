@@ -18,6 +18,10 @@ public final class RustChatEffectsConfig {
     }
 
     public static void setLocalPremium(boolean value) { prefs().edit().putBoolean("local_premium", value).apply(); }
+    public static boolean hideAds() {
+        return !RustControlCenterConfig.isVanillaMode() && prefs().getBoolean("hide_ads", localPremium());
+    }
+    public static void setHideAds(boolean value) { prefs().edit().putBoolean("hide_ads", value).apply(); }
     public static int typingStyle() { return RustControlCenterConfig.isVanillaMode() ? 0 : Math.min(3, style("typing")); }
     public static int sendStyle() { return RustControlCenterConfig.isVanillaMode() ? 0 : style("send"); }
     private static int style(String key) { return Math.max(0, Math.min(10, prefs().getInt(key, 0))); }

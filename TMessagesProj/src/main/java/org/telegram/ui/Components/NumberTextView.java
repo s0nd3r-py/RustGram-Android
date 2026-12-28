@@ -91,8 +91,8 @@ public class NumberTextView extends View {
             text = String.format(Locale.US, "#%d", number);
             forwardAnimation = number < currentNumber;
         } else {
-            oldText = String.format(Locale.US, "%d", currentNumber);
-            text = String.format(Locale.US, "%d", number);
+            oldText = Integer.toString(currentNumber);
+            text = Integer.toString(number);
             forwardAnimation = number > currentNumber;
         }
         boolean replace = false;

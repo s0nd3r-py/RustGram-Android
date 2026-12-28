@@ -14,24 +14,18 @@
 
 package uz.unnarsx.cherrygram.preferences;
 
-import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.R;
-import org.telegram.messenger.browser.Browser;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -42,32 +36,39 @@ import org.telegram.ui.Cells.SettingsSearchCell;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ItemOptions;
-import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.ProfileActivity;
 
 import java.util.ArrayList;
 
-import me.s0nd3r.rustgram.core.RustCustomIconManager;
+import me.s0nd3r.rustgram.core.RustThemeController;
+import me.s0nd3r.rustgram.plugins.PluginHost;
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.Crashlytics;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
-import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
 import uz.unnarsx.cherrygram.preferences.helpers.CGSettingsSearch;
+import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
-    private final int headerRow = 0;
     private final int generalRow = 1;
     private final int appearanceRow = 2;
     private final int chatsRow = 3;
-    private final int pluginsRow = 4;
-    private final int otherRow = 5;
-    private final int sourceCodeRow = 6;
-    private final int aboutRow = 7;
+    private final int privacyRow = 4;
+    private final int pluginsRow = 5;
+    private final int profileRow = 6;
+    private final int engineRow = 7;
+    private final int otherRow = 8;
+    private final int aboutRow = 9;
+    private final int headerRow = 10;
+
+    private View headerCardView;
+    private org.telegram.ui.LauncherIconController.LauncherIcon lastHeaderIcon;
+    private int lastHeaderCustomIconGen;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -77,11 +78,13 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     private CGSettingsSearch search;
     private boolean searchActive;
-    private LinearLayout headerCardView;
+    private final Runnable pluginListener = () -> {
+        if (listView != null && !searchActive) updateRows(false);
+    };
 
     @Override
     protected CharSequence getTitle() {
-        return getString(R.string.CGP_AdvancedSettings);
+        return getString(R.string.CG_AppName);
     }
 
     @Override
@@ -91,8 +94,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     public View createView(Context context) {
-        headerCardView = buildHeaderCard(context);
-
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -160,40 +161,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         return super.createView(context);
     }
 
-    private LinearLayout buildHeaderCard(Context context) {
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(dp(20), dp(18), dp(20), dp(18));
-
-        ImageView iconView = new ImageView(context);
-        iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Bitmap customBmp = RustCustomIconManager.isCustomIconActive() ? RustCustomIconManager.loadBitmap(256) : null;
-        if (customBmp != null) {
-            iconView.setImageBitmap(customBmp);
-            iconView.setClipToOutline(true);
-            iconView.setBackground(Theme.createRoundRectDrawable(dp(18), 0));
-        } else {
-            iconView.setImageDrawable(new LauncherIconDrawable(context, LauncherIconController.getCurrentIcon(), dp(72)));
-        }
-        box.addView(iconView, LayoutHelper.createLinear(72, 72, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 10));
-
-        TextView titleTv = new TextView(context);
-        titleTv.setText("RustGram");
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
-        titleTv.setTypeface(AndroidUtilities.bold());
-        titleTv.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        box.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 2));
-
-        TextView subTv = new TextView(context);
-        subTv.setText("v" + BuildVars.BUILD_VERSION_STRING);
-        subTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
-        subTv.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-        box.addView(subTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
-
-        return box;
-    }
-
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         if (searchActive) {
@@ -201,26 +168,141 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             return;
         }
 
-        if (headerCardView != null) {
-            items.add(UItem.asCustomShadow(headerRow, headerCardView));
+        View header = getOrBuildHeaderCard(getContext());
+        if (header != null) {
+            items.add(UItem.asCustomShadow(headerRow, header));
         }
 
         items.add(UItem.asHeader(getString(R.string.RG_Categories)));
-        items.add(UItem.asButton(generalRow, R.drawable.msg_media, getString(R.string.AP_Header_General))
+        items.add(SettingsHelper.asTextDetail(generalRow, R.drawable.msg_settings,
+                getString(R.string.AP_Header_General), getString(R.string.RG_Summary_GeneralSub))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
-        items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.AP_Header_Appearance))
+        items.add(SettingsHelper.asTextDetail(appearanceRow, R.drawable.msg_theme,
+                getString(R.string.AP_Header_Appearance), getAppearanceSummary())
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance));
-        items.add(UItem.asButton(chatsRow, R.drawable.msg_discussion, getString(R.string.FilterChats))
+        items.add(SettingsHelper.asTextDetail(chatsRow, R.drawable.msg_discussion,
+                getString(R.string.FilterChats), getString(R.string.RG_Summary_ChatsSub))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats));
-        items.add(UItem.asButton(pluginsRow, R.drawable.msg_settings, getString(R.string.RG_Plugins_Title)));
-        items.add(UItem.asButton(otherRow, R.drawable.msg_fave, getString(R.string.LocalOther)));
+        items.add(SettingsHelper.asTextDetail(privacyRow, R.drawable.msg_secret,
+                getString(R.string.SettingsPrivacySecurity), getPrivacySummary())
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy));
+        items.add(SettingsHelper.asTextDetail(pluginsRow, R.drawable.menu_feature_code,
+                getString(R.string.RG_Plugins_Title), getPluginsSummary())
+                .slug("rg_plugins"));
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.RG_Links)));
-        items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
-        items.add(UItem.asButton(sourceCodeRow, R.drawable.msg_link, getString(R.string.RG_SourceCode), "GitHub"));
+        items.add(UItem.asHeader(getString(R.string.RG_Group_RustGram)));
+        items.add(SettingsHelper.asTextDetail(profileRow, R.drawable.msg_openprofile,
+                getString(R.string.RG_CosmeticsProfile), getString(R.string.RG_Summary_ProfileSub))
+                .slug("rg_banner_and_activity"));
+        items.add(SettingsHelper.asTextDetail(engineRow, R.drawable.msg2_data,
+                getString(R.string.RG_Engine_Title), getEngineSummary())
+                .slug("rg_engine"));
+        items.add(SettingsHelper.asTextDetail(otherRow, R.drawable.msg_customize,
+                getString(R.string.LocalOther), getString(R.string.RG_Summary_OtherSub))
+                .slug("rg_other_settings"));
         items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_Group_Project)));
+        items.add(SettingsHelper.asTextDetail(aboutRow, R.drawable.msg_info,
+                getString(R.string.CGP_Header_About), "v" + BuildVars.BUILD_VERSION_STRING)
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
+        items.add(UItem.asShadow(null));
+    }
+
+    private String getAppearanceSummary() {
+        String style = RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle());
+        String scheme = RustThemeController.getActiveSchemeName();
+        if (TextUtils.isEmpty(scheme)) return style;
+        return style + " · " + scheme;
+    }
+
+    private String getPrivacySummary() {
+        String ghost = getString(CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled()
+                ? R.string.RG_Summary_GhostOn : R.string.RG_Summary_GhostOff);
+        int total = RustEnginePreferencesEntry.getVaultTotalCount(UserConfig.selectedAccount);
+        if (total > 0) {
+            return ghost + " · " + formatString("RG_Summary_VaultCount", R.string.RG_Summary_VaultCount, total);
+        }
+        return ghost;
+    }
+
+    private String getPluginsSummary() {
+        int active = PluginHost.cachedActiveCount();
+        if (active > 0) {
+            return formatString("RG_Summary_ActivePlugins", R.string.RG_Summary_ActivePlugins, active);
+        }
+        return getString(R.string.RG_Summary_NoActivePlugins);
+    }
+
+    private String getEngineSummary() {
+        return getString(R.string.RG_Engine_CategoryDesc);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        PluginHost.INSTANCE.listen(pluginListener, true);
+        if (listView != null && !searchActive) updateRows(false);
+    }
+
+    @Override
+    public void onPause() {
+        PluginHost.INSTANCE.listen(pluginListener, false);
+        super.onPause();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        PluginHost.INSTANCE.listen(pluginListener, false);
+        super.onFragmentDestroy();
+    }
+
+    private View getOrBuildHeaderCard(Context context) {
+        if (context == null) return null;
+        org.telegram.ui.LauncherIconController.LauncherIcon icon = org.telegram.ui.LauncherIconController.getCurrentIcon();
+        android.graphics.Bitmap custom = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256);
+        int customGen = custom != null ? custom.getGenerationId() : 0;
+        if (headerCardView != null && lastHeaderIcon == icon && lastHeaderCustomIconGen == customGen) {
+            return headerCardView;
+        }
+        lastHeaderIcon = icon;
+        lastHeaderCustomIconGen = customGen;
+
+        android.widget.LinearLayout card = new android.widget.LinearLayout(context);
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        card.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(18), AndroidUtilities.dp(16), AndroidUtilities.dp(14));
+
+        android.widget.ImageView iconView = new android.widget.ImageView(context);
+        iconView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        if (custom != null) {
+            iconView.setImageBitmap(custom);
+        } else {
+            iconView.setImageDrawable(new uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
+                    context, icon, AndroidUtilities.dp(68)));
+        }
+        card.addView(iconView, org.telegram.ui.Components.LayoutHelper.createLinear(68, 68, android.view.Gravity.CENTER_HORIZONTAL, 0, 0, 0, 10));
+
+        android.widget.TextView nameView = new android.widget.TextView(context);
+        nameView.setText(uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.getAppName());
+        nameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20);
+        nameView.setTypeface(AndroidUtilities.bold());
+        org.telegram.ui.ActionBar.ThemeBind.textColor(nameView, Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
+        nameView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        card.addView(nameView, org.telegram.ui.Components.LayoutHelper.createLinear(
+                org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
+
+        android.widget.TextView versionView = new android.widget.TextView(context);
+        versionView.setText("v" + BuildVars.BUILD_VERSION_STRING);
+        versionView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
+        org.telegram.ui.ActionBar.ThemeBind.textColor(versionView, Theme.key_windowBackgroundWhiteGrayText, getResourceProvider());
+        versionView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        card.addView(versionView, org.telegram.ui.Components.LayoutHelper.createLinear(
+                org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT));
+
+        headerCardView = card;
+        return headerCardView;
     }
 
     @Override
@@ -238,14 +320,18 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createAppearance(this);
         } else if (item.id == chatsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createChats(this);
+        } else if (item.id == privacyRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createPrivacy(this);
         } else if (item.id == pluginsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createPlugins(this);
+        } else if (item.id == profileRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
+        } else if (item.id == engineRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
         } else if (item.id == otherRow) {
             presentFragment(new RustOtherSettingsEntry());
         } else if (item.id == aboutRow) {
             CherrygramPreferencesNavigator.INSTANCE.createAbout(this);
-        } else if (item.id == sourceCodeRow) {
-            Browser.openUrl(getContext(), "https://github.com/s0nd3r-py/RustGram-Android");
         }
     }
 

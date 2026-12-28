@@ -20,8 +20,6 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.BuildVars;
-import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.BadWayToMakeButtonRound;
@@ -296,7 +294,7 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
             invalidate();
         }
 
-        if (!BuildVars.IS_BILLING_UNAVAILABLE && !isFlickerDisabled) {
+        if (!isFlickerDisabled) {
             flickerDrawable.setParentWidth(getMeasuredWidth());
             flickerDrawable.draw(canvas, AndroidUtilities.rectTmp, radius, null);
         }

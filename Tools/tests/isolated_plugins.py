@@ -1,0 +1,178 @@
+"""Exercise the same byte protocol used by the isolated CPython service, without Android or Gradle."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'TMessagesProj/plugin-runtime/sdk'))
+from rustgram_dispatch import dispatch
+
+FIXTURE = '''
+__id__ = "Test_Plugin-01"
+__name__ = "Проверка"
+__author__ = "Sample"
+__min_version__ = "11.0.0"
+__version__ = 1.0
+from base_plugin import *
+from ui.settings import Switch, Input, Text, Selector, EditText, Header, Divider
+from ui.bulletin import BulletinHelper
+from android_utils import copy_to_clipboard
+from client_utils import get_hook_account, run_on_queue, send_message
+
+class Example(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=40)
+        self.add_hook('messages_', True)
+        self.add_hook('TL_update', True)
+        self.add_menu_item(MenuItemData(MenuItemType.MAIN_MENU, 'Demo', self.menu))
+        self.register_cleanup(lambda: self.set_setting('closed', True))
+        run_on_queue(lambda: BulletinHelper.show_info('ok'), delay=100)
+
+    def on_app_event(self, event_type):
+        self.set_setting('event', event_type.value)
+
+    def menu(self, ctx):
+        assert ctx['user'].id == ctx['dialog_id'] and ctx['message'].id == 42
+        send_message(dict(peer=ctx['dialog_id'], message='Привет'))
+
+    def create_settings(self):
+        return [Header('Settings'), Switch('enabled', 'On', True, on_change=self.changed),
+                Selector('theme', 'Tone', 1, ['Dark', 'Light']), Input('word', 'Word'),
+                Text('Copy', on_click=lambda _: copy_to_clipboard('copy me')),
+                Text('Page', create_sub_fragment=lambda: [EditText('extra', 'More')]), Divider()]
+
+    def changed(self, value):
+        self.set_setting('called', value, True)
+
+    def on_send_message_hook(self, account, params):
+        assert get_hook_account() == account == 2
+        if params.message == 'stop':
+            return HookResult(strategy=HookStrategy.CANCEL)
+        if params.message == 'fail':
+            raise SystemExit('private text')
+        if params.message == 'large':
+            return HookResult(HookStrategy.MODIFY, params=dict(message='x' * 4097))
+        if not self.get_setting('enabled', True):
+            return None
+        params.message = '✅ ' + params.message
+        return HookResult(strategy=HookStrategy.MODIFY_FINAL, params=params)
+
+    def pre_request_hook(self, name, account, request):
+        request.message = request.message.upper()
+        return HookResult(strategy=HookStrategy.MODIFY, request=request)
+
+    def post_request_hook(self, name, account, response, error):
+        assert get_hook_account() == account == 2
+        self.set_setting('post', error.code if error else response.type)
+
+    def on_update_hook(self, name, account, update):
+        self.set_setting('update', update.type)
+
+    def on_updates_hook(self, name, account, updates):
+        self.set_setting('count', updates.count)
+'''.encode()
+
+
+def rpc(op, source=None, **kw):
+    request = json.dumps(dict(op=op, account=2, **kw)).encode()
+    return json.loads(dispatch(request, source))
+
+
+class IsolationProtocol(unittest.TestCase):
+    def test_formatting(self):
+        from markdown_utils import parse_markdown
+        from extera_utils.text_formatting import parse_text
+        rich = parse_markdown('😀 *а _бв_ г*')
+        self.assertEqual(rich.text, '😀 а бв г')
+        self.assertEqual([(e.offset, e.length) for e in rich.entities], [(3, 6), (5, 2)])
+        caption = parse_text('😀 <b>Да</b>', is_caption=True)
+        self.assertEqual(caption['caption'], '😀 Да')
+        self.assertEqual([(e.offset, e.length) for e in caption['entities']], [(3, 2)])
+        self.assertEqual(type(caption['entities'][0]).__name__, 'TL_messageEntityBold')
+
+    def test_failed_load(self):
+        import rustgram_dispatch as runtime
+        from plugin_settings import _current
+        import log_utils
+        key = 'Test_Plugin-01'
+        failed = FIXTURE.replace(b'self.add_on_send_message_hook(priority=40)', b'self.log("start"); raise KeyError()')
+        for source in (failed, FIXTURE + b'\nraise ImportError()\n'):
+            self.assertFalse(rpc('load', source, id=key)['ok'])
+            self.assertIsNone(runtime._instance)
+            self.assertNotIn('_rg_plugin', sys.modules)
+            self.assertNotIn(key, log_utils._plugin_loggers)
+            self.assertFalse(_current['callbacks'])
+        self.assertTrue(rpc('load', FIXTURE, id=key)['ok'])
+        plugin = runtime._instance
+        self.assertTrue(plugin.enabled)
+        self.assertFalse(plugin.stop_event.is_set())
+        records = []
+        plugin.logger.add_handler(records.append)
+        plugin.log('тест')
+        self.assertEqual([r.message for r in records], ['тест'])
+        self.assertTrue(rpc('unload')['ok'])
+        self.assertNotIn(key, log_utils._plugin_loggers)
+        self.assertFalse(plugin.enabled)
+        self.assertTrue(plugin.stop_event.is_set())
+        self.assertFalse(_current['callbacks'])
+
+
+    def test_inspect(self):
+        for source in (FIXTURE, b'\xef\xbb\xbf' + FIXTURE + b'\nraise RuntimeError("never execute")\n'):
+            meta = rpc('inspect', source)['metadata']
+            self.assertEqual(meta['id'], 'Test_Plugin-01')
+            self.assertEqual(meta['name'], 'Проверка')
+            self.assertEqual(meta['app_version'], '>=11.0.0')
+        self.assertEqual(rpc('inspect', FIXTURE + b'import java\n')['metadata']['unsupported'], ['java'])
+        for bad in (b'', b'\xff', b'x' * 2097153, FIXTURE + b'break', FIXTURE + b'__id__="swap"',
+                    FIXTURE.replace(b'Test_Plugin-01', b'../x'), FIXTURE.replace(b'1.0', b'exec(1)')):
+            self.assertFalse(rpc('inspect', bad)['ok'])
+        self.assertFalse(rpc('load', FIXTURE, id='changed')['ok'])
+        self.assertFalse(json.loads(dispatch(b' ' * 131073, None))['ok'])
+
+    def test_runtime(self):
+        first = rpc('load', FIXTURE, id='Test_Plugin-01')
+        self.assertEqual(first['hooks']['send_message_hook'], [False, 40])
+        self.assertEqual(first['menus'][0]['text'], 'Demo')
+        self.assertEqual(first['schedule'], [[1, 100]])
+        self.assertEqual(rpc('timer', key=1)['notice'], 'ok')
+        self.assertEqual(rpc('event', event='app_pause')['settings']['event'], 'app_pause')
+        context = {'dialog_id': 5, 'user': {'id': 5}, 'message': {'id': 42}}
+        self.assertEqual(rpc('menu', item='0', peer=5, context=context)['draft'], 'Привет')
+        self.assertFalse(rpc('menu', item='0', peer=3, context=context)['ok'])
+        self.assertEqual(rpc('send', peer=1, text='stop')['strategy'], 'CANCEL')
+        self.assertEqual(rpc('send', peer=1, text='fail'), {'ok': False, 'error': 'SystemExit'})
+        self.assertFalse(rpc('send', peer=1, text='large')['ok'])
+        self.assertEqual(rpc('send', peer=1, text='🦀')['text'], '✅ 🦀')
+        self.assertEqual(rpc('pre', name='messages_sendMessage', data={'message': 'test'})['data']['message'], 'TEST')
+        self.assertEqual(rpc('pre', name='auth_signIn')['strategy'], 'DEFAULT')
+        name = 'TL_messages_getHistory'
+        self.assertEqual(rpc('post', name=name, data={'type': name})['settings']['post'], name)
+        self.assertEqual(rpc('post', name=name, error={'code': 429})['settings']['post'], 429)
+        self.assertEqual(rpc('update', name='TL_updateNewMessage', data={'type': 'new'})['settings']['update'], 'new')
+        self.assertEqual(rpc('updates', name='TL_updates', data={'count': 8})['settings']['count'], 8)
+        page = rpc('settings')
+        self.assertEqual(len(page['rows']), 7)
+        rev = page['revision']
+        self.assertFalse(rpc('change', index=2, revision=rev, value=-1)['ok'])
+        self.assertFalse(rpc('change', index=1, revision=rev, value=0)['ok'])
+        page = rpc('change', index=1, revision=rev, value=False)
+        self.assertFalse(page['settings']['called'])
+        self.assertTrue(page['reload'])
+        self.assertEqual(rpc('send', peer=1, text='plain')['strategy'], 'DEFAULT')
+        self.assertEqual(rpc('click', index=4, revision=page['revision'])['copy'], 'copy me')
+        self.assertNotIn('copy', rpc('click', index=4, revision=rev))
+        sub = rpc('settings', path=[5])
+        self.assertEqual(sub['rows'][0]['type'], 'edit_text')
+        self.assertEqual(rpc('change', path=[5], index=0, revision=sub['revision'], value='Я')['settings']['extra'], 'Я')
+        saved = rpc('unload')['settings']
+        self.assertTrue(saved['closed'])
+        self.assertFalse(rpc('settings')['ok'])
+        self.assertTrue(rpc('load', FIXTURE, id='Test_Plugin-01', settings=saved)['ok'])
+        self.assertFalse(rpc('settings')['rows'][1]['value'])
+        self.assertTrue(rpc('unload')['ok'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -37,7 +37,6 @@ import org.telegram.ui.Components.UniversalAdapter;
 import java.util.ArrayList;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.core.ui.mainTabs.MainTabsManager;
 import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry;
@@ -61,7 +60,6 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("tabs_preferences_screen");
         return getString(R.string.CP_MainTabs_Header);
     }
 
@@ -167,7 +165,7 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats())
                     .slug("search")
             );
-            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, "iOS Preset (Calls · Contacts · Chats · Settings)"));
+            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, getString(R.string.RG_IosPreset)));
             items.add(UItem.asButton(resetTabsRow, R.drawable.msg_reset, getString(R.string.ThemeResetToDefaults)));
         }
     }
@@ -283,6 +281,7 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
             case SETTINGS: return getString(R.string.Settings);
             case PROFILE: return getString(R.string.MainTabsProfile);
             case SEARCH: return getString(R.string.Search);
+            case NEWS: return getString(R.string.NewsTitle);
             default: return type.name();
         }
     }

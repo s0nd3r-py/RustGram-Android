@@ -274,14 +274,24 @@ public class LiteMode {
             defaultValue = PRESET_MEDIUM;
             batteryDefaultValue = BATTERY_MEDIUM;
         }
-        // Keep frosted blur enabled by default, but require explicit opt-in for liquid glass refraction.
-        defaultValue &= ~FLAG_LIQUID_GLASS;
+        // Enable Liquid Glass refraction by default only in iOS style on API 33+ capable devices.
+        // Material You and MIUIX remain strictly blur-only via GlassEngine & BlurredBackgroundDrawable.
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && SharedConfig.getDevicePerformanceClass() != SharedConfig.PERFORMANCE_CLASS_LOW
+                && me.s0nd3r.rustgram.design.InterfaceStyle.isIos()) {
+            defaultValue |= FLAG_LIQUID_GLASS;
+        } else {
+            defaultValue &= ~FLAG_LIQUID_GLASS;
+        }
 
         final SharedPreferences preferences = MessagesController.getGlobalMainSettings();
         if (!preferences.contains("lite_mode6")) {
             if (preferences.contains("lite_mode5")) {
+                final boolean defaultLiquid = (defaultValue & FLAG_LIQUID_GLASS) != 0;
                 defaultValue = preferences.getInt("lite_mode5", defaultValue);
-                defaultValue &=~ FLAG_LIQUID_GLASS;
+                if (defaultLiquid) {
+                    defaultValue |= FLAG_LIQUID_GLASS;
+                }
                 preferences.edit().putInt("lite_mode6", defaultValue).apply();
             } else if (preferences.contains("lite_mode4")) {
                 defaultValue = preferences.getInt("lite_mode4", defaultValue);
@@ -398,6 +408,7 @@ public class LiteMode {
 
     private static void onFlagsUpdate(int oldValue, int newValue) {
         int changedFlags = ~oldValue & newValue;
+        int toggledFlags = oldValue ^ newValue;
         if ((changedFlags & FLAGS_ANIMATED_EMOJI) > 0) {
             AnimatedEmojiDrawable.updateAll();
         }
@@ -407,7 +418,7 @@ public class LiteMode {
         if ((changedFlags & FLAG_CHAT_BACKGROUND) > 0) {
             Theme.reloadWallpaper(true);
         }
-        if (BitwiseUtils.hasFlag(changedFlags, FLAG_CHAT_BLUR) || BitwiseUtils.hasFlag(changedFlags, FLAG_LIQUID_GLASS)) {
+        if (BitwiseUtils.hasFlag(toggledFlags, FLAG_CHAT_BLUR) || BitwiseUtils.hasFlag(toggledFlags, FLAG_LIQUID_GLASS)) {
             GlassEngine.getCurrentGlassSettings();
         }
     }

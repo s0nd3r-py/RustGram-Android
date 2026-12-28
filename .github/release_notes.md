@@ -1,31 +1,50 @@
-## <font color="#F48444">RustGram 0.1.1 — English</font>
+🎉 RustGram 0.2.0 — что нового
 
-### <font color="#3390EC">What's New</font>
-- **Rich Changelog Support** — Release notes now render **bold**, *italic*, ~~strikethrough~~, `inline code`, custom <font color="#34C759">hex colors</font>, headings, bullet lists, clickable links, and `@mentions` right inside the in-app updater.
-- **Unified Native Theme Screen** — Merged RustGram palettes and accent swatches directly into Telegram's native `ThemeActivity` with 1:1 mini-chat preview cards (`RustThemePresetsRowCell`).
-- **Liquid Glass Hairlines** — Added a subtle cached `0.75dp` translucent hairline stroke in `MessageDrawable` whenever a bubble blends with the wallpaper (`contrast < 1.25`).
-- **All 14 Built-in Themes Polished** — Audited WCAG contrast across every RustGram palette (`OLED Black`, `Tokyo Night`, `Catppuccin Mocha/Latte`, `Dracula`, `Nord`, `Gruvbox Dark`, `Kanagawa Wave`, `Rosé Pine`, `Monochrome Minimal`, `Paper White`, `Solarized Light`, `GitHub Light`, `Nord Snow`).
+✨ Интерфейс и стили
+• 4 стиля интерфейса: Default, iOS Liquid Glass, MIUIX и Material You / M3E
+• Живой Liquid Glass с блюром и преломлением прямо с первого запуска
+• Шрифт Unbounded включён по умолчанию во всех стилях
+• Обновлённый музыкальный плеер Material 3 Expressive
+• Нативные переключатели и слайдеры для iOS и MIUIX
+• Переработанная вёрстка на компактных экранах и выравнивание в MIUIX
+• Реорганизованные настройки RustGram с живыми подписями и поиском
 
-### <font color="#FF6B35">Fixes</font>
-- **Video Notes Upload Fixed** — Round videos now record directly to external `MEDIA_DIR_DOCUMENT` (fallback `MEDIA_DIR_CACHE`) instead of internal app storage, eliminating instant upload failures caused by `AndroidUtilities.isInternalUri(fdint)`.
-- **`.tgios-theme` Readability Guard** — Added automatic contrast rescue for ultra-dim dark iOS themes, Liquid Glass outline keys, and subtle shadow separation for blending bubbles and input panels.
-- **Crash Fix (`didSetNewTheme`)** — Guarded `LaunchActivity` against missing notification arguments when switching custom fonts or control center settings.
+👤 Косметика профиля
+• Единый экран кастомизации профиля и синхронизация косметики между пользователями
+• Отображение шрифта, цвета, градиента и формы аватара в списке чатов
+• Фигурные кольца историй и плавные градиенты баннера профиля
+• Переделанное окно бейджа тестера в аккуратный стиль
 
-**Links:** [Pull Request #32](https://github.com/s0nd3r-py/RustGram-Android/pull/32) · [Releases](https://github.com/s0nd3r-py/RustGram-Android/releases) · [Source Code](https://github.com/s0nd3r-py/RustGram-Android)
+🤖 Вход в аккаунт бота
+• Авторизация в Telegram-бота по токену от @BotFather напрямую через официальный MTProto
+• Чистая кнопка «Войти как бот» на экране входа и минималистичный экран токена с иконкой вставки и показом/скрытием
+• Полная интеграция с аккаунтами: переключение между обычными аккаунтами и ботами, сохранение сессии и выход
+• В настройках у бота отображается @username и пометка bot вместо пустого номера
 
----
+🎨 Темы, иконки и языки
+• 42 пресета и 84 строгие светлые и тёмные темы: по умолчанию GitHub Light и OLED Black с оранжевым акцентом
+• Импорт тем iOS с градиентами пузырей и обоями
+• Конвертер языковых пакетов iOS
+• Импорт паков иконок ExteraGram и новая 3D-иконка R во всех уведомлениях, звонках и экранах входа
 
-## <font color="#F48444">RustGram 0.1.1 — Русский</font>
+🧩 Плагины
+• Изолированные Python-плагины с установкой из файлов и по ссылке, каталогом, проверкой кода и подтверждениями
 
-### <font color="#3390EC">Что нового</font>
-- **Красивый ченджлог** — Окно обновлений теперь поддерживает **жирный**, *курсив*, ~~зачёркнутый~~, `моноширинный код`, <font color="#34C759">кастомные цвета</font>, заголовки, списки, кликабельные ссылки и `@упоминания`.
-- **Единый экран тем** — Настройки тем RustGram и пресеты объединены в штатный нативный `ThemeActivity` с 1:1 миниатюрами чатов и кружками акцентов (`RustThemePresetsRowCell`).
-- **Обводка Liquid Glass** — В `MessageDrawable` добавлена тонкая кэшированная полупрозрачная обводка `0.75dp` для пузырей, которые сливаются с фоном чата (`contrast < 1.25`).
-- **Полировка всех 14 тем** — Проверен и исправлен WCAG-контраст во всех встроенных палитрах (`OLED Black`, `Tokyo Night`, `Catppuccin Mocha/Latte`, `Dracula`, `Nord`, `Gruvbox Dark`, `Kanagawa Wave`, `Rosé Pine`, `Monochrome Minimal`, `Paper White`, `Solarized Light`, `GitHub Light`, `Nord Snow`).
+⚡ Скорость и плавность
+• Ускоренная работа ядра на Rust, tgnet и кэширование SQLite-запросов
+• Убраны лишние аллокации при отрисовке и блокирующие записи настроек на главном потоке
+• Плавные анимации под реальную частоту экрана и более быстрый отклик при переходах
 
-### <font color="#FF6B35">Исправления</font>
-- **Отправка кружочков** — Видеосообщения теперь пишутся во внешний каталог `MEDIA_DIR_DOCUMENT` (с fallback на `MEDIA_DIR_CACHE`) вместо внутреннего `/data/data/...`, из-за которого `FileUploadOperation` мгновенно отклонял файл через `isInternalUri(fdint)`.
-- **Читаемость `.tgios-theme`** — Добавлена автоматическая защита контраста для слишком тусклых тёмных iOS-тем, ключи Liquid Glass и мягкое разделение сливающихся пузырей и панели ввода.
-- **Фикс краша (`didSetNewTheme`)** — В `LaunchActivity` добавлена защита от отсутствующих аргументов уведомления при смене шрифта и настроек панели управления.
+🔒 Приватность и чистота
+• Убраны AdsGram, внешние запросы IP, аналитика Firebase и Play Billing
+• Усилена изоляция аккаунтов и защита токенов ботов без сохранения в настройках и логах
 
-**Ссылки:** [Pull Request #32](https://github.com/s0nd3r-py/RustGram-Android/pull/32) · [Релизы](https://github.com/s0nd3r-py/RustGram-Android/releases) · [Исходный код](https://github.com/s0nd3r-py/RustGram-Android)
+🛠 Исправления
+• Исправлены краши при запуске, входе и подключении tgnet
+• Исправлено зависание офлайн-чатов при открытии старой позиции
+• Исправлены сбросы тем после предпросмотра
+• Исправлены сейф, поиск и дубликаты в настройках RustGram
+• Исправлено масштабирование широких скриншотов в альбомах
+• Исправлена иконка вкладки Чаты в Material You
+• Исправлены кнопка микрофона в тёмной монохромной теме, курсор и отступ кнопки Cancel на компактных экранах
+• Исправлено отображение Clawd в пустых стикерах и кэш превью эмодзи

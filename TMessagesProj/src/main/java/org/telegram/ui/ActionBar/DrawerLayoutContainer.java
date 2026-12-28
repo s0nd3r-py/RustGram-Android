@@ -57,6 +57,9 @@ public class DrawerLayoutContainer extends FrameLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            return false;
+        }
         return parentActionBarLayout.checkTransitionAnimation();
     }
 

@@ -72,6 +72,17 @@ public class AvatarDrawable extends Drawable {
     private LinearGradient gradient2;
     private boolean drawAvatarBackground = true;
     private boolean rotate45Background = false;
+    private boolean forcePlainRect = false;
+
+    public void setForcePlainRect(boolean value) {
+        forcePlainRect = value;
+    }
+    private long avatarUserId;
+    private int avatarAccount;
+
+    public long getAvatarUserId() {
+        return avatarUserId;
+    }
 
     public static final int AVATAR_TYPE_NORMAL = 0;
     public static final int AVATAR_TYPE_SAVED = 1;
@@ -147,6 +158,8 @@ public class AvatarDrawable extends Drawable {
         isProfile = profile;
         if (user != null) {
             setInfo(user.id, user.first_name, user.last_name, null);
+            avatarUserId = user.id;
+            avatarAccount = UserConfig.selectedAccount;
             drawDeleted = UserObject.isDeleted(user);
         }
     }
@@ -222,7 +235,11 @@ public class AvatarDrawable extends Drawable {
     public void setInfo(int currentAccount, TLRPC.User user) {
         if (user != null) {
             setInfo(user.id, user.first_name, user.last_name, null, user != null && user.color != null ? UserObject.getColorId(user) : null, UserObject.getPeerColorForAvatar(currentAccount, user));
+            avatarUserId = user.id;
+            avatarAccount = currentAccount;
             drawDeleted = UserObject.isDeleted(user);
+        } else {
+            avatarUserId = 0;
         }
     }
 
@@ -251,6 +268,7 @@ public class AvatarDrawable extends Drawable {
     }
 
     public void setAvatarType(int value) {
+        avatarUserId = 0;
         avatarType = value;
         rotate45Background = false;
         hasAdvancedGradient = false;
@@ -389,6 +407,7 @@ public class AvatarDrawable extends Drawable {
     }
     public void setInfo(int currentAccount, TLRPC.Chat chat) {
         if (chat != null) {
+            avatarUserId = 0;
             setInfo(chat.id, chat.title, null, null, chat != null && chat.color != null ? ChatObject.getColorId(chat) : null, ChatObject.getPeerColorForAvatar(currentAccount, chat));
         }
     }
@@ -398,6 +417,7 @@ public class AvatarDrawable extends Drawable {
     }
     public void setInfo(int currentAccount, TLRPC.ChatInvite chat) {
         if (chat != null) {
+            avatarUserId = 0;
             setInfo(0, chat.title, null, null, chat.chat != null && chat.chat.color != null ? ChatObject.getColorId(chat.chat) : null, ChatObject.getPeerColorForAvatar(currentAccount, chat.chat));
         }
     }
@@ -442,6 +462,7 @@ public class AvatarDrawable extends Drawable {
     }
 
     public void setInfo(long id) {
+        avatarUserId = 0;
         invalidateTextLayout = true;
         hasGradient = true;
         hasAdvancedGradient = false;
@@ -461,6 +482,7 @@ public class AvatarDrawable extends Drawable {
     }
 
     public void setInfo(long id, String firstName, String lastName, String custom, Integer customColor, MessagesController.PeerColor profileColor, boolean advancedGradient) {
+        avatarUserId = 0;
         invalidateTextLayout = true;
         if (advancedGradient) {
             hasGradient = false;
@@ -652,11 +674,17 @@ public class AvatarDrawable extends Drawable {
                 canvas.save();
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
-            if (roundRadius > 0 && (!me.s0nd3r.rustgram.core.RustAvatarShapeHelper.isCustomShapeActive() || roundRadius < size * 0.40f)) {
+            if (forcePlainRect) {
                 AndroidUtilities.rectTmp.set(0, 0, size, size);
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
+                canvas.drawRect(AndroidUtilities.rectTmp, backgroundPaint);
             } else {
-                me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint);
+                int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(avatarUserId, avatarAccount);
+                if (roundRadius > 0 && (shape == me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE || roundRadius < size * 0.40f)) {
+                    AndroidUtilities.rectTmp.set(0, 0, size, size);
+                    canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
+                } else {
+                    me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint, shape);
+                }
             }
             if (rotate45Background) {
                 canvas.restore();

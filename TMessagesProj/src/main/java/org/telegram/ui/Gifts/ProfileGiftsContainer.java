@@ -516,7 +516,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 emptyView1.addView(emptyView1Layout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
 
                 BackupImageView emptyView1Image = new BackupImageView(getContext());
-                emptyView1Image.setImageDrawable(new RLottieDrawable(R.raw.utyan_empty, dp(120), dp(120)));
+                me.s0nd3r.rustgram.core.ClawdeeStickerHelper.apply(emptyView1Image, currentAccount, 6, 120, R.raw.utyan_empty);
                 emptyView1Layout.addView(emptyView1Image, LayoutHelper.createLinear(120, 120, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 0));
 
                 emptyView1Title = new TextView(getContext());

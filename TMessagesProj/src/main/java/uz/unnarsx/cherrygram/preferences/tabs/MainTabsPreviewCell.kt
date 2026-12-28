@@ -74,9 +74,10 @@ open class MainTabsPreviewCell(context: Context) : LinearLayout(context) {
                 onTabsChangedListener?.run()
             }
             val weight = if (material && showTitle) {
-                // Distribute extra space to long labels without shrinking short targets below 48 dp.
-                tabView.setTextSizeDp(10f)
-                (tabView.measureTextWidth() / resources.displayMetrics.density + 10f).coerceIn(48f, 64f)
+                // Distribute extra space to long labels without truncating them on compact screens.
+                val compact = resources.displayMetrics.widthPixels < 1000 && tabs.size >= 6
+                tabView.setTextSizeDp(if (compact) 9f else 10f)
+                (tabView.measureTextWidth() / resources.displayMetrics.density + 8f).coerceIn(40f, 72f)
             } else 1f
             val lp = LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, weight)
             lp.gravity = Gravity.CENTER_VERTICAL

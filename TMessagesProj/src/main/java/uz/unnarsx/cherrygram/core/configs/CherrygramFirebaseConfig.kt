@@ -40,9 +40,6 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     var tbankCardNumber by sharedPreferences.string("CP_TBank_Card_Number", "")
 
     /** Legacy partner flags kept disabled for RustGram builds. */
-    var allowSafeStars by sharedPreferences.boolean("CG_AllowSafeStarsUI1", false)
-    var safe_stars_URL by sharedPreferences.string("CP_SafeStarsURL", "")
-    var safe_stars_URL_RU by sharedPreferences.string("CP_SafeStarsURL_RU", "")
 
     var allowSafeSurf by sharedPreferences.boolean("CG_AllowSafeSurfUI", false)
     var safe_surf_URL by sharedPreferences.string("CP_SafeSurfURL", "")
@@ -54,14 +51,9 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     var edify_URL by sharedPreferences.string("CP_EdifyURL", "")
 
     /** Third-party ad flags kept disabled for RustGram builds. */
-    var showAdsRandomly by sharedPreferences.boolean("CG_ShowAdsRandomly", false)
-    var showAdsScreenInSettings by sharedPreferences.boolean("CG_ShowAdsScreenInSettings", false)
-    var showAdsInPlayStoreBuilds by sharedPreferences.boolean("CG_ShowAdsInPlayStoreBuilds", false)
-    var alwaysShowAdsGramInChats by sharedPreferences.boolean("CG_AlwaysShowAdsGramInChats", false)
 
     /** Misc start */
     var useBrailleSpoiler by sharedPreferences.boolean("CG_UseBrailleSpoiler", false)
-    var allow_CommandsListener by sharedPreferences.boolean("CG_Allow_CommandsListener", true)
 
     var lastRemoteConfigCheckTime by sharedPreferences.long("CG_LastRemoteConfigCheckTime", 0)
 
@@ -78,14 +70,9 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
 
     fun init() {
         // Keep legacy remote-config keys off in GitHub builds.
-        allowSafeStars = false
         allowSafeSurf = false
         allowSafePay = false
         allowEdify = false
-        showAdsRandomly = false
-        showAdsScreenInSettings = false
-        showAdsInPlayStoreBuilds = false
-        alwaysShowAdsGramInChats = false
         launch {
             RemoteConfigHelper.fetchAndActivate()
         }

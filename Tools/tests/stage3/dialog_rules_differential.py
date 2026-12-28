@@ -22,7 +22,18 @@ assert "DIALOG_FILTER_FLAG_BOTS = 0x00000010" in controller
 assert "DIALOG_FILTER_FLAG_EXCLUDE_MUTED = 0x00000020" in controller
 assert "DIALOG_FILTER_FLAG_EXCLUDE_READ = 0x00000040" in controller
 assert "DIALOG_FILTER_FLAG_EXCLUDE_ARCHIVED = 0x00000080" in controller
-assert rust.index("never_show.contains") < rust.index("always_show.contains")
+legacy_never = rust.find("never_show.contains")
+legacy_always = rust.find("always_show.contains")
+if legacy_never >= 0 or legacy_always >= 0:
+    assert legacy_never >= 0 and legacy_always >= 0
+    assert legacy_never < legacy_always
+else:
+    # The optimized implementation keeps the never/always precedence in
+    # includes_dialog while dispatching membership through one helper.
+    never_call = rust.index("contains_exception(&filter.never_show")
+    always_call = rust.index("contains_exception(&filter.always_show")
+    assert never_call < always_call
+    assert "binary_search" in rust
 assert "filter_count > input.len().checked_sub(filters_offset)? / FILTER_HEADER_BYTES" in rust
 assert "let mut offset = HEADER_BYTES;" in rust
 assert "input, output, eligible.size(), filters.size()" in controller

@@ -108,7 +108,6 @@ import uz.unnarsx.cherrygram.chats.filters.MessagesFilterHelper;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.VibrateUtil;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
 
 public class NotificationsController extends BaseController implements NotificationCenter.NotificationCenterDelegate {
@@ -592,7 +591,7 @@ public class NotificationsController extends BaseController implements Notificat
                             Intent it = new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
                             ApplicationLoader.applicationContext.sendBroadcast(it);
                         } catch (Exception e) {
-                            FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
+                            org.telegram.messenger.FileLog.e(e, false);
                         }
                     }
                 });
@@ -6060,7 +6059,7 @@ public class NotificationsController extends BaseController implements Notificat
 
     public static Person.Builder loadRoundAvatar(long dialogId, File avatar, Person.Builder personBuilder) {
         if (dialogId == UserObject.OAUTH) {
-            personBuilder.setIcon(IconCompat.createWithResource(ApplicationLoader.applicationContext, R.drawable.ic_launcher_dr));
+            personBuilder.setIcon(IconCompat.createWithBitmap(CGResourcesHelper.getNotificationLauncherBitmap()));
             return personBuilder;
         }
         if (avatar != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

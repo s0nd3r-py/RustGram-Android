@@ -2677,6 +2677,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     private final Paint progressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path m3eMiniWavePath = new android.graphics.Path();
+    private final Paint m3eMiniWavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public int getCurrentStyle() {
         return currentStyle;
@@ -2713,10 +2715,28 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 final float right = getMeasuredWidth() + dpf2(1);
                 final float p = lerp(left, right, playingMessageObject.audioProgress);
                 final float bottom = getMeasuredHeight();
-                final float top = bottom - dpf2(2);
-
-                progressPaint.setColor(getThemedColor(Theme.key_telegram_color));
-                canvas.drawRoundRect(left, top, p, bottom, dpf2(1), dpf2(1), progressPaint);
+                if (me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()) {
+                    m3eMiniWavePaint.setStyle(Paint.Style.STROKE);
+                    m3eMiniWavePaint.setStrokeCap(Paint.Cap.ROUND);
+                    m3eMiniWavePaint.setStrokeWidth(dpf2(2.4f));
+                    m3eMiniWavePaint.setColor(getThemedColor(Theme.key_player_progress));
+                    final float baseY = bottom - dpf2(2.4f);
+                    final float amp = MediaController.getInstance().isMessagePaused() ? 0f : dpf2(1.4f);
+                    final float phase = (SystemClock.uptimeMillis() % 1600L) / 1600f * (float) (Math.PI * 2.0);
+                    m3eMiniWavePath.rewind();
+                    m3eMiniWavePath.moveTo(left, baseY + (float) Math.sin(phase) * amp);
+                    final float step = dp(6);
+                    for (float x = left + step; x <= p; x += step) {
+                        m3eMiniWavePath.lineTo(x, baseY + (float) Math.sin(phase + x * 0.09f) * amp);
+                    }
+                    canvas.drawPath(m3eMiniWavePath, m3eMiniWavePaint);
+                    if (amp > 0f) invalidate();
+                } else {
+                    final float barH = me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix() ? dpf2(2.5f) : dpf2(2);
+                    final float top = bottom - barH;
+                    progressPaint.setColor(getThemedColor(Theme.key_telegram_color));
+                    canvas.drawRoundRect(left, top, p, bottom, barH * 0.5f, barH * 0.5f, progressPaint);
+                }
             }
         }
         wasDraw = true;

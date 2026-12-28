@@ -6,7 +6,7 @@ import org.telegram.messenger.Utilities;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.LinkedList;
+import java.util.ArrayDeque;
 
 public class NativeByteBuffer extends AbstractSerializedData {
 
@@ -16,58 +16,117 @@ public class NativeByteBuffer extends AbstractSerializedData {
     public ByteBuffer buffer;
     private boolean justCalc;
     private int len;
-    // Finalizer policy only, not an ownership guard. Native callbacks borrow their
-    // owner's buffer and set this true while deserializing synchronously.
+    // Finalizer policy only. Borrowed callbacks never own their native address.
     public boolean reused = true;
 
     public long getAddress() {
         return address;
     }
 
-    private static final ThreadLocal<LinkedList<NativeByteBuffer>> addressWrappers = new ThreadLocal<LinkedList<NativeByteBuffer>>() {
-        @Override
-        protected LinkedList<NativeByteBuffer> initialValue() {
-            return new LinkedList<>();
-        }
-    };
+    // Serializers can allocate thousands of buffers without ever calling wrap().
+    // Do not retain their wrappers forever on long-lived stage or network threads.
+    private static final int MAX_WRAPPERS_PER_THREAD = 8;
+    private static final ThreadLocal<ArrayDeque<NativeByteBuffer>> addressWrappers = wrapperPool();
+    private static final ThreadLocal<ArrayDeque<Borrowed>> callbackWrappers = wrapperPool();
+
+    private static <T> ThreadLocal<ArrayDeque<T>> wrapperPool() {
+        return new ThreadLocal<ArrayDeque<T>>() {
+            @Override
+            protected ArrayDeque<T> initialValue() {
+                return new ArrayDeque<>(MAX_WRAPPERS_PER_THREAD);
+            }
+        };
+    }
+
+    private static void bind(NativeByteBuffer target, long address) {
+        target.address = address;
+        target.buffer = native_getJavaByteBuffer(address);
+        target.buffer.limit(native_limit(address));
+        target.buffer.position(native_position(address));
+        target.buffer.order(ByteOrder.LITTLE_ENDIAN);
+    }
 
     public static NativeByteBuffer wrap(long address) {
-        if (address != 0) {
-            LinkedList<NativeByteBuffer> queue = addressWrappers.get();
-            NativeByteBuffer result = queue.poll();
-            if (result == null) {
-                result = new NativeByteBuffer(0, true);
-            }
-            result.address = address;
-            result.reused = false;
-            result.buffer = native_getJavaByteBuffer(address);
-            result.buffer.limit(native_limit(address));
-            int position = native_position(address);
-            if (position <= result.buffer.limit()) {
-                result.buffer.position(position);
-            }
-            result.buffer.order(ByteOrder.LITTLE_ENDIAN);
-            return result;
-        } else {
+        if (address == 0) {
             return null;
+        }
+        NativeByteBuffer result = addressWrappers.get().pollFirst();
+        if (result == null) {
+            result = new NativeByteBuffer();
+        }
+        result.reused = false;
+        result.setDataSourceType(TLDataSourceType.UNKNOWN);
+        try {
+            bind(result, address);
+            return result;
+        } catch (RuntimeException | Error error) {
+            result.reuse();
+            throw error;
         }
     }
 
-    private NativeByteBuffer(int address, boolean wrap) {
+    // The Rust callback keeps its PooledBuffer alive until Java returns. Use
+    // separate wrappers so even a failing bind cannot finalize another owner.
+    static Borrowed borrow(long address) {
+        if (address == 0) {
+            throw new IllegalArgumentException("missing callback buffer");
+        }
+        Borrowed result = callbackWrappers.get().pollFirst();
+        if (result == null) {
+            result = new Borrowed();
+        }
+        result.reused = true;
+        result.setDataSourceType(TLDataSourceType.NETWORK);
+        try {
+            bind(result, address);
+            return result;
+        } catch (RuntimeException | Error error) {
+            result.close();
+            throw error;
+        }
+    }
 
+    static final class Borrowed extends NativeByteBuffer implements AutoCloseable {
+        @Override
+        synchronized long detach() {
+            return 0;
+        }
+
+        @Override
+        public synchronized void close() {
+            if (address == 0) {
+                return;
+            }
+            address = 0;
+            buffer = null;
+            ArrayDeque<Borrowed> pool = callbackWrappers.get();
+            if (pool.size() < MAX_WRAPPERS_PER_THREAD) {
+                pool.addFirst(this);
+            }
+        }
+    }
+
+    private NativeByteBuffer() {
     }
 
     public NativeByteBuffer(int size) throws Exception {
-        if (size >= 0) {
-            address = native_getFreeBuffer(size);
-            if (address != 0) {
-                buffer = native_getJavaByteBuffer(address);
-                buffer.position(0);
-                buffer.limit(size);
-                buffer.order(ByteOrder.LITTLE_ENDIAN);
-            }
-        } else {
+        if (size < 0) {
             throw new Exception("invalid NativeByteBuffer size");
+        }
+        address = native_getFreeBuffer(size);
+        if (address == 0) {
+            throw new IllegalStateException("native buffer unavailable");
+        }
+        try {
+            buffer = native_getJavaByteBuffer(address);
+            buffer.position(0);
+            buffer.limit(size);
+            buffer.order(ByteOrder.LITTLE_ENDIAN);
+        } catch (RuntimeException | Error error) {
+            native_reuse(address);
+            address = 0;
+            buffer = null;
+            throw error;
         }
     }
 
@@ -610,21 +669,24 @@ public class NativeByteBuffer extends AbstractSerializedData {
                 sl = 4;
             }
 
-            if (l > remaining() || l < 0) {
+            int padding = (4 - ((l + sl) & 3)) & 3;
+            if (l < 0 || l > remaining() - padding) {
                 throw new RuntimeException("byte array size too big");
             }
 
             NativeByteBuffer b = new NativeByteBuffer(l);
             int old = buffer.limit();
-            buffer.limit(buffer.position() + l);
-            b.buffer.put(buffer);
-            buffer.limit(old);
-            b.buffer.position(0);
-            int i = sl;
-            while ((l + i) % 4 != 0) {
-                buffer.get();
-                i++;
+            try {
+                buffer.limit(buffer.position() + l);
+                b.buffer.put(buffer);
+                b.buffer.position(0);
+            } catch (RuntimeException | Error error) {
+                b.reuse();
+                throw error;
+            } finally {
+                buffer.limit(old);
             }
+            buffer.position(buffer.position() + padding);
             return b;
         } catch (Exception e) {
             if (exception) {
@@ -664,7 +726,10 @@ public class NativeByteBuffer extends AbstractSerializedData {
             address = 0;
             buffer = null;
             reused = true;
-            addressWrappers.get().add(this);
+            ArrayDeque<NativeByteBuffer> pool = addressWrappers.get();
+            if (pool.size() < MAX_WRAPPERS_PER_THREAD) {
+                pool.addFirst(this);
+            }
         }
         return result;
     }

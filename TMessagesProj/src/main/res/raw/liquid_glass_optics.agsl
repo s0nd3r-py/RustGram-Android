@@ -1,14 +1,17 @@
-// Adapted from Kyant0/AndroidLiquidGlass, Shaders.kt (28df770f7a7b).
+// Lens optical model adapted from QWEA0/Liquid-Glass-Android, GlassLensRenderer.kt (09006632).
+// Copyright (c) 2025-2026 pandadog. Licensed under MIT, see assets/LiquidGlassAndroid-LICENSE.txt.
+// Rounded-rect and arrow SDF integration adapted from Kyant0/AndroidLiquidGlass, Shaders.kt.
 // Copyright 2025 Kyant. Licensed under Apache-2.0, see assets/AndroidLiquidGlass-LICENSE.txt.
-// RustGram uses node coordinates, bounded displacement, and a single tinted sample.
 uniform shader img;
 uniform float2 center;
 uniform float2 size; // half extents
 uniform float4 radius; // BR, TR, BL, TL
 uniform float thickness;
 uniform float displacement;
-uniform float2 highlights;
+uniform float2 highlights; // x = lit lobe strength, y = opposite inner-wall lobe strength
 uniform float4 foreground_color_premultiplied;
+uniform float4 optics; // x = dispersion, y = falloff, z = invScale (1/downsample), w = satFactor
+uniform float2 light_dir; // unit screen-space light travel direction (default 30 deg / 210 deg)
 
 float cornerRadius(float2 p) {
     float2 pair = p.x > 0.0 ? radius.xy : radius.zw;
@@ -24,7 +27,7 @@ float2 unitVector(float2 v) {
     return v * inversesqrt(max(dot(v, v), 0.000001));
 }
 
-// Use a slightly wider optical corner to round the transition to a flat side.
+// Smooth optical corner normal to soften the transition into a flat side.
 float2 rectNormal(float2 p, float r) {
     float2 q = abs(p) - size + min(r * 1.5, min(size.x, size.y));
     float2 outside = max(q, 0.0);
@@ -34,25 +37,90 @@ float2 rectNormal(float2 p, float r) {
     return sign(p) * unitVector(outside);
 }
 
+// Vibrancy nonlinear saturation curve: boosts low-sat colors, protects rich hues & highlights.
+float3 applyVibrancy(float3 col, float satFactor) {
+    float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
+    if (satFactor <= 1.0) {
+        return mix(float3(lum), col, satFactor);
+    }
+    float satNow = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
+    float room = 1.0 - smoothstep(0.2, 0.85, satNow);
+    float hl = 1.0 - smoothstep(0.75, 0.98, lum);
+    float amount = 1.0 + (satFactor - 1.0) * mix(0.3, 1.0, room * hl);
+    return clamp(mix(float3(lum), col, amount), float3(0.0), float3(1.0));
+}
+
+// Inverse-power gravitational-lens profile concentrated near the rim (falloff = 0 -> quadratic bevel).
+float lensSlope(float sd, float bevel, float falloff) {
+    float t = clamp(-sd / max(bevel, 1.0), 0.0, 1.0);
+    if (falloff > 0.001) {
+        float gB = pow(5.0, -falloff);
+        return (pow(1.0 + 4.0 * t, -falloff) - gB) / max(1.0 - gB, 0.0001);
+    }
+    float edge = 1.0 - t;
+    return edge * edge;
+}
+
 half4 glass(float2 coord, float2 normal, float sd, float2 tip) {
     float4 tint = foreground_color_premultiplied;
-    float shine = 0.0;
-    if (sd > -thickness) {
-        // Kyant's circular lens profile. Continue it through the last downsampled texel.
-        float edge = clamp(1.0 + sd / thickness, 0.0, 1.0);
-        float bend = 1.0 - sqrt(max(0.0, 1.0 - edge * edge));
-        float2 radial = unitVector(coord - center);
-        coord -= unitVector(normal + 0.32 * radial) * (bend * displacement);
-
-        // A soft reflection inside the existing, full-resolution rim.
-        float light = dot(normal, float2(-0.6, -0.8));
-        float glint = light * light * edge * edge;
-        shine = glint * glint * (light > 0.0 ? highlights.x : highlights.y);
-        tint *= 1.0 - 0.32 * bend;
-    }
     float2 safeSize = max(size - 0.5, 0.0);
-    coord = clamp(coord, center - safeSize + min(tip, 0.0), center + safeSize + max(tip, 0.0));
-    float4 color = tint + img.eval(coord) * (1.0 - tint.a);
-    color.rgb += (color.a - color.rgb) * shine;
-    return half4(color);
+    float2 lo = center - safeSize + min(tip, 0.0);
+    float2 hi = center + safeSize + max(tip, 0.0);
+
+    float invScale = max(optics.z, 0.001);
+    float slope = 0.0;
+    float spec = 0.0;
+    float4 base;
+
+    if (sd > -thickness) {
+        slope = lensSlope(sd, thickness, optics.y);
+        // Inward refraction along surface normal (matches iOS 26 compression ring).
+        float2 offset = -normal * (slope * displacement);
+        float disp = optics.x * slope;
+
+        if (disp > 0.002) {
+            float2 cR = clamp(coord + offset * (1.0 - disp), lo, hi);
+            float2 cG = clamp(coord + offset, lo, hi);
+            float2 cB = clamp(coord + offset * (1.0 + disp), lo, hi);
+            half4 sR = img.eval(cR);
+            half4 sG = img.eval(cG);
+            half4 sB = img.eval(cB);
+            base = float4(float(sR.r), float(sG.g), float(sB.b), float(sG.a));
+        } else {
+            float2 cG = clamp(coord + offset, lo, hi);
+            base = float4(img.eval(cG));
+        }
+
+        // Dual symmetric specular lobes (30 deg / 210 deg) + soft inward glow on the lit side.
+        float facing = dot(normal, -light_dir);
+        float f = max(facing, 0.0);
+        float b = max(-facing, 0.0);
+        float f2 = f * f;
+        float b2 = b * b;
+        float lobeF = f2 * f2 * sqrt(f);
+        float lobeB = b2 * b2 * sqrt(b);
+
+        float bandW = clamp(thickness * 0.3, 2.0 * invScale, 6.0 * invScale);
+        float edgeSpan = max(2.0 * invScale, 0.5);
+        float glowIn = clamp((-sd - invScale) / edgeSpan, 0.0, 1.0);
+        float gFrac = clamp(1.0 - (-sd - 3.0 * invScale) / max(bandW, 0.5), 0.0, 1.0);
+        float glow = glowIn * gFrac * sqrt(gFrac);
+        float hair = clamp(1.0 - abs(sd + invScale) / edgeSpan, 0.0, 1.0);
+        spec = hair * (lobeF * highlights.x + lobeB * highlights.y)
+             + glow * 0.24 * lobeF * highlights.x;
+
+        // Clearer media transmission near the curved optical lip.
+        tint *= 1.0 - 0.22 * slope;
+    } else {
+        base = float4(img.eval(clamp(coord, lo, hi)));
+    }
+
+    if (optics.w != 1.0 && base.a > 0.0001) {
+        float3 straight = clamp(base.rgb / base.a, float3(0.0), float3(1.0));
+        base.rgb = applyVibrancy(straight, optics.w) * base.a;
+    }
+
+    float4 color = tint + base * (1.0 - tint.a);
+    color.rgb += (color.a - color.rgb) * min(spec, 0.85);
+    return half4(clamp(color, float4(0.0), float4(1.0)));
 }

@@ -512,7 +512,10 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
 
     private void fetchSticker() {
         if (preloadedGreetingsSticker == null) {
-            preloadedGreetingsSticker = MediaDataController.getInstance(currentAccount).getGreetingsSticker();
+            preloadedGreetingsSticker = me.s0nd3r.rustgram.core.ClawdeeStickerHelper.getDocument(currentAccount, 1);
+            if (preloadedGreetingsSticker == null) {
+                preloadedGreetingsSticker = MediaDataController.getInstance(currentAccount).getGreetingsSticker();
+            }
             if (wasDraw) {
                 setSticker(preloadedGreetingsSticker);
             }

@@ -133,7 +133,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         String wsState = RustPresenceSync.isRoomConnected()
                 ? formatString("RG_Diag_Connected", R.string.RG_Diag_Connected, RustPresenceSync.INSTANCE.getLastRoomRttMs())
                 : getString(R.string.RG_Diag_Standby);
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, getString(R.string.RG_Diag_AutomationState), wsState));
+        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, getString(R.string.RG_Diag_WorkerState), wsState));
         items.add(UItem.asButton(ROW_PING_WORKER, R.drawable.msg_retry_solar, getString(R.string.RG_Worker_CheckPing), pingValue));
         items.add(UItem.asShadow(null));
 
@@ -145,7 +145,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(
                 0,
                 R.drawable.msg_speed,
-                getString(R.string.RG_Diag_AutomationState),
+                getString(R.string.RG_Diag_DeviceState),
                 formatString("RG_Diag_Battery", R.string.RG_Diag_Battery, RustAutomationManager.INSTANCE.getLastBatteryPct()) +
                         (RustAutomationManager.INSTANCE.isCharging() ? " · " + getString(R.string.RG_Diag_Charging) : "") +
                         " · " + getString(RustAutomationManager.INSTANCE.isCellularMetered() ? R.string.RG_Diag_Metered : R.string.RG_Diag_Unmetered)

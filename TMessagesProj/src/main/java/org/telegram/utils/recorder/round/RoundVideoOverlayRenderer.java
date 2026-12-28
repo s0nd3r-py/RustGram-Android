@@ -303,9 +303,7 @@ final class RoundVideoOverlayRenderer {
         switchGaussianBlurProgram = new GaussianBlurProgram(
                 SWITCH_GAUSSIAN_BLUR_FRAGMENT_SHADER
         );
-        watermarkProgram = compositionEnabled
-                ? new Program(TEXTURE_VERTEX_SHADER, WATERMARK_FRAGMENT_SHADER)
-                : null;
+        watermarkProgram = null;
 
         float[] textureData = new float[TEXTURE_BUFFER_WATERMARK + LOGO_FRAME_COUNT * 24];
         setTextureCoordinates(textureData, TEXTURE_NORMAL, 0f, 1f, 1f, 0f);
@@ -319,7 +317,6 @@ final class RoundVideoOverlayRenderer {
             createColorTexture(TEXTURE_BLUR, BLUR_SIZE, BLUR_SIZE, GLES20.GL_LINEAR);
             createColorTexture(TEXTURE_BLUR_TEMP, BLUR_SIZE, BLUR_SIZE, GLES20.GL_LINEAR);
             createMaskTexture();
-            createWatermarkAtlas(vertexData, textureData);
             createColorTexture(TEXTURE_BLUR_WORK, BLUR_SIZE, BLUR_SIZE, GLES20.GL_LINEAR);
         }
         createColorTexture(
@@ -395,7 +392,6 @@ final class RoundVideoOverlayRenderer {
         } else {
             renderRawCameraToOutput(cameraTexture, textureMatrix, outputWidth, outputHeight);
         }
-        renderWatermarks();
     }
 
     void renderPreview(
@@ -505,7 +501,6 @@ final class RoundVideoOverlayRenderer {
         GLES20.glUniform1f(transitionProgram.newBlurHandle, newBlur);
         GLES20.glUniform1f(transitionProgram.mixHandle, mix);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        renderWatermarks();
     }
 
     void finishCameraSwitch(long frameTimeNs) {

@@ -769,7 +769,7 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
             BulletinFactory.of(container, resourcesProvider).createSimpleBulletin(R.raw.error, AndroidUtilities.replaceTags(LocaleController.formatString(R.string.UserDisallowedGifts, DialogObject.getShortName(user.id)))).show();
             return;
         }
-        final List<TLRPC.TL_premiumGiftCodeOption> options = BoostRepository.filterGiftOptionsByBilling(BoostRepository.filterGiftOptions(paymentOptions, 1));
+        final List<TLRPC.TL_premiumGiftCodeOption> options = BoostRepository.filterGiftOptions(paymentOptions, 1);
         new GiftSheet(getContext(), currentAccount, user.id, options, this::dismiss)
             .setBirthday(isBirthday(user.id))
             .show();

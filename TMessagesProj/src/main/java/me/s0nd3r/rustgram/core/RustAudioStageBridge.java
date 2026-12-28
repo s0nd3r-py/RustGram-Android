@@ -25,6 +25,10 @@ public final class RustAudioStageBridge {
         }
     }
 
+    public static boolean isAvailable() {
+        return ensureLoaded();
+    }
+
     /** Returns output shorts, or -1 to select the Java fallback. */
     public static int mixBlock(short[] samples, byte[] active, float[] volumes,
                                int tracks, int frames, short[] output) {

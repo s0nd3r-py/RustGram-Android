@@ -129,7 +129,7 @@ public class ImageLocation {
             ImageLocation imageLocation = new ImageLocation();
             imageLocation.photoSize = photoSize;
             return imageLocation;
-        } else if (photoSize == null || photo == null) {
+        } else if (photoSize == null || photo == null || photoSize.location == null) {
             return null;
         }
         int dc_id;
@@ -173,14 +173,12 @@ public class ImageLocation {
                 final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(user.id);
                 TLRPC.Photo photo = null;
                 if (userFull != null) {
-                    if (user.photo.personal && userFull.personal_photo != null && userFull.personal_photo.video_sizes != null && !userFull.personal_photo.video_sizes.isEmpty()) {
+                    if (user.photo.personal && userFull.personal_photo != null && userFull.personal_photo.id == user.photo.photo_id && userFull.personal_photo.video_sizes != null && !userFull.personal_photo.video_sizes.isEmpty()) {
                         photo = userFull.personal_photo;
                     } else if (userFull.profile_photo != null && userFull.profile_photo.id == user.photo.photo_id && userFull.profile_photo.video_sizes != null && !userFull.profile_photo.video_sizes.isEmpty()) {
                         photo = userFull.profile_photo;
                     } else if (userFull.fallback_photo != null && userFull.fallback_photo.id == user.photo.photo_id && userFull.fallback_photo.video_sizes != null && !userFull.fallback_photo.video_sizes.isEmpty()) {
                         photo = userFull.fallback_photo;
-                    } else if (userFull.profile_photo != null && userFull.profile_photo.video_sizes != null && !userFull.profile_photo.video_sizes.isEmpty()) {
-                        photo = userFull.profile_photo;
                     }
                 }
                 if (photo != null) {
@@ -216,8 +214,21 @@ public class ImageLocation {
             return null;
         }
         TLRPC.InputPeer inputPeer;
-        if (user.access_hash == 0) {
-            if (user.fromMessageDialogId != 0 && user.fromMessageId != 0) {
+        final long userId = user.id;
+        long accessHash = user.access_hash;
+        if (accessHash == 0 && userId > 0) {
+            // A minimal sender can arrive before its full peer. Resolve only in this account.
+            TLRPC.User known = MessagesController.getInstance(currentAccount).getUser(userId);
+            if (known != null) {
+                accessHash = known.access_hash;
+            }
+        }
+        if (accessHash == 0 && userId > 0 && userId == UserConfig.getInstance(currentAccount).getClientUserId()) {
+            inputPeer = new TLRPC.TL_inputPeerSelf();
+        } else if (accessHash == 0) {
+            long dialogId = user.fromMessageDialogId;
+            if (userId > 0 && user.fromMessageId > 0 && dialogId != userId &&
+                    (DialogObject.isUserDialog(dialogId) || DialogObject.isChatDialog(dialogId))) {
                 final TLRPC.TL_inputPeerUserFromMessage inputPeerUserFromMessage = new TLRPC.TL_inputPeerUserFromMessage();
                 inputPeerUserFromMessage.user_id = user.id;
                 inputPeerUserFromMessage.peer = MessagesController.getInstance(currentAccount).getInputPeer(user.fromMessageDialogId);
@@ -229,7 +240,7 @@ public class ImageLocation {
         } else {
             final TLRPC.TL_inputPeerUser inputPeerUser = new TLRPC.TL_inputPeerUser();
             inputPeerUser.user_id = user.id;
-            inputPeerUser.access_hash = user.access_hash;
+            inputPeerUser.access_hash = accessHash;
             inputPeer = inputPeerUser;
         }
         int dc_id;
@@ -266,7 +277,14 @@ public class ImageLocation {
         }
         TLRPC.InputPeer inputPeer;
         if (ChatObject.isChannel(chat)) {
-            if (chat.access_hash == 0) {
+            long accessHash = chat.access_hash;
+            if (accessHash == 0 && chat.id > 0) {
+                TLRPC.Chat known = MessagesController.getInstance(currentAccount).getChat(chat.id);
+                if (ChatObject.isChannel(known)) {
+                    accessHash = known.access_hash;
+                }
+            }
+            if (accessHash == 0) {
                 final long dialogId = chat.fromMessageDialogId;
                 final int messageId = chat.fromMessageId;
                 // A channel can be a sender in another dialog. Its own dialog cannot resolve it.
@@ -281,7 +299,7 @@ public class ImageLocation {
             } else {
                 inputPeer = new TLRPC.TL_inputPeerChannel();
                 inputPeer.channel_id = chat.id;
-                inputPeer.access_hash = chat.access_hash;
+                inputPeer.access_hash = accessHash;
             }
         } else {
             inputPeer = new TLRPC.TL_inputPeerChat();
@@ -430,7 +448,9 @@ public class ImageLocation {
             imageLocation.location.local_id = location.local_id;
             imageLocation.location.volume_id = location.volume_id;
             imageLocation.location.secret = location.secret;
-            imageLocation.dc_id = location.dc_id;
+            if (imageLocation.dc_id == 0) {
+                imageLocation.dc_id = location.dc_id;
+            }
             imageLocation.file_reference = location.file_reference;
             imageLocation.key = location.key;
             imageLocation.iv = location.iv;

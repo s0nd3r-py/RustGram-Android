@@ -1,6 +1,7 @@
 use crate::error::{RustGramError, RustResult};
 use crate::mtproto::MtprotoEngine;
-use crate::runtime::{emit_notification, throttle_for_priority, tokio_runtime, TaskPriority};
+use crate::net_core::CancelToken;
+use crate::runtime::{emit_event, throttle_for_priority, tokio_runtime, RustCoreEvent, TaskPriority};
 use crate::tl::{build_upload_get_file, TlReader};
 use dashmap::DashMap;
 use sha2::{Digest, Sha256};
@@ -67,6 +68,7 @@ struct ActiveTransfer {
     total_bytes: u64,
     downloaded_bytes: AtomicU64,
     canceled: AtomicBool,
+    network_cancel: Mutex<CancelToken>,
     completed: AtomicBool,
     running: AtomicBool,
     finalized: AtomicBool,
@@ -135,6 +137,7 @@ impl ParallelFileLoader {
                     total_bytes,
                     downloaded_bytes: AtomicU64::new(downloaded),
                     canceled: AtomicBool::new(false),
+                    network_cancel: Mutex::new(CancelToken::new()),
                     completed: AtomicBool::new(downloaded == total_bytes),
                     running: AtomicBool::new(false),
                     finalized: AtomicBool::new(false),
@@ -262,6 +265,13 @@ impl ParallelFileLoader {
         if Path::new(&transfer.meta_path).exists() {
             let _ = std::fs::remove_file(&transfer.meta_path);
         }
+        // Expose a usable file only after rename succeeds. Queue this notification
+        // before releasing the id to a possible new transfer.
+        emit_event(RustCoreEvent {
+            account: self.account, notification_id: 1008, arg0: file_id,
+            arg1: transfer.total_bytes as i64, payload: final_path.as_bytes().to_vec(),
+            tag: "file_finalized".into(),
+        });
         drop(_chunks);
         entry.remove();
         Ok(())
@@ -277,7 +287,7 @@ impl ParallelFileLoader {
         total_bytes: u64,
         is_stream: bool,
     ) -> RustResult<()> {
-        let chunks = self.plan_chunks(total_bytes, is_stream);
+        let mut chunks = self.plan_chunks(total_bytes, is_stream);
         if chunks.is_empty() {
             return Err(RustGramError::InvalidArgument {
                 reason: "Download size must be between 1 byte and 4 GiB".into(),
@@ -291,8 +301,7 @@ impl ParallelFileLoader {
         let transfer = self.transfer_for(&part_path, total_bytes, TransferIdentity::remote(file_id, dc_id, &location_tl))?;
         let loc_arc = Arc::new(location_tl);
         let mut committed = transfer.chunks.lock().map_err(|_| RustGramError::Io { reason: "Transfer lock poisoned".into() })?;
-        validate_backing(&transfer, &mut committed)?;
-        validate_resume_plan(&committed, &chunks)?;
+        prepare_download_plan(&transfer, &mut committed, &mut chunks)?;
         if transfer.finalized.load(Ordering::SeqCst) {
             return Err(RustGramError::InvalidArgument { reason: "Download already finalized".into() });
         }
@@ -300,9 +309,13 @@ impl ParallelFileLoader {
             return Err(RustGramError::InvalidArgument { reason: "Download already running".into() });
         }
         transfer.canceled.store(false, Ordering::SeqCst);
+        // A resumed transfer gets a fresh token. Earlier tasks keep the old one.
+        let cancel = CancelToken::new();
+        *transfer.network_cancel.lock().unwrap_or_else(|e| e.into_inner()) = cancel.clone();
         if transfer.completed.load(Ordering::SeqCst) {
             transfer.running.store(false, Ordering::SeqCst);
-            emit_notification(self.account, 1005, file_id, total_bytes as i64, "file_completed");
+            emit_event(transfer_event(self.account, file_id, total_bytes, total_bytes));
+            drop(committed);
             return Ok(());
         }
         drop(committed);
@@ -320,11 +333,6 @@ impl ParallelFileLoader {
                 // and one retained response per chunk of a multi-gigabyte file.
                 record_chunk_result(wait_for_chunk_slot(&mut handles).await, &mut first_error);
                 if first_error.is_some() { break; }
-                match committed_chunk(&transfer, &chunk) {
-                    Ok(true) => continue,
-                    Ok(false) => {},
-                    Err(error) => { first_error = Some(error); break; },
-                }
                 let sem_c = Arc::clone(&sem);
                 let eng_c = Arc::clone(&engine);
                 let loc_c = Arc::clone(&loc_arc);
@@ -336,21 +344,27 @@ impl ParallelFileLoader {
                 } else {
                     TaskPriority::Background
                 };
-
+                let token = cancel.clone();
                 handles.spawn(async move {
-                    throttle_for_priority(prio).await;
-                    let _permit = sem_c.acquire().await.map_err(|_| RustGramError::Network { reason: "Download semaphore closed".into() })?;
-                    if tr_c.canceled.load(Ordering::Relaxed) {
-                        return Ok(());
-                    }
+                    let _permit = tokio::select! {
+                        biased;
+                        _ = token.cancelled() => return Ok(()),
+                        result = async {
+                            throttle_for_priority(prio).await;
+                            sem_c.acquire().await
+                        } => result.map_err(|_| RustGramError::Network {
+                            reason: "Download semaphore closed".into(),
+                        })?,
+                    };
                     // getFile limits must be aligned; the last response may be
                     // shorter. CDN redirects require their own verified path.
                     let limit = if total_bytes <= 10 * 1024 * 1024 || is_stream { SMALL_CHUNK_SIZE } else { LARGE_CHUNK_SIZE };
                     let req_tl = build_upload_get_file(&loc_c, chunk.offset as i64, limit as i32, false);
-                    // Socket waits and disk writes must not block a Tokio worker
-                    // (send_encrypted_request is a synchronous JNI API).
+                    // The async socket is owned by this task. Only file I/O and
+                    // decoding need the blocking pool, even on a slow network.
+                    let resp = eng_c.send_encrypted_request_async(dc_id, prio, req_tl, &token).await?;
+                    if token.is_cancelled() { return Ok(()); }
                     tokio::task::spawn_blocking(move || -> RustResult<()> {
-                        let resp = eng_c.send_encrypted_request(dc_id, prio, req_tl)?;
                         let data = decode_file_response(&resp, chunk.size as usize)?;
                         write_transfer_chunk(account, file_id, &tr_c, chunk.index, chunk.offset, &data, true)?;
                         Ok(())
@@ -358,12 +372,13 @@ impl ParallelFileLoader {
                 });
             }
             while !handles.is_empty() {
+                if first_error.is_some() { cancel.cancel(); }
                 record_chunk_result(handles.join_next().await, &mut first_error);
             }
             if let Some(error) = first_error {
                 if !transfer.canceled.load(Ordering::SeqCst) {
                     transfer.completed.store(false, Ordering::SeqCst);
-                    crate::runtime::emit_event(crate::runtime::RustCoreEvent {
+                    emit_event(RustCoreEvent {
                         account, notification_id: 1007, arg0: file_id,
                         arg1: transfer.downloaded_bytes.load(Ordering::SeqCst) as i64,
                         payload: error.to_string().into_bytes(), tag: "file_failed".into(),
@@ -379,6 +394,7 @@ impl ParallelFileLoader {
         if let Some(tr) = self.transfers.get(&file_id) {
             if let Ok(_chunks) = tr.chunks.lock() {
                 tr.canceled.store(true, Ordering::SeqCst);
+                tr.network_cancel.lock().unwrap_or_else(|e| e.into_inner()).cancel();
             }
         }
     }
@@ -492,14 +508,18 @@ fn validate_backing(transfer: &ActiveTransfer, chunks: &mut CompletedChunks) -> 
     Ok(())
 }
 
-fn committed_chunk(transfer: &ActiveTransfer, chunk: &ChunkPlanItem) -> RustResult<bool> {
-    let mut chunks = transfer.chunks.lock().map_err(|_| RustGramError::Io { reason: "Transfer lock poisoned".into() })?;
-    validate_backing(transfer, &mut chunks)?;
-    match chunks.get(&chunk.index) {
-        Some(&(offset, len)) if offset == chunk.offset && len == u64::from(chunk.size) => Ok(true),
-        Some(_) => Err(RustGramError::InvalidArgument { reason: "Committed range differs from download plan".into() }),
-        None => Ok(false),
-    }
+fn prepare_download_plan(
+    transfer: &ActiveTransfer,
+    committed: &mut CompletedChunks,
+    plan: &mut Vec<ChunkPlanItem>,
+) -> RustResult<()> {
+    validate_backing(transfer, committed)?;
+    validate_resume_plan(committed, plan)?;
+    // The scheduler owns this plan until RunningDownload drops. A single
+    // snapshot avoids a metadata syscall and blocking file lock per chunk on
+    // Tokio workers. Every write still revalidates the backing file.
+    plan.retain(|chunk| !committed.contains_key(&chunk.index));
+    Ok(())
 }
 
 fn validate_chunk(total: u64, offset: u64, len: u64) -> RustResult<()> {
@@ -518,6 +538,18 @@ fn progress(file_id: i64, transfer: &ActiveTransfer) -> FileTransferProgress {
         total_bytes: transfer.total_bytes,
         completed: transfer.completed.load(Ordering::SeqCst),
         canceled: transfer.canceled.load(Ordering::SeqCst),
+    }
+}
+
+// 1005 means all chunks have been committed, including a complete resume.
+// The caller can now finalize. Only 1008 carries the published file path.
+fn transfer_event(account: i32, file_id: i64, done: u64, total: u64) -> RustCoreEvent {
+    let complete = done == total;
+    RustCoreEvent {
+        account, notification_id: if complete { 1005 } else { 1006 },
+        arg0: file_id, arg1: done as i64,
+        payload: if complete { Vec::new() } else { total.to_le_bytes().to_vec() },
+        tag: if complete { "file_completed" } else { "file_progress" }.into(),
     }
 }
 
@@ -573,8 +605,7 @@ fn write_transfer_chunk(account: i32, file_id: i64, transfer: &ActiveTransfer,
     let done = transfer.downloaded_bytes.fetch_add(len, Ordering::SeqCst) + len;
     let complete = done == transfer.total_bytes;
     transfer.completed.store(complete, Ordering::SeqCst);
-    emit_notification(account, if complete { 1005 } else { 1006 }, file_id, done as i64,
-        if complete { "file_completed" } else { "file_progress" });
+    emit_event(transfer_event(account, file_id, done, transfer.total_bytes));
     Ok(progress(file_id, transfer))
 }
 
@@ -692,6 +723,19 @@ mod regression_tests {
     use super::*;
     use crate::tl::TlWriter;
     use std::path::PathBuf;
+    #[test]
+    fn progress_preserves_full_file_size_and_chunk_completion_is_not_publication() {
+        let total = 4 * 1024 * 1024 * 1024_u64;
+        let partial = transfer_event(1, 42, total - 1, total);
+        assert_eq!((partial.account, partial.notification_id, partial.arg0), (1, 1006, 42));
+        assert_eq!(partial.arg1, total as i64 - 1);
+        assert_eq!(partial.payload, total.to_le_bytes());
+        let complete = transfer_event(1, 42, total, total);
+        assert_eq!(complete.notification_id, 1005);
+        assert_eq!(complete.arg1, total as i64);
+        assert!(complete.payload.is_empty());
+    }
+
 
     struct TestDir(PathBuf);
     impl TestDir {
@@ -884,6 +928,44 @@ mod regression_tests {
     }
 
     #[tokio::test]
+    async fn cancel_closes_download_socket_and_releases_dc_slot_before_read_deadline() {
+        use crate::mtproto::DcEndpoint;
+        use std::time::Duration;
+        use tokio::io::AsyncReadExt;
+
+        let dir = TestDir::new();
+        let loader = ParallelFileLoader::new(1);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let engine = Arc::new(MtprotoEngine::new(1));
+        engine.set_dc_endpoint(DcEndpoint {
+            dc_id: 2,
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            is_media_only: false,
+        });
+        engine.set_dc_auth_key(2, vec![0x42; 256], 0).unwrap();
+        loader.start_parallel_dc_download(
+            engine, 7, 2, vec![1, 2, 3, 4], dir.part(), SMALL_CHUNK_SIZE, false,
+        ).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut header = [0_u8; 2];
+            socket.read_exact(&mut header).await.unwrap();
+            let mut request = vec![0; header[1] as usize * 4];
+            socket.read_exact(&mut request).await.unwrap();
+            loader.cancel_transfer(7);
+            assert_eq!(socket.read(&mut header).await.unwrap(), 0);
+            while loader.transfers.get(&7).unwrap().running.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        let progress = loader.get_progress(7).unwrap();
+        assert!(progress.canceled && !progress.completed);
+        assert_eq!(progress.downloaded_bytes, 0);
+        assert_eq!(loader.semaphore_for_dc(2).available_permits(), MAX_IN_FLIGHT_CHUNKS);
+    }
+
+    #[tokio::test]
     async fn failed_download_keeps_committed_chunks_without_completing_or_canceling() {
         let dir = TestDir::new();
         let part = dir.part();
@@ -942,10 +1024,12 @@ mod regression_tests {
         let loader = ParallelFileLoader::new(1);
         seed_remote(&loader, 7, &part, 4, 0, 0, b"abcd");
         let transfer = loader.transfers.get(&7).unwrap().clone();
-        let chunk = loader.plan_chunks(4, false).remove(0);
-        assert!(committed_chunk(&transfer, &chunk).unwrap());
+        let mut plan = loader.plan_chunks(4, false);
+        prepare_download_plan(&transfer, &mut transfer.chunks.lock().unwrap(), &mut plan).unwrap();
+        assert!(plan.is_empty());
         std::fs::remove_file(&part).unwrap();
-        assert!(committed_chunk(&transfer, &chunk).is_err());
+        let mut plan = loader.plan_chunks(4, false);
+        assert!(prepare_download_plan(&transfer, &mut transfer.chunks.lock().unwrap(), &mut plan).is_err());
         assert!(loader.start_parallel_dc_download(Arc::new(MtprotoEngine::new(1)), 7, 2,
             b"location-a".to_vec(), part.clone(), 4, false).is_err());
         assert!(!loader.get_progress(7).unwrap().completed);

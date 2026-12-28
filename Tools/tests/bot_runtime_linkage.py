@@ -18,6 +18,7 @@ Optional --size-report writes the measurements as JSON for CI artifacts.
 All baseline deltas compare full revisions, not the isolated keep-rule cost.
 """
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -27,6 +28,8 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -46,6 +49,40 @@ ARTIFACTS = {
     "annotation": (f"{GOOGLE}/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar", False),
     "collection": (f"{GOOGLE}/androidx/collection/collection-jvm/1.4.0/collection-jvm-1.4.0.jar", False),
 }
+
+KOTLIN_SHA256 = "65d12d85a3b865c160db9147851712a64b10dadd68b22eea22a95bf8a8670dca"
+
+
+def fixture_bytes(name, url):
+    # Only reuse a previously verified Maven Central artifact. Transient 429s
+    # during simultaneous Android and host checks should not mask a regression.
+    cached = Path.home() / ".cache/rustgram-linkage" / KOTLIN_SHA256
+    if name == "kotlin" and cached.is_file():
+        data = cached.read_bytes()
+        if hashlib.sha256(data).hexdigest() == KOTLIN_SHA256:
+            return data
+    for attempt in range(4):
+        source = url
+        if name == "kotlin" and attempt % 2:
+            source = url.replace(MAVEN, "https://maven-central.storage-download.googleapis.com/maven2")
+        try:
+            with urllib.request.urlopen(source, timeout=60) as response:
+                data = response.read()
+        except urllib.error.HTTPError as error:
+            if attempt == 3 or error.code not in {408, 429, 500, 502, 503, 504}:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 3:
+                raise
+        else:
+            if name == "kotlin":
+                if hashlib.sha256(data).hexdigest() != KOTLIN_SHA256:
+                    raise AssertionError("Unexpected Kotlin stdlib checksum")
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                cached.write_bytes(data)
+            return data
+        time.sleep(2 ** (attempt + 1))
+
 
 HOST = r"""
 import java.io.File;
@@ -473,8 +510,7 @@ def main():
                 artifacts[name] = supplied.resolve(strict=True)
                 continue
             print(f"Fetching {name} fixture", flush=True)
-            with urllib.request.urlopen(url, timeout=60) as response:
-                data = response.read()
+            data = fixture_bytes(name, url)
             if is_aar:
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
                     data = archive.read("classes.jar")

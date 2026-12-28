@@ -165,6 +165,8 @@ public class SnowflakesEffect {
             }
             if (batchParticlesBuffer != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
                 batchParticlesPaint = BatchParticlesDrawHelper.createBatchParticlesPaint(createParticlesBitmap(true, particleStyle));
+            } else {
+                batchParticlesPaint = null;
             }
             this.color = 0;
         }
@@ -344,7 +346,7 @@ public class SnowflakesEffect {
         final long dt = lastAnimationTime == 0 ? 0 : Math.max(0, Math.min(32, newTime - lastAnimationTime));
         lastAnimationTime = newTime;
 
-        if (batchParticlesBuffer != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
+        if (batchParticlesBuffer != null && batchParticlesPaint != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
             final int count = Math.min(maxCount, particles.size());
             final int texSize = dp(TEXTURE_SIZE_DP);
             final float sizeScale = getStyleSizeScale(particleStyle, viewType);

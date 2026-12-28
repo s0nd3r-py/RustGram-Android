@@ -190,7 +190,7 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Stories.PeerStoriesView;
 import org.telegram.ui.Stories.StoryMediaAreasView;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
-import org.telegram.ui.ThemePreviewActivity;
+import me.s0nd3r.rustgram.core.RustIosThemeBridge;
 import org.telegram.ui.WallpapersListActivity;
 import org.telegram.utils.pip.PipCoordinator;
 
@@ -302,9 +302,9 @@ public class AndroidUtilities {
     public static float density = 1;
     public static int densityDpi = 380;
     public static Point displaySize = new Point();
-    public static float screenRefreshRate = 60;
+    public static volatile float screenRefreshRate = 60;
     public static float screenMaxRefreshRate = 60;
-    public static float screenRefreshTime = 1000 / screenRefreshRate;
+    public static volatile float screenRefreshTime = 1000 / screenRefreshRate;
     public static int roundMessageSize;
     public static int roundPlayingMessageSize;
     public static int roundSidePlayingMessageSize;
@@ -2941,6 +2941,13 @@ public class AndroidUtilities {
         return density * value;
     }
 
+    public static void updateRefreshRate(float rate) {
+        if (rate >= 1f && !Float.isInfinite(rate) && screenRefreshRate != rate) {
+            screenRefreshTime = 1000f / rate;
+            screenRefreshRate = rate;
+        }
+    }
+
     public static void checkDisplaySize(Context context, Configuration newConfiguration) {
         try {
             float oldDensity = density;
@@ -2963,7 +2970,7 @@ public class AndroidUtilities {
                 if (display != null) {
                     display.getMetrics(displayMetrics);
                     display.getSize(displaySize);
-                    screenRefreshRate = display.getRefreshRate();
+                    updateRefreshRate(display.getRefreshRate());
                     screenMaxRefreshRate = screenRefreshRate;
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         android.view.Display.Mode currentMode = display.getMode();
@@ -2987,9 +2994,6 @@ public class AndroidUtilities {
                             }
                         }
                     }
-                    // Keep timing cadence (screenRefreshRate/screenRefreshTime) synced with actual compositor rate
-                    // instead of over-reporting unsupported upper modes (e.g. 144Hz clamped to 120Hz by HyperOS).
-                    screenRefreshTime = 1000 / Math.max(1f, screenRefreshRate);
                 }
             }
             if (configuration.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {
@@ -4431,16 +4435,13 @@ public class AndroidUtilities {
         if (message.messageOwner.attachPath != null && message.messageOwner.attachPath.length() != 0) {
             f = new File(message.messageOwner.attachPath);
         }
-        if (f == null || f != null && !f.exists()) {
-            f = FileLoader.getInstance(UserConfig.selectedAccount).getPathToMessage(message.messageOwner);
+        if (f == null || !f.exists()) {
+            f = FileLoader.getInstance(message.currentAccount).getPathToMessage(message.messageOwner);
         }
         if (f != null && f.exists()) {
-            if (parentFragment != null && f.getName().toLowerCase().endsWith("attheme")) {
-                Theme.ThemeInfo themeInfo = Theme.applyThemeFile(f, message.getDocumentName(), null, true);
-                if (themeInfo != null) {
-                    parentFragment.presentFragment(new ThemePreviewActivity(themeInfo));
-                } else {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+            if (parentFragment != null && (RustIosThemeBridge.isThemeFileName(message.getDocumentName()) || RustIosThemeBridge.isThemeFileName(f.getName()))) {
+                RustIosThemeBridge.openThemeFilePreview(parentFragment, f, message.getDocumentName(), () -> {
+                    AlertDialog.Builder builder = new AlertDialog.Builder(parentFragment.getParentActivity());
                     Map<String, Integer> colorsReplacement = new HashMap<>();
                     colorsReplacement.put("info1", parentFragment.getThemedColor(Theme.key_dialogTopBackground));
                     colorsReplacement.put("info2", parentFragment.getThemedColor(Theme.key_dialogTopBackground));
@@ -4449,7 +4450,7 @@ public class AndroidUtilities {
                     builder.setMessage(getString(R.string.IncorrectTheme));
                     builder.setPositiveButton(getString(R.string.OK), null);
                     parentFragment.showDialog(builder.create());
-                }
+                });
             } else {
                 String realMimeType = null;
                 try {
@@ -4491,10 +4492,11 @@ public class AndroidUtilities {
                         return;
                     }
                     AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+                    int topColor = parentFragment != null ? parentFragment.getThemedColor(Theme.key_dialogTopBackground) : Theme.getColor(Theme.key_dialogTopBackground);
                     Map<String, Integer> colorsReplacement = new HashMap<>();
-                    colorsReplacement.put("info1", parentFragment.getThemedColor(Theme.key_dialogTopBackground));
-                    colorsReplacement.put("info2", parentFragment.getThemedColor(Theme.key_dialogTopBackground));
-                    builder.setTopAnimation(R.raw.not_available, AlertsCreator.NEW_DENY_DIALOG_TOP_ICON_SIZE, false, parentFragment.getThemedColor(Theme.key_dialogTopBackground), colorsReplacement);
+                    colorsReplacement.put("info1", topColor);
+                    colorsReplacement.put("info2", topColor);
+                    builder.setTopAnimation(R.raw.not_available, AlertsCreator.NEW_DENY_DIALOG_TOP_ICON_SIZE, false, topColor, colorsReplacement);
                     builder.setTopAnimationIsNew(true);
                     builder.setPositiveButton(getString(R.string.OK), null);
                     builder.setMessage(LocaleController.formatString("NoHandleAppInstalled", R.string.NoHandleAppInstalled, message.getDocument().mime_type));

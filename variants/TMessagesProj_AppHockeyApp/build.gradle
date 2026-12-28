@@ -1,7 +1,6 @@
 plugins {
     id 'com.android.application'
     id 'com.google.gms.google-services'
-    id 'com.google.firebase.crashlytics'
 }
 apply plugin: 'org.telegram.build-app-plugin'
 apply from: rootProject.file('gradle/firebase.gradle')
@@ -27,7 +26,6 @@ dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation files('../../TMessagesProj/libs/libgsaverification-client.aar')
 
-    implementation "com.google.firebase:firebase-crashlytics"
 }
 
 android {

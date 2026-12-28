@@ -1,6 +1,9 @@
 //! RPC request lifecycle, typed wrapper chain, and proxy check metadata
 //! mirrored from `TMessagesProj/jni/tgnet/Request.cpp` & `ProxyCheckInfo.h`.
 
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
 use super::api_scheme::{
     TlAccountRegisterDevice, TlAuthExportAuthorization, TlAuthImportAuthorization,
     TlHelpGetCdnConfig, TlHelpGetConfig,
@@ -284,12 +287,102 @@ impl TlObject for RpcPayload {
     }
 }
 
+// Keep capacity for authentication even when offline work fills the backlog.
+// Internal control RPCs never enter through the Java admission path.
+const MAX_JAVA_REQUESTS: usize = 2_048;
+const LOGIN_RESERVED_REQUESTS: usize = 16;
+const MAX_JAVA_BYTES: usize = 64 * 1024 * 1024;
+const LOGIN_RESERVED_BYTES: usize = 1024 * 1024;
+
+#[derive(Default)]
+pub(super) struct JavaRequestUsage {
+    tokens: HashSet<i32>,
+    payload_bytes: usize,
+}
+
+impl JavaRequestUsage {
+    pub(super) fn diagnostics(&self, token: i32) -> (i64, bool) {
+        (self.tokens.len() as i64, self.tokens.contains(&token))
+    }
+}
+
+/// Moves with a request from the command channel through login, retries and
+/// late-reply retention. Dropping the last owner releases its original charge.
+pub(super) struct JavaRequestLease {
+    usage: Arc<Mutex<JavaRequestUsage>>,
+    token: i32,
+    bytes: usize,
+}
+
+impl JavaRequestLease {
+    pub(super) fn reserve_with_reason(
+        usage: &Arc<Mutex<JavaRequestUsage>>, token: i32, bytes: usize, flags: u32,
+    ) -> Result<Self, &'static str> {
+        let (slots, capacity) = if flags & request_flag::WITHOUT_LOGIN != 0 {
+            (MAX_JAVA_REQUESTS, MAX_JAVA_BYTES)
+        } else {
+            (MAX_JAVA_REQUESTS - LOGIN_RESERVED_REQUESTS, MAX_JAVA_BYTES - LOGIN_RESERVED_BYTES)
+        };
+        let mut state = usage.lock().unwrap_or_else(|err| err.into_inner());
+        let Some(total) = state.payload_bytes.checked_add(bytes) else {
+            log::warn!(
+                "tgnet lease reject=bytes_overflow token={token} bytes={bytes} used_bytes={} used_tokens={}",
+                state.payload_bytes, state.tokens.len()
+            );
+            return Err("lease_bytes_overflow");
+        };
+        if state.tokens.len() >= slots {
+            log::warn!(
+                "tgnet lease reject=slots token={token} used_tokens={} slots={slots} flags={flags:#x}",
+                state.tokens.len()
+            );
+            return Err("lease_slots");
+        }
+        if total > capacity {
+            log::warn!(
+                "tgnet lease reject=bytes token={token} bytes={bytes} total={total} capacity={capacity} used_tokens={}",
+                state.tokens.len()
+            );
+            return Err("lease_bytes");
+        }
+        if !state.tokens.insert(token) {
+            log::warn!(
+                "tgnet lease reject=dup_token token={token} used_tokens={} used_bytes={}",
+                state.tokens.len(), state.payload_bytes
+            );
+            return Err("lease_dup_token");
+        }
+        state.payload_bytes = total;
+        Ok(Self { usage: Arc::clone(usage), token, bytes })
+    }
+
+    pub(super) fn reserve(
+        usage: &Arc<Mutex<JavaRequestUsage>>, token: i32, bytes: usize, flags: u32,
+    ) -> Option<Self> {
+        Self::reserve_with_reason(usage, token, bytes, flags).ok()
+    }
+}
+
+impl Drop for JavaRequestLease {
+    fn drop(&mut self) {
+        // Separate lock from command admission. A failed send can drop its
+        // command synchronously while that lock is still held by the caller.
+        let mut state = self.usage.lock().unwrap_or_else(|err| err.into_inner());
+        state.tokens.remove(&self.token);
+        state.payload_bytes -= self.bytes;
+    }
+}
+
 pub struct Request {
+    pub(super) java_lease: Option<JavaRequestLease>,
     pub instance_num: i32,
     pub message_id: i64,
     pub message_seq_no: i32,
     pub datacenter_id: u32,
     pub connection_token: u32,
+    // QuickAck belongs to one accepted packet on one socket. Keeping it here
+    // also drops missing acknowledgements on normal completion and cleanup.
+    pub pending_quick_ack: Option<(u32, u32, i32)>, // (DC, socket generation, ack id)
     pub request_token: i32,
     pub retry_count: u32,
     pub failed_by_salt: bool,
@@ -339,11 +432,13 @@ impl Request {
         let is_api_request = matches!(payload, RpcPayload::ApiRaw(_));
         let internal_kind = payload.internal_kind();
         Self {
+            java_lease: None,
             instance_num,
             message_id: 0,
             message_seq_no: 0,
             datacenter_id,
             connection_token: 0,
+            pending_quick_ack: None,
             request_token: token,
             retry_count: 0,
             failed_by_salt: false,
@@ -402,16 +497,25 @@ impl Request {
         self.message_id == id || self.responds_to_message_ids.contains(&id)
     }
 
+    pub(super) fn arm_cancel_timeout(&mut self, now: i32) {
+        self.clear_after = now.saturating_add(25);
+    }
+
+    pub(super) fn cancellation_expired(&self, now: i32) -> bool {
+        now >= self.clear_after && ((self.cancelled && self.do_not_clear_on_drop)
+            || self.internal_kind == Some(InternalRequestKind::RpcDropAnswer))
+    }
+
     pub(super) fn mark_cancelled(&mut self, now: i32) {
         if self.cancelled {
             return;
         }
         self.cancelled = true;
+        self.pending_quick_ack = None;
         if (self.request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0 {
-            // A missing rpc_drop_answer response must not retain the listener
-            // forever. The existing response path can renew its 25-second grace.
+            // Start a single grace period even if the server never acknowledges the drop.
             self.do_not_clear_on_drop = true;
-            self.clear_after = now.saturating_add(25);
+            self.arm_cancel_timeout(now);
         }
     }
 
@@ -419,6 +523,7 @@ impl Request {
         self.message_id = 0;
         self.message_seq_no = 0;
         self.connection_token = 0;
+        self.pending_quick_ack = None;
         if reset_time {
             self.start_time = 0;
             self.min_start_time = 0;
@@ -454,6 +559,45 @@ impl Request {
 }
 
 #[cfg(test)]
+mod admission_tests {
+    use super::*;
+
+    #[test]
+    fn offline_payloads_reserve_login_space_and_release_it_on_drop() {
+        let usage = Arc::new(Mutex::new(JavaRequestUsage::default()));
+        let normal = MAX_JAVA_BYTES - LOGIN_RESERVED_BYTES;
+        let media = JavaRequestLease::reserve(&usage, 11, normal, 0).unwrap();
+        assert!(JavaRequestLease::reserve(&usage, 12, 1, 0).is_none());
+        let login = JavaRequestLease::reserve(&usage, 12, LOGIN_RESERVED_BYTES, request_flag::WITHOUT_LOGIN).unwrap();
+        assert!(JavaRequestLease::reserve(&usage, 13, 1, request_flag::WITHOUT_LOGIN).is_none());
+        assert!(JavaRequestLease::reserve(&usage, 13, usize::MAX, 0).is_none());
+        drop(media);
+        drop(login);
+        let state = usage.lock().unwrap();
+        assert_eq!(state.payload_bytes, 0);
+        assert!(state.tokens.is_empty());
+    }
+
+    #[test]
+    fn tiny_offline_requests_are_bounded_by_count_and_retries_hold_their_lease() {
+        let usage = Arc::new(Mutex::new(JavaRequestUsage::default()));
+        let leases: Vec<_> = (1..=(MAX_JAVA_REQUESTS - LOGIN_RESERVED_REQUESTS) as i32)
+            .map(|token| JavaRequestLease::reserve(&usage, token, 4, 0).unwrap())
+            .collect();
+        let token = MAX_JAVA_REQUESTS as i32;
+        assert!(JavaRequestLease::reserve(&usage, token, 4, 0).is_none());
+        let mut req = Request::new(0, token, ConnectionType::Generic as u32, request_flag::WITHOUT_LOGIN,
+            2, 0, RpcPayload::ApiRaw(vec![0; 4]), RequestCallback::None);
+        req.java_lease = Some(JavaRequestLease::reserve(&usage, token, 4, request_flag::WITHOUT_LOGIN).unwrap());
+        drop(leases);
+        req.clear(true);
+        assert!(JavaRequestLease::reserve(&usage, token, 4, 0).is_none());
+        drop(req);
+        assert!(JavaRequestLease::reserve(&usage, token, 4, 0).is_some());
+    }
+}
+
+#[cfg(test)]
 mod cancellation_tests {
     use super::*;
 
@@ -484,6 +628,8 @@ mod cancellation_tests {
 
 #[derive(Clone, Debug)]
 pub struct ProxyCheckInfo {
+    pub dc_id: u32,
+    pub deadline_ms: i64,
     pub connection_num: usize,
     pub request_token: i32,
     pub address: String,

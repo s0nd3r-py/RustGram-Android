@@ -152,7 +152,8 @@ impl ControllerState {
                 self.usernames.remove(&u);
             }
         }
-        let mut stored = Vec::new();
+        let cap = if usernames_csv.is_empty() { 0 } else { usernames_csv.bytes().filter(|&b| b == b',').count() + 1 };
+        let mut stored = Vec::with_capacity(cap);
         for raw in usernames_csv.split(',') {
             let norm = raw.trim().to_ascii_lowercase();
             if !norm.is_empty() {

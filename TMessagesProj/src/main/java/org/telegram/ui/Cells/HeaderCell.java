@@ -94,7 +94,10 @@ public class HeaderCell extends FrameLayout {
             textView = new TextView(getContext());
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             textView.setTypeface(AndroidUtilities.bold());
-            textView.setEllipsize(TextUtils.TruncateAt.END);
+            textView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+            textView.setMarqueeRepeatLimit(-1);
+            textView.setSingleLine(true);
+            textView.setSelected(true);
             textView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
             textView.setMinHeight(AndroidUtilities.dp(height - topMargin));
             ThemeBind.textColor(textView, textColorKey, resourcesProvider);

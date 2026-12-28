@@ -100,20 +100,19 @@ public class ChatBackgroundDrawable extends Drawable {
            // imageReceiver.setColorFilter(new PorterDuffColorFilter(ColorUtils.setAlphaComponent(Color.BLACK, (int) (dimAmount * 255)), PorterDuff.Mode.DARKEN));
         }
         if ((isPattern || wallPaper.document == null) && wallPaper.settings != null && wallPaper.settings.background_color != 0) {
-            motionBackgroundDrawable = new MotionBackgroundDrawable();
-            motionBackgroundDrawable.setColors(
+            motionBackgroundDrawable = new MotionBackgroundDrawable(
                     wallPaper.settings.background_color,
                     wallPaper.settings.second_background_color,
                     wallPaper.settings.third_background_color,
-                    wallPaper.settings.fourth_background_color
+                    wallPaper.settings.fourth_background_color,
+                    wallPaper.settings.rotation, false
             );
-            if (wallPaper.document != null) {
+            if (isPattern) {
+                final int intensity = wallPaper.settings.intensity;
                 EmojiThemes.loadWallpaperImage(UserConfig.selectedAccount, wallPaper.id, wallPaper, result -> {
-                    motionBackgroundDrawable.setPatternBitmap(wallPaper.settings.intensity, result.bitmap);
+                    if (result == null || result.bitmap == null || result.bitmap.isRecycled()) return;
+                    motionBackgroundDrawable.setPatternBitmap(intensity, result.bitmap);
                     motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
-                    if (parent != null) {
-                        parent.invalidate();
-                    }
                 });
             }
         } else {
@@ -236,41 +235,32 @@ public class ChatBackgroundDrawable extends Drawable {
         return 0;
     }
 
-    private boolean attached;
     private final ArrayList<View> attachedViews = new ArrayList<>();
-    private boolean isAttached() {
-        return attachedViews.size() > 0;
-    }
-
     public void onAttachedToWindow(View view) {
-        if (!attachedViews.contains(view)) {
-            attachedViews.add(view);
+        if (attachedViews.contains(view)) {
+            return;
         }
-        if (isAttached() && !attached) {
-            attached = true;
+        attachedViews.add(view);
+        if (attachedViews.size() == 1) {
             imageReceiver.onAttachedToWindow();
-        } else if (!isAttached() && attached) {
-            attached = false;
-            imageReceiver.onDetachedFromWindow();
-        }
-        if (motionBackgroundDrawable != null) {
-            motionBackgroundDrawable.onAttachedToWindow();
+            if (motionBackgroundDrawable != null) {
+                motionBackgroundDrawable.onAttachedToWindow();
+            }
         }
     }
 
     public void onDetachedFromWindow(View view) {
-        if (attachedViews.contains(view)) {
-            attachedViews.remove(view);
+        if (!attachedViews.remove(view)) {
+            return;
         }
-        if (isAttached() && !attached) {
-            attached = true;
-            imageReceiver.onAttachedToWindow();
-        } else if (!isAttached() && attached) {
-            attached = false;
+        if (parent == view) {
+            setParent(attachedViews.isEmpty() ? null : attachedViews.get(attachedViews.size() - 1));
+        }
+        if (attachedViews.isEmpty()) {
             imageReceiver.onDetachedFromWindow();
-        }
-        if (motionBackgroundDrawable != null) {
-            motionBackgroundDrawable.onDetachedFromWindow();
+            if (motionBackgroundDrawable != null) {
+                motionBackgroundDrawable.onDetachedFromWindow();
+            }
         }
     }
 

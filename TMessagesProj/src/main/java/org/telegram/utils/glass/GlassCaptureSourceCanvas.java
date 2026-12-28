@@ -61,6 +61,7 @@ public class GlassCaptureSourceCanvas {
     private View rootView;
 
     private final RenderNode debugRenderNode = new RenderNode("debug");
+    private boolean debugViewCreated;
     private final Source blurredSource = new SourceImpl(SourceIndex.BLURRED);
     private final Source glassSource = new SourceImpl(SourceIndex.GLASS);
     private final Source frostedGlassSource = new SourceImpl(SourceIndex.FROSTED_GLASS);
@@ -177,28 +178,38 @@ public class GlassCaptureSourceCanvas {
     }
 
     public void invalidate() {
+        if (capture == null || rootView == null) {
+            return;
+        }
+        final int width = rootView.getWidth();
+        final int height = rootView.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
         for (int a = 0; a < positionsCount; a++) {
             final Position position = positions.get(a);
-            position.capture(capture, frostedFilteredRequested, rootView.getWidth(), rootView.getHeight());
+            position.capture(capture, frostedFilteredRequested, width, height);
         }
 
-        debugRenderNode.setPosition(0, 0, rootView.getWidth(), rootView.getHeight());
-        final RecordingCanvas recordingCanvas = debugRenderNode.beginRecording();
-        for (int a = 0; a < positionsCount; a++) {
-            final Position position = positions.get(a);
-            recordingCanvas.save();
-            recordingCanvas.clipRect(position.originalPosition);
-            recordingCanvas.translate(
-                    position.normalizedPositionGlassWithOffset.left,
-                    position.normalizedPositionGlassWithOffset.top);
-            recordingCanvas.scale(position.glassDownsample, position.glassDownsample);
-            recordingCanvas.drawRenderNode(position.renderNode);
-            recordingCanvas.restore();
-            recordingCanvas.drawRect(position.originalPosition, Theme.DEBUG_GREEN_STROKE);
-            recordingCanvas.drawRect(
-                    position.normalizedPositionGlassWithOffset, Theme.DEBUG_RED_STROKE);
+        if (org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION && debugViewCreated) {
+            debugRenderNode.setPosition(0, 0, width, height);
+            final RecordingCanvas recordingCanvas = debugRenderNode.beginRecording();
+            for (int a = 0; a < positionsCount; a++) {
+                final Position position = positions.get(a);
+                recordingCanvas.save();
+                recordingCanvas.clipRect(position.originalPosition);
+                recordingCanvas.translate(
+                        position.normalizedPositionGlassWithOffset.left,
+                        position.normalizedPositionGlassWithOffset.top);
+                recordingCanvas.scale(position.glassDownsample, position.glassDownsample);
+                recordingCanvas.drawRenderNode(position.renderNode);
+                recordingCanvas.restore();
+                recordingCanvas.drawRect(position.originalPosition, Theme.DEBUG_GREEN_STROKE);
+                recordingCanvas.drawRect(
+                        position.normalizedPositionGlassWithOffset, Theme.DEBUG_RED_STROKE);
+            }
+            debugRenderNode.endRecording();
         }
-        debugRenderNode.endRecording();
     }
 
 
@@ -336,6 +347,7 @@ public class GlassCaptureSourceCanvas {
 
 
     public View createDebugView(Context context) {
+        debugViewCreated = true;
         return new GlassCaptureDebugView(context, debugRenderNode);
     }
 

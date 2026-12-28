@@ -13,20 +13,16 @@ import java.util.ArrayList;
 
 import uz.unnarsx.cherrygram.chats.CGChatMenuInjector;
 import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
-import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
+import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
 
-    private final int botStudioRow = 1;
-    private final int diagnosticsRow = 2;
-    private final int experimentalRow = 3;
-    private final int supportRow = 4;
-    private final int aboutRow = 5;
-    private final int proxyRow = 6;
-    private final int exportSettingsRow = 7;
-    private final int importSettingsRow = 8;
-    private final int resetSettingsRow = 9;
+    private final int controlCenterRow = 1;
+    private final int botStudioRow = 2;
+    private final int diagnosticsRow = 3;
+    private final int experimentalRow = 4;
+    private final int proxyRow = 5;
 
     @Override
     protected CharSequence getTitle() {
@@ -40,46 +36,35 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asButton(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title))
+        items.add(UItem.asHeader(getString(R.string.RG_Categories)));
+        items.add(SettingsHelper.asTextDetail(controlCenterRow, R.drawable.msg_customize,
+                getString(R.string.RG_ControlCenter_Title), getString(R.string.RG_ControlCenter_Desc))
+                .slug("rg_control_center"));
+        items.add(SettingsHelper.asTextDetail(botStudioRow, R.drawable.msg_bot,
+                getString(R.string.RG_BotStudio_Title), getString(R.string.RG_Summary_BotStudioSub))
                 .slug("rg_bot_studio"));
-        items.add(UItem.asButton(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title))
+        items.add(SettingsHelper.asTextDetail(diagnosticsRow, R.drawable.bug_solar,
+                getString(R.string.RG_Diagnostics_Title), getString(R.string.RG_Summary_DiagnosticsSub))
                 .slug("rg_diagnostics"));
-        items.add(UItem.asButton(experimentalRow, R.drawable.msg_settings, getString(R.string.EP_Category_Experimental))
+        items.add(SettingsHelper.asTextDetail(experimentalRow, R.drawable.msg_settings,
+                getString(R.string.EP_Category_Experimental), getString(R.string.RG_Summary_ExperimentalSub))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental));
         if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
-            items.add(UItem.asButton(proxyRow, R.drawable.settings_language, getString(R.string.Proxy)));
+            items.add(UItem.asButton(proxyRow, R.drawable.shield_network_solar, getString(R.string.Proxy)));
         }
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asButton(exportSettingsRow, R.drawable.msg_shareout_solar, getString(R.string.CG_ExportSettings)));
-        items.add(UItem.asButton(importSettingsRow, R.drawable.msg_photo_settings_solar, getString(R.string.CG_ImportSettings)));
-        items.add(UItem.asButton(resetSettingsRow, R.drawable.msg_reset_solar, getString(R.string.CG_ResetSettings)).red());
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asButton(supportRow, R.drawable.filled_star_plus, getString(R.string.DP_Support)));
-        items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
         items.add(UItem.asShadow(null));
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.id == botStudioRow) {
+        if (item.id == controlCenterRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createControlCenter(this);
+        } else if (item.id == botStudioRow) {
             CherrygramPreferencesNavigator.INSTANCE.createBotStudio(this);
         } else if (item.id == diagnosticsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(this);
         } else if (item.id == experimentalRow) {
             CherrygramPreferencesNavigator.INSTANCE.createExperimental(this);
-        } else if (item.id == exportSettingsRow) {
-            BackupHelper.INSTANCE.backupSettings(this);
-        } else if (item.id == importSettingsRow) {
-            BackupHelper.INSTANCE.importSettings(this);
-        } else if (item.id == resetSettingsRow) {
-            BackupHelper.INSTANCE.resetSettings(this);
-        } else if (item.id == supportRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(this);
-        } else if (item.id == aboutRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createAbout(this);
         } else if (item.id == proxyRow) {
             Browser.openUrl(getContext(), CherrygramFirebaseConfig.INSTANCE.getProxyURL());
         }

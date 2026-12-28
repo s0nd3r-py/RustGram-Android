@@ -43,7 +43,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
@@ -261,21 +260,8 @@ public class ProxySettingsActivity extends BaseFragment {
         fragmentView = new FrameLayout(context);
         FrameLayout frameLayout = (FrameLayout) fragmentView;
 
-        linearLayout2 = new SectionsScrollView.SectionsLinearLayout(context) {
-            @Override
-            protected void dispatchDraw(@NonNull Canvas canvas) {
-                // todo: update to recyclerview
-                super.dispatchDraw(canvas);
-                invalidate();
-            }
-        };
-        scrollView = new SectionsScrollView(context, linearLayout2, resourceProvider) {
-            @Override
-            protected void dispatchDraw(@NonNull Canvas canvas) {
-                super.dispatchDraw(canvas);
-                invalidate();
-            }
-        };
+        linearLayout2 = new SectionsScrollView.SectionsLinearLayout(context);
+        scrollView = new SectionsScrollView(context, linearLayout2, resourceProvider);
         scrollView.setDrawBackground(true);
 
         scrollView.setFillViewport(true);

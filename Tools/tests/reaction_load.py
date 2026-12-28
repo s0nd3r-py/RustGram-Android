@@ -46,6 +46,8 @@ import java.util.*;
 
 class ReactionLoadTest {
     final int currentAccount = 1;
+    final java.util.concurrent.atomic.AtomicInteger emojiThemeGeneration = new java.util.concurrent.atomic.AtomicInteger();
+    final List<Object> defaultEmojiThemes = new ArrayList<>();
     static class AnimatedEmojiDrawable {
         static void clearDocumentFetcher(int account) {
             if (account != 1) throw new AssertionError("wrong account cleanup");

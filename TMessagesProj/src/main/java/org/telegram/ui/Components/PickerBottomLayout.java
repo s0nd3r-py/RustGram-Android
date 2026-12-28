@@ -96,7 +96,7 @@ public class PickerBottomLayout extends FrameLayout {
             }
         } else {
             doneButtonBadgeTextView.setVisibility(View.VISIBLE);
-            doneButtonBadgeTextView.setText(String.format("%d", count));
+            doneButtonBadgeTextView.setText(Integer.toString(count));
 
             doneButtonTextView.setTag(Theme.key_picker_enabledButton);
             ThemeBind.textColor(doneButtonTextView, Theme.key_picker_enabledButton, resourcesProvider);

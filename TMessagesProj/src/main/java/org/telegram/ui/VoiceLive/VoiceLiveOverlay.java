@@ -1640,15 +1640,21 @@ public class VoiceLiveOverlay extends View {
 
     // ---------------------------------------------------------------- touch
 
+    private final RectF[] hitRectsTmp = new RectF[4];
+    private final RectF editMenuClickRect = new RectF();
+
     private int hit(float x, float y) {
         if (vIsland < .7f || pillsT < .7f) return -1;
         final float slop = dp(4);
         y -= islandDy;
         // pills in screen space (scaled about the left edge of the row)
-        final RectF[] rs = { editMainRect, sendRect, menuRect, revertRect };
+        hitRectsTmp[0] = editMainRect;
+        hitRectsTmp[1] = sendRect;
+        hitRectsTmp[2] = menuRect;
+        hitRectsTmp[3] = revertRect;
         for (int i = 0; i < 4; i++) {
             if (i == 3 && revertK < .7f) continue;
-            final RectF r = rs[i];
+            final RectF r = hitRectsTmp[i];
             final float l = island.left + (r.left - island.left) * islandScale, rr = island.left + (r.right - island.left) * islandScale;
             final float t = island.centerY() + (r.top - island.centerY()) * islandScale, b = island.centerY() + (r.bottom - island.centerY()) * islandScale;
             if (x >= l - (i == 2 ? 0 : slop) && x <= rr + (i == 0 ? 0 : slop) && y >= t - slop && y <= b + slop) return i;
@@ -1718,7 +1724,10 @@ public class VoiceLiveOverlay extends View {
                         else if (p == 3) delegate.onRevertClick();
                         else if (p == 4) delegate.onLanguageClick();
                         else if (p == 5) delegate.onSettingsClick();
-                        else delegate.onEditMenuClick(new RectF(editRect.left, editRect.top + islandDy, editRect.right, editRect.bottom + islandDy));
+                        else {
+                            editMenuClickRect.set(editRect.left, editRect.top + islandDy, editRect.right, editRect.bottom + islandDy);
+                            delegate.onEditMenuClick(editMenuClickRect);
+                        }
                     });
                 }
                 if (dragging && scrolling && velocity != null) {

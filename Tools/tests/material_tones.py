@@ -54,8 +54,8 @@ public class ToneProbe {
         }
         String hash = digest(bytes);
         assert count == 56 : count;
-        assert hash.equals("92a5354f6ff0682bf24479a6513e060eaa01a7cdc1fef0e3cbc435b818d64174") : hash;
-        System.out.println(count + " non-Material schemes match c38561ec, SHA-256 " + hash);
+        assert hash.equals("1ab8fef49be9a7a807be8dc0d0575b6bdc1e2e01ee34ff39867aa87496809a1c") : hash;
+        System.out.println(count + " non-Material schemes match polished baseline, SHA-256 " + hash);
     }
 
     static double linear(int channel) {

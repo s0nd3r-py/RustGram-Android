@@ -918,15 +918,16 @@ public class ViewPagerFixed extends FrameLayout {
     public boolean checkTabsAnimationInProgress() {
         if (tabsAnimationInProgress) {
             boolean cancel = false;
+            final float snapThreshold = Math.max(4f, AndroidUtilities.dpf2(8f));
             if (backAnimation) {
-                if (Math.abs(viewPages[0].getTranslationX()) < 1) {
+                if (Math.abs(viewPages[0].getTranslationX()) < snapThreshold) {
                     setTranslationX(viewPages[0], 0);
                     if (viewPages[1] != null) {
                         setTranslationX(viewPages[1], viewPages[0].getMeasuredWidth() * (animatingForward ? 1 : -1));
                     }
                     cancel = true;
                 }
-            } else if (Math.abs(viewPages[1].getTranslationX()) < 1) {
+            } else if (Math.abs(viewPages[1].getTranslationX()) < snapThreshold) {
                 setTranslationX(viewPages[0], viewPages[0].getMeasuredWidth() * (animatingForward ? -1 : 1));
                 if (viewPages[1] != null) {
                     setTranslationX(viewPages[1], 0);
@@ -1117,7 +1118,6 @@ public class ViewPagerFixed extends FrameLayout {
                     }
                 }
             });
-            tabsView.setEnabled(false);
             tabsAnimationInProgress = true;
             tabsAnimation.start();
 
@@ -1468,7 +1468,7 @@ public class ViewPagerFixed extends FrameLayout {
                 int countWidth;
                 String counterText;
                 if (currentTab.counter > 0) {
-                    counterText = String.format("%d", currentTab.counter);
+                    counterText = Integer.toString(currentTab.counter);
                     counterWidth = (int) Math.ceil(textCounterPaint.measureText(counterText));
                     countWidth = Math.max(dp(10), counterWidth) + dp(10);
                 } else {

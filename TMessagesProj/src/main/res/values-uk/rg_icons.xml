@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RGWallpaperReadError">Не вдалося відкрити шпалери. Виберіть MP4, GIF або WebM до 48 МБ.</string>
+    <string name="RGFontReadError">Не вдалося відкрити файл шрифту.</string>
+    <string name="RGFontImported">Шрифт додано</string>
+    <string name="RGEmojiImported">Емодзі додано</string>
+    <string name="RGIconPackError">Не вдалося відкрити набір значків.</string>
+    <string name="RGIconPackRemove">Видалити цей набір значків?</string>
+    <string name="RGIconPackRemoveHint">Утримуйте набір, щоб видалити його.</string>
+</resources>

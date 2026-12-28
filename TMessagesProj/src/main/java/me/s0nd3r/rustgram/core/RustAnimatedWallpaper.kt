@@ -200,6 +200,8 @@ object RustAnimatedWallpaper {
         }
     }
 
+    private val wallpaperReceivers = java.util.WeakHashMap<AnimatedFileDrawable, org.telegram.messenger.ImageReceiver>()
+
     @JvmStatic
     fun createDrawable(parentView: View?, targetW: Int, targetH: Int): AnimatedFileDrawable? {
         val ctx = ApplicationLoader.applicationContext ?: return null
@@ -212,6 +214,12 @@ object RustAnimatedWallpaper {
                 setAllowDecodeSingleFrame(true)
                 if (parentView != null) {
                     setParentView(parentView)
+                    // AnimatedFileDrawable.start() and scheduleNextGetFrame() no-op when parents is empty.
+                    val receiver = org.telegram.messenger.ImageReceiver(parentView)
+                    addParent(receiver)
+                    synchronized(wallpaperReceivers) {
+                        wallpaperReceivers[this] = receiver
+                    }
                 }
                 start()
             }

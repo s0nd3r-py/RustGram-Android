@@ -12,13 +12,10 @@ No service-account credentials belong in the application or repository.
 | Google Services plugin | Root `build.gradle`, version 4.5.0; applied by the four APK modules |
 | Shared routing | `gradle/firebase.gradle` assigns the canonical JSON after each plugin task is registered; checks the project and requested application ID when that task executes |
 | Android library | `TMessagesProj` consumes Firebase SDKs; it does not generate a second Firebase resource configuration |
-| Firebase dependencies | `TMessagesProj/build.gradle`: BoM 35.1.0; Analytics, Crashlytics, Messaging and Phone Number Verification; App Indexing explicitly 20.0.0 |
-| Crashlytics plugin | Root `build.gradle`, version 3.0.8 |
-| Analytics | `FirebaseAnalyticsHelper` honors saved `CherrygramPrivacyConfig.googleAnalytics`; manifests default collection to false; production additionally retains its existing hard deactivation |
-| Crashlytics | Existing `CherrygramFirebaseConfig` and crash helpers initialize collection and report application errors |
+| Firebase dependencies | The Android library uses the Firebase BoM for Messaging and Phone Number Verification. |
+| Diagnostics | Crash logs stay in private app storage until the user chooses to share a report. |
 | Messaging | `PushListenerController.GooglePushListenerServiceProvider` obtains the token; `GcmPushListenerService` handles updates; `PushListenerController` registers it with Telegram |
 | Phone Number Verification | `FirebasePhoneNumberVerificationHelper` retains the existing login/passkey integration |
-| App Indexing | `LaunchActivity` uses `FirebaseUserActions` for assistant actions |
 | Remote configuration | The existing helper uses local cached configuration with no configured network sources; no Firebase Remote Config SDK is added |
 
 The five previous Google Services JSON files in the library and alternative APK
@@ -33,13 +30,10 @@ currently registers production only. A missing debug or beta client fails that
 variant's Google Services processing with registration instructions; it does not
 prevent production configuration.
 
-Production retains its existing Analytics deactivation flag and disabled
-advertising-ID collection. Earlier versions could persist Firebase collection
-enabled despite a saved application opt-out; a manifest default alone cannot
-override that SDK state before providers initialize. Enabling production Analytics
-therefore requires a separately verified consent migration. The helper now honors
-the saved preference in variants where collection is permitted. No Console receipt
-or delivery is established by this source change.
+The build verifies the project number, project ID, package and production app ID.
+Every app manifest disables Analytics and advertising ID collection and removes
+the advertising ID permission. Analytics, App Indexing and Crashlytics are absent
+from the app dependencies. The release workflow checks the merged manifest.
 
 ## External settings
 

@@ -41,14 +41,10 @@ import java.io.PrintWriter;
 
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCameraConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramExperimentalConfig;
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
 import uz.unnarsx.cherrygram.preferences.CameraPreferencesEntry;
 
 public class Crashlytics implements Thread.UncaughtExceptionHandler {
-
-    @SuppressWarnings("unused")
-    private static volatile byte[] reservedMemory;
 
     private final Thread.UncaughtExceptionHandler defaultUEH;
 
@@ -56,26 +52,8 @@ public class Crashlytics implements Thread.UncaughtExceptionHandler {
         this.defaultUEH = Thread.getDefaultUncaughtExceptionHandler();
     }
 
-    public static void updateOOMReserve() {
-        if (CherrygramExperimentalConfig.INSTANCE.getRecordOOMasNonFatal()) {
-            if (reservedMemory == null) {
-                reservedMemory = new byte[5 * 1024 * 1024];
-            }
-        } else {
-            reservedMemory = null;
-        }
-    }
-
     @Override
     public void uncaughtException(@NonNull Thread t, @NonNull Throwable e) {
-        if (e instanceof OutOfMemoryError && reservedMemory != null) {
-            reservedMemory = null;
-
-            try {
-                FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
-            } catch (Throwable ignored) {}
-        }
-
         try {
             saveCrashLogs(e);
         } catch (Throwable ignored) {}
@@ -181,7 +159,6 @@ public class Crashlytics implements Thread.UncaughtExceptionHandler {
 
             bottomSheet.dismiss();
         } catch (IOException e) {
-            FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
             CherrygramLogger.e(e);
         }
     }

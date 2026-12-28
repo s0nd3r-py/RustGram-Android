@@ -1316,4 +1316,24 @@
     <string name="RemindDayYearAt">\'Recordar el\' d \'de\' MMM \'de\' yyyy \'a las\' HH:mm</string>
     <string name="BotsMenuTitle">Menu</string>
     <string name="Understood">👍 Entendido</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">Iniciar sesión como bot</string>
+    <string name="RG_BotLogin_Button_Sub">Conecta tu bot de Telegram usando su token de API.</string>
+    <string name="RG_BotLogin_Title">Token del bot</string>
+    <string name="RG_BotLogin_Desc">Introduce el token de API proporcionado por @BotFather para conectar tu bot.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">Pegar</string>
+    <string name="RG_BotLogin_ShowToken">Mostrar token</string>
+    <string name="RG_BotLogin_HideToken">Ocultar token</string>
+    <string name="RG_BotLogin_CreateLink">¿No tienes un bot? Crea uno con **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">Este bot ya está conectado. Cambiando a su cuenta.</string>
+    <string name="RG_BotLogin_Error_Empty">Introduce el token de tu bot para continuar.</string>
+    <string name="RG_BotLogin_Error_Invalid">Token de bot no válido. Verifícalo en @BotFather e inténtalo de nuevo.</string>
+    <string name="RG_BotLogin_Error_Revoked">Este token fue revocado o expiró. Genera uno nuevo en @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">Sin conexión a internet. Comprueba tu red e inténtalo de nuevo.</string>
+    <string name="RG_BotLogin_Error_Timeout">Se agotó el tiempo de conexión. Inténtalo de nuevo.</string>
+    <string name="RG_BotLogin_Error_FloodWait">Demasiados intentos. Inténtalo de nuevo en %1$d s.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">Error de configuración de API de la app. No se pudo autorizar el bot.</string>
+    <string name="RG_BotLogin_Error_Generic">No se pudo iniciar sesión con este token de bot. Inténtalo de nuevo.</string>
+    <string name="RG_BotLogin_Error_Api">Error de la API de Telegram (%1$s). Inténtalo de nuevo.</string>
 </resources>

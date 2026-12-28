@@ -1,0 +1,44 @@
+[
+  {
+    "ios": "DialogList.Title",
+    "android": "Chats",
+    "ios_english": "Chats",
+    "android_english": "Chats",
+    "reason": "The iOS dialog-list navigation title and Android chat-list title share the same screen role."
+  },
+  {
+    "ios": "Conversation.InputTextPlaceholder",
+    "android": "TypeMessage",
+    "ios_english": "Message",
+    "android_english": "Message",
+    "reason": "Both keys are the chat composer placeholder, among several unrelated Message labels."
+  },
+  {
+    "ios": "DialogList.SavedMessages",
+    "android": "SavedMessages",
+    "ios_english": "Saved Messages",
+    "android_english": "Saved Messages",
+    "reason": "The chat-list Saved Messages entry provides the shared self-chat label."
+  },
+  {
+    "ios": "Calls.TabTitle",
+    "android": "Calls",
+    "ios_english": "Calls",
+    "android_english": "Calls",
+    "reason": "Both identify the call-history screen, avoiding storage-usage section labels."
+  },
+  {
+    "ios": "Conversation.Call",
+    "android": "Call",
+    "ios_english": "Call",
+    "android_english": "Call",
+    "reason": "Both are the conversation call action."
+  },
+  {
+    "ios": "Conversation.typing",
+    "android": "Typing",
+    "ios_english": "typing",
+    "android_english": "typing...",
+    "reason": "The chat typing status has platform-specific trailing punctuation and no format arguments."
+  }
+]

@@ -69,7 +69,7 @@ object MainTabsManager {
             .map { it.type }.filter { it != TabType.NEWS || newsAllowed }
     }
 
-    private const val DEFAULT_ORDER = "SETTINGS,CHATS,PROFILE,!CONTACTS,!CALLS,SEARCH"
+    private const val DEFAULT_ORDER = "CALLS,NEWS,CHATS,SETTINGS,!CONTACTS,!PROFILE,!SEARCH"
 
     private fun loadTabs(currentAccount: Int = UserConfig.selectedAccount): MutableList<Tab> {
         val allPossibleTypes = TabType.entries.toMutableList()

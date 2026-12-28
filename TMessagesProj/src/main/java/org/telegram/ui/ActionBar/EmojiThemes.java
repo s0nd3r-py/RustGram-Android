@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.Pair;
 import android.util.SparseIntArray;
@@ -21,6 +23,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.utils.wallpaper.WallpaperBitmapHolder;
 import org.telegram.utils.wallpaper.WallpaperImageStore;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.utils.wallpaper.WallpaperMaskLoader;
 import org.telegram.utils.wallpaper.WallpaperMaskStore;
 import org.telegram.utils.wallpaper.WallpaperGiftBitmapDrawable;
@@ -58,7 +61,8 @@ public class EmojiThemes {
             Theme.key_chat_wallpaper_gradient_to1,
             Theme.key_chat_wallpaper_gradient_to2,
             Theme.key_chat_wallpaper_gradient_to3,
-            Theme.key_chat_wallpaper_gradient_rotation
+            Theme.key_chat_wallpaper_gradient_rotation,
+            Theme.key_wallpaperFileOffset
     };
 
     public EmojiThemes(int currentAccount) {
@@ -71,7 +75,9 @@ public class EmojiThemes {
         this.emoji = chatThemeObject.emoticon;
         this.key = ThemeKey.of(chatThemeObject);
         this.chatTheme = TLRPC.ChatTheme.ofEmoticon(chatThemeObject.emoticon);
-        if (!isDefault) {
+        if (isDefault) {
+            addDefaultThemes();
+        } else {
             ThemeItem lightTheme = new ThemeItem();
             lightTheme.tlTheme = chatThemeObject;
             lightTheme.settingsIndex = 0;
@@ -128,41 +134,31 @@ public class EmojiThemes {
 
 
     public static EmojiThemes createChatThemesDefault(int currentAccount) {
-
-        EmojiThemes themeItem = new EmojiThemes(currentAccount);
-        themeItem.emoji = REMOVED_EMOJI;
-        themeItem.key = ThemeKey.ofEmoticon(REMOVED_EMOJI);
-        themeItem.chatTheme = TLRPC.ChatTheme.ofEmoticon(REMOVED_EMOJI);
-        themeItem.showAsDefaultStub = true;
-
-        ThemeItem lightTheme = new ThemeItem();
-        lightTheme.themeInfo = getDefaultThemeInfo(true);
-        themeItem.items.add(lightTheme);
-
-        ThemeItem darkTheme = new ThemeItem();
-        darkTheme.themeInfo = getDefaultThemeInfo(false);
-        themeItem.items.add(darkTheme);
-
-        return themeItem;
+        return createStub(currentAccount, false);
     }
 
     public static EmojiThemes createChatThemesRemoved(int currentAccount) {
+        return createStub(currentAccount, true);
+    }
 
-        EmojiThemes themeItem = new EmojiThemes(currentAccount);
-        themeItem.emoji = REMOVED_EMOJI;
-        themeItem.key = ThemeKey.ofEmoticon(REMOVED_EMOJI);
-        themeItem.chatTheme = TLRPC.ChatTheme.ofEmoticon(REMOVED_EMOJI);
-        themeItem.showAsRemovedStub = true;
+    private static EmojiThemes createStub(int currentAccount, boolean removed) {
+        EmojiThemes stub = new EmojiThemes(currentAccount);
+        stub.emoji = REMOVED_EMOJI;
+        stub.key = ThemeKey.ofEmoticon(REMOVED_EMOJI);
+        stub.chatTheme = TLRPC.ChatTheme.ofEmoticon(REMOVED_EMOJI);
+        stub.showAsDefaultStub = !removed;
+        stub.showAsRemovedStub = removed;
+        stub.addDefaultThemes();
+        return stub;
+    }
 
-        ThemeItem lightTheme = new ThemeItem();
-        lightTheme.themeInfo = getDefaultThemeInfo(true);
-        themeItem.items.add(lightTheme);
-
-        ThemeItem darkTheme = new ThemeItem();
-        darkTheme.themeInfo = getDefaultThemeInfo(false);
-        themeItem.items.add(darkTheme);
-
-        return themeItem;
+    private void addDefaultThemes() {
+        for (int index = 0; index < 2; index++) {
+            ThemeItem item = new ThemeItem();
+            item.themeInfo = getDefaultThemeInfo(index == 1);
+            item.accentId = item.themeInfo.currentAccentId;
+            items.add(item);
+        }
     }
 
     public static EmojiThemes createPreviewCustom(int currentAccount) {
@@ -186,11 +182,11 @@ public class EmojiThemes {
             preferences.edit().putString("lastDayCustomTheme", lastDayCustomTheme).apply();
         } else {
             if (dayAccentId == -1) {
-                dayAccentId = Theme.getTheme(lastDayCustomTheme).lastAccentId;
+                dayAccentId = Theme.getTheme(lastDayCustomTheme).currentAccentId;
             }
         }
 
-        if (dayAccentId == -1) {
+        if (dayAccentId == -1 && Theme.getTheme(lastDayCustomTheme).pathToFile == null) {
             lastDayCustomTheme = "Blue";
             dayAccentId = 99;
         }
@@ -209,11 +205,11 @@ public class EmojiThemes {
             preferences.edit().putString("lastDarkCustomTheme", lastDarkCustomTheme).apply();
         } else {
             if (darkAccentId == -1) {
-                darkAccentId = Theme.getTheme(lastDayCustomTheme).lastAccentId;
+                darkAccentId = Theme.getTheme(lastDarkCustomTheme).currentAccentId;
             }
         }
 
-        if (darkAccentId == -1) {
+        if (darkAccentId == -1 && Theme.getTheme(lastDarkCustomTheme).pathToFile == null) {
             lastDarkCustomTheme = "Dark Blue";
             darkAccentId = 0;
         }
@@ -281,8 +277,8 @@ public class EmojiThemes {
     }
 
     public void initColors() {
-        getPreviewColors(0, 0);
-        getPreviewColors(0, 1);
+        getPreviewColors(currentAccount, 0);
+        getPreviewColors(currentAccount, 1);
     }
 
     @Deprecated
@@ -338,145 +334,67 @@ public class EmojiThemes {
     }
 
     public SparseIntArray getPreviewColors(int currentAccount, int index) {
-        SparseIntArray currentColors = items.get(index).currentPreviewColors;
-        if (currentColors != null) {
-            return currentColors;
-        }
+        ThemeItem item = items.get(index);
+        if (item == null) return new SparseIntArray();
+        if (item.currentPreviewColors == null) resolveColors(currentAccount, index);
+        return item.currentPreviewColors;
+    }
 
-        Theme.ThemeInfo themeInfo = getThemeInfo(index);
-        Theme.ThemeAccent accent = null;
-        if (themeInfo == null) {
-            int settingsIndex = getSettingsIndex(index);
-            final ITheme iTheme = getITheme(index);
-            final TLRPC.TL_theme tlTheme = getTlTheme(index);
-            Theme.ThemeInfo baseTheme;
-            if (iTheme != null) {
-                baseTheme = Theme.getTheme(Theme.getBaseThemeKey(iTheme.getThemeSettings(settingsIndex)));
-            } else {
-                baseTheme = Theme.getTheme("Blue");
-            }
-            if (baseTheme != null) {
-                themeInfo = new Theme.ThemeInfo(baseTheme);
-                if (iTheme != null) {
-                    accent = themeInfo.createNewAccent(
-                        iTheme.getThemeId(),
-                        iTheme.getThemeSettings(settingsIndex),
-                        tlTheme,
-                        currentAccount,
-                        true
-                    );
-                }
-                if (accent != null) {
-                    themeInfo.setCurrentAccentId(accent.id);
-                }
-            }
+    // The palette and WPS/WLS metadata must come from the same read. In particular,
+    // the live RustGram palette may have no backing .attheme file at all.
+    private SparseIntArray resolveColors(int currentAccount, int index) {
+        ThemeItem item = items.get(index);
+        if (item == null) return new SparseIntArray();
+        Theme.ThemeInfo themeInfo = item.themeInfo;
+        String[] link = new String[1];
+        SparseIntArray colors;
+        if (isAnyStub() && Theme.matchesActiveTheme(themeInfo)) {
+            colors = Theme.copyActiveThemeColors(link);
         } else {
-            if (themeInfo.themeAccentsMap != null) {
-                accent = themeInfo.themeAccentsMap.get(items.get(index).accentId);
-            }
-        }
-
-        if (themeInfo == null) {
-            return currentColors;
-        }
-
-        SparseIntArray currentColorsNoAccent;
-        String[] wallpaperLink = new String[1];
-        if (themeInfo.pathToFile != null) {
-            currentColorsNoAccent = Theme.getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
-        } else if (themeInfo.assetName != null) {
-            currentColorsNoAccent = Theme.getThemeFileValues(null, themeInfo.assetName, wallpaperLink);
-        } else {
-            currentColorsNoAccent = new SparseIntArray();
-        }
-
-        items.get(index).wallpaperLink = wallpaperLink[0];
-
-        if (accent != null) {
-            currentColors = currentColorsNoAccent.clone();
-            accent.fillAccentColors(currentColorsNoAccent, currentColors);
-            if (isGiftTheme() && accent.parentTheme != null && accent.parentTheme.isLight()) {
-                accent.resetAccentColorsForMyMessagesGiftThemeLight(currentColors);
-            }
-        } else {
-            currentColors = currentColorsNoAccent;
-        }
-
-        SparseIntArray fallbackKeys = Theme.getFallbackKeys();
-        SparseIntArray array = new SparseIntArray();
-        items.get(index).currentPreviewColors = array;
-        try {
-            for (int i = 0; i < previewColorKeys.length; i++) {
-                int key = previewColorKeys[i];
-                int colorIndex = currentColors.indexOfKey(key);
-                if (colorIndex >= 0) {
-                    array.put(key, currentColors.valueAt(colorIndex));
-                } else {
-                    int fallbackKey = fallbackKeys.get(key, -1);
-                    if (fallbackKey >= 0) {
-                        int fallbackIndex = currentColors.indexOfKey(fallbackKey);
-                        if (fallbackIndex >= 0) {
-                            array.put(key, currentColors.valueAt(fallbackIndex));
-                        }
+            Theme.ThemeAccent accent = null;
+            if (themeInfo == null) {
+                TLRPC.ThemeSettings settings = item.getThemeSettings(item.settingsIndex);
+                String baseKey = Theme.getBaseThemeKey(settings);
+                Theme.ThemeInfo base = Theme.getTheme(baseKey != null ? baseKey : index == 1 ? "Dark Blue" : "Blue");
+                if (base != null) {
+                    themeInfo = new Theme.ThemeInfo(base);
+                    if (settings != null) {
+                        accent = themeInfo.createNewAccent(item.getThemeId(), settings, item.tlTheme, currentAccount, true);
+                        if (accent != null) themeInfo.setCurrentAccentId(accent.id);
                     }
                 }
+            } else if (themeInfo.themeAccentsMap != null) {
+                accent = themeInfo.themeAccentsMap.get(item.accentId >= 0 ? item.accentId : themeInfo.currentAccentId);
             }
-        } catch (Exception e) {
-            FileLog.e(e);
+            if (themeInfo != null && (themeInfo.pathToFile != null || themeInfo.assetName != null)) {
+                File file = themeInfo.pathToFile != null ? new File(themeInfo.pathToFile) : null;
+                colors = Theme.getThemeFileValues(file, file == null ? themeInfo.assetName : null, link);
+            } else {
+                colors = new SparseIntArray();
+            }
+            if (accent != null) {
+                SparseIntArray original = colors;
+                colors = original.clone();
+                accent.fillAccentColors(original, colors);
+                if (isGiftTheme() && accent.parentTheme != null && accent.parentTheme.isLight()) {
+                    accent.resetAccentColorsForMyMessagesGiftThemeLight(colors);
+                }
+            }
         }
-        return array;
+        SparseIntArray fallbackKeys = Theme.getFallbackKeys();
+        SparseIntArray preview = new SparseIntArray(previewColorKeys.length);
+        for (int key : previewColorKeys) {
+            int location = colors.indexOfKey(key);
+            if (location < 0) location = colors.indexOfKey(fallbackKeys.get(key, -1));
+            if (location >= 0) preview.put(key, colors.valueAt(location));
+        }
+        item.wallpaperLink = link[0];
+        item.currentPreviewColors = preview;
+        return colors;
     }
 
     public SparseIntArray createColors(int currentAccount, int index) {
-        SparseIntArray currentColors;
-
-        Theme.ThemeInfo themeInfo = getThemeInfo(index);
-        Theme.ThemeAccent accent = null;
-        if (themeInfo == null) {
-            int settingsIndex = getSettingsIndex(index);
-
-            final ITheme iTheme = getITheme(index);
-            final TLRPC.ThemeSettings settings = iTheme.getThemeSettings(settingsIndex);
-
-            TLRPC.TL_theme tlTheme = getTlTheme(index);
-            Theme.ThemeInfo baseTheme = Theme.getTheme(Theme.getBaseThemeKey(settings));
-            themeInfo = new Theme.ThemeInfo(baseTheme);
-            accent = themeInfo.createNewAccent(
-                iTheme.getThemeId(),
-                settings,
-                tlTheme,
-                currentAccount,
-                true
-            );
-            themeInfo.setCurrentAccentId(accent.id);
-        } else {
-            if (themeInfo.themeAccentsMap != null) {
-                accent = themeInfo.themeAccentsMap.get(items.get(index).accentId);
-            }
-        }
-
-        SparseIntArray currentColorsNoAccent;
-        String[] wallpaperLink = new String[1];
-        if (themeInfo.pathToFile != null) {
-            currentColorsNoAccent = Theme.getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
-        } else if (themeInfo.assetName != null) {
-            currentColorsNoAccent = Theme.getThemeFileValues(null, themeInfo.assetName, wallpaperLink);
-        } else {
-            currentColorsNoAccent = new SparseIntArray();
-        }
-
-        items.get(index).wallpaperLink = wallpaperLink[0];
-
-        if (accent != null) {
-            currentColors = currentColorsNoAccent.clone();
-            accent.fillAccentColors(currentColorsNoAccent, currentColors);
-            if (isGiftTheme() && accent.parentTheme != null && accent.parentTheme.isLight()) {
-                accent.resetAccentColorsForMyMessagesGiftThemeLight(currentColors);
-            }
-        } else {
-            currentColors = currentColorsNoAccent;
-        }
-
+        SparseIntArray currentColors = resolveColors(currentAccount, index);
         SparseIntArray fallbackKeys = Theme.getFallbackKeys();
         for (int i = 0; i < fallbackKeys.size(); i++) {
             int colorKey = fallbackKeys.keyAt(i);
@@ -495,6 +413,26 @@ public class EmojiThemes {
             }
         }
         return currentColors;
+    }
+
+    public Drawable getDefaultWallpaper(boolean dark, int phase) {
+        int index = dark ? 1 : 0;
+        Theme.ThemeInfo info = getThemeInfo(index);
+        if (Theme.matchesActiveTheme(info)) {
+            Drawable active = Theme.getCachedWallpaperNonBlocking();
+            if (active instanceof MotionBackgroundDrawable) {
+                return ((MotionBackgroundDrawable) active).copyForPreview(phase);
+            }
+            if (active instanceof ColorDrawable) return new ColorDrawable(((ColorDrawable) active).getColor());
+            if (active instanceof BitmapDrawable) {
+                Bitmap image = ((BitmapDrawable) active).getBitmap();
+                if (image != null && !image.isRecycled()) return new BitmapDrawable(image);
+            }
+        }
+        if (info == null) info = getDefaultThemeInfo(dark);
+        SparseIntArray colors = getPreviewColors(currentAccount, index);
+        Theme.BackgroundDrawableSettings settings = Theme.createBackgroundDrawable(info, colors, getWallpaperLink(index), phase, true);
+        return settings.wallpaper != null ? settings.wallpaper : new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundGray));
     }
 
     public Theme.ThemeInfo getThemeInfo(int index) {
@@ -652,14 +590,16 @@ public class EmojiThemes {
     }
 
     public static Theme.ThemeInfo getDefaultThemeInfo(boolean isDark) {
+        Theme.ThemeInfo active = Theme.getActiveTheme();
+        if (active != null && active.isDark() == isDark) return new Theme.ThemeInfo(active);
         Theme.ThemeInfo themeInfo = isDark ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
-        if (isDark != themeInfo.isDark()) {
+        if (themeInfo == null || isDark != themeInfo.isDark()) {
             SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
             String lastThemeName = isDark
                     ? preferences.getString("lastDarkTheme", "Dark Blue")
                     : preferences.getString("lastDayTheme", "Blue");
             themeInfo = Theme.getTheme(lastThemeName);
-            if (themeInfo == null) {
+            if (themeInfo == null || themeInfo.isDark() != isDark) {
                 themeInfo = Theme.getTheme(isDark ? "Dark Blue" : "Blue");
             }
         }
@@ -776,7 +716,7 @@ public class EmojiThemes {
         TLRPC.TL_chatThemeUniqueGift tlChatThemeGift;
         int settingsIndex;
         public int accentId = -1;
-        public SparseIntArray currentPreviewColors;
+        public volatile SparseIntArray currentPreviewColors;
         private String wallpaperLink;
 
         public int inBubbleColor;

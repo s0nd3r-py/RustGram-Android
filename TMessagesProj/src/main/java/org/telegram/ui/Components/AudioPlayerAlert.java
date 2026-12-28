@@ -186,6 +186,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private ActionBarMenuSubItem reverseOrderItem;
     private ImageView playButton;
     private PlayPauseDrawable playPauseDrawable;
+    private me.s0nd3r.rustgram.ui.styles.M3EWavyProgressView m3eWavyProgress;
     private FrameLayout blurredView;
     private BackupImageView bigAlbumConver;
     private ActionBarMenuItem addItem;
@@ -681,6 +682,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         seekBarView.setReportChanges(true);
         playerLayout.addView(seekBarView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38 + 6, Gravity.TOP | Gravity.LEFT, 5, 67, 5, 0));
 
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()) {
+            m3eWavyProgress = new me.s0nd3r.rustgram.ui.styles.M3EWavyProgressView(context);
+            m3eWavyProgress.setActiveColor(getThemedColor(Theme.key_player_progress));
+            m3eWavyProgress.setTrackColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_player_progress), 64));
+            m3eWavyProgress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            playerLayout.addView(m3eWavyProgress, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 20, Gravity.TOP | Gravity.LEFT, 13, 79, 13, 0));
+            seekBarView.setAlpha(0.22f);
+        }
+
         seekBarBufferSpring = new SpringAnimation(new FloatValueHolder(0))
                 .setSpring(new SpringForce()
                         .setStiffness(750f)
@@ -985,8 +995,29 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         playButton.setScaleType(ImageView.ScaleType.CENTER);
         playButton.setImageDrawable(playPauseDrawable = new PlayPauseDrawable(28));
         playPauseDrawable.setPause(!MediaController.getInstance().isMessagePaused(), false);
-        ThemeBind.colorFilter(playButton, Theme.key_player_button, resourcesProvider, PorterDuff.Mode.MULTIPLY);
-        ThemeBind.selectorBackground(playButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(24)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()) {
+            final int accent = getThemedColor(Theme.key_player_progress);
+            playButton.setBackground(new me.s0nd3r.rustgram.ui.styles.M3EMorphShapeDrawable(accent, dp(16)));
+            playButton.setColorFilter(new PorterDuffColorFilter(
+                AndroidUtilities.computePerceivedBrightness(accent) > 0.65f ? 0xFF101012 : 0xFFFFFFFF,
+                PorterDuff.Mode.MULTIPLY
+            ));
+        } else if (me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix()) {
+            final int accent = getThemedColor(Theme.key_player_progress);
+            playButton.setBackground(Theme.createCircleDrawable(dp(24), ColorUtils.setAlphaComponent(accent, 40)));
+            playButton.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.MULTIPLY));
+        } else if (me.s0nd3r.rustgram.design.InterfaceStyle.isIos()) {
+            final boolean isDarkPlayer = AndroidUtilities.computePerceivedBrightness(getThemedColor(Theme.key_player_background)) < 0.5f;
+            android.graphics.drawable.GradientDrawable glassPill = new android.graphics.drawable.GradientDrawable();
+            glassPill.setCornerRadius(dp(24));
+            glassPill.setColor(isDarkPlayer ? 0x33FFFFFF : 0x16000000);
+            glassPill.setStroke(dp(1), isDarkPlayer ? 0x44FFFFFF : 0x55FFFFFF);
+            playButton.setBackground(glassPill);
+            ThemeBind.colorFilter(playButton, Theme.key_player_button, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+        } else {
+            ThemeBind.colorFilter(playButton, Theme.key_player_button, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+            ThemeBind.selectorBackground(playButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(24)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
+        }
         bottomView.addView(playButton, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP));
         playButton.setOnClickListener(v -> {
             if (MediaController.getInstance().isDownloadingCurrentMessage()) {
@@ -2221,8 +2252,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 boolean updateRewinding = rewindingProgress >= 0 && (rewindingState == -1 || (rewindingState == 1 && MediaController.getInstance().isMessagePaused()));
                 if (updateRewinding) {
                     seekBarView.setProgress(rewindingProgress, animated);
+                    if (m3eWavyProgress != null) m3eWavyProgress.setProgress(rewindingProgress);
                 } else {
                     seekBarView.setProgress(messageObject.audioProgress, animated);
+                    if (m3eWavyProgress != null) m3eWavyProgress.setProgress(messageObject.audioProgress);
                 }
 
                 float bufferedProgress;

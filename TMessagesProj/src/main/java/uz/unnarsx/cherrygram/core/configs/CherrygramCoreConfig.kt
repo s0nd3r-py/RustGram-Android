@@ -31,7 +31,6 @@ import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import uz.unnarsx.cherrygram.camera.CameraXUtils
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.misc.Constants
 import uz.unnarsx.cherrygram.preferences.boolean
@@ -210,7 +209,6 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     fun setSignatureUnknown() {
         AndroidUtilities.runOnUIThread {
             signatureUnknown = true
-            FirebaseCrashlyticsHelper.logToCrashlytics(null, UserConfig.getInstance(UserConfig.selectedAccount).clientUserId)
         }
     }
 

@@ -1,4 +1,7 @@
 #include <jni.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include "libavformat/avio.h"
 #include "libavcodec/codec.h"
 #include "libavformat/avformat.h"
@@ -12,9 +15,24 @@ typedef struct {
     AVFormatContext *fmt_ctx;
     AVStream *video_stream;
     AVFrame *frame;
-    int frame_count;
+    int64_t frame_count;
+    int wrote_packet;
     struct SwsContext *sws_ctx;
 } EncoderContext;
+
+static int release_encoder(EncoderContext *ctx) {
+    if (!ctx) return 1;
+    int ok = 1;
+    av_frame_free(&ctx->frame);
+    avcodec_free_context(&ctx->codec_ctx);
+    if (ctx->sws_ctx) sws_freeContext(ctx->sws_ctx);
+    if (ctx->fmt_ctx) {
+        if (ctx->fmt_ctx->pb && avio_closep(&ctx->fmt_ctx->pb) < 0) ok = 0;
+        avformat_free_context(ctx->fmt_ctx);
+    }
+    free(ctx);
+    return ok;
+}
 
 JNIEXPORT jlong JNICALL Java_org_telegram_messenger_video_WebmEncoder_createEncoder(
     JNIEnv *env, jobject obj,
@@ -24,40 +42,38 @@ JNIEXPORT jlong JNICALL Java_org_telegram_messenger_video_WebmEncoder_createEnco
     jlong bitrate
 ) {
 
+    if (!outputPath_ || width <= 0 || height <= 0 || fps <= 0 || width > INT_MAX / 4 ||
+        (int64_t) width * 4 * height > INT_MAX) return 0;
     int ret;
-    const char* outputPath = (*env)->GetStringUTFChars(env, outputPath_, 0);
+    const char *outputPath = (*env)->GetStringUTFChars(env, outputPath_, NULL);
+    if (!outputPath) return 0;
+    EncoderContext *ctx = calloc(1, sizeof(*ctx));
+    if (!ctx) goto fail;
 
-    EncoderContext* ctx = (EncoderContext*) malloc(sizeof(EncoderContext));
-    if (!ctx) {
-        LOGE("vp9: failed to alloc context");
-        return (jlong)0;
-    }
-    memset(ctx, 0, sizeof(EncoderContext));
-
-    avformat_alloc_output_context2(&ctx->fmt_ctx, NULL, "matroska", outputPath);
-    if (!ctx->fmt_ctx) {
+    ret = avformat_alloc_output_context2(&ctx->fmt_ctx, NULL, "matroska", outputPath);
+    if (ret < 0 || !ctx->fmt_ctx) {
         LOGE("vp9: no context created!");
-        return (jlong)0;
+        goto fail;
     }
 
     if (!(ctx->fmt_ctx->oformat->flags & AVFMT_NOFILE)) {
         ret = avio_open(&ctx->fmt_ctx->pb, outputPath, AVIO_FLAG_WRITE);
         if (ret < 0) {
             LOGE("vp9: failed to write open file %d", ret);
-            return (jlong) 0;
+            goto fail;
         }
     }
 
     AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_VP9);
     if (!codec) {
         LOGE("vp9: no encoder found!");
-        return 0;
+        goto fail;
     }
 
     ctx->codec_ctx = avcodec_alloc_context3(codec);
     if (!ctx->codec_ctx) {
         LOGE("vp9: failed to create codec ctx");
-        return (jlong) 0;
+        goto fail;
     }
 
     ctx->codec_ctx->codec_id = AV_CODEC_ID_VP9;
@@ -82,7 +98,7 @@ JNIEXPORT jlong JNICALL Java_org_telegram_messenger_video_WebmEncoder_createEnco
     ctx->video_stream = avformat_new_stream(ctx->fmt_ctx, codec);
     if (!ctx->video_stream) {
         LOGE("vp9: failed to create stream");
-        return (jlong) 0;
+        goto fail;
     }
 
     ctx->video_stream->codecpar->codec_id = ctx->codec_ctx->codec_id;
@@ -95,19 +111,19 @@ JNIEXPORT jlong JNICALL Java_org_telegram_messenger_video_WebmEncoder_createEnco
     ret = avcodec_open2(ctx->codec_ctx, codec, NULL);
     if (ret < 0) {
         LOGE("vp9: failed to open codec %s", av_err2str(ret));
-        return (jlong) 0;
+        goto fail;
     }
 
     ctx->sws_ctx = sws_getContext(width, height, AV_PIX_FMT_RGBA, width, height, AV_PIX_FMT_YUVA420P, 0, 0, 0, 0);
     if (!ctx->sws_ctx) {
         LOGE("vp9: failed to sws_ctx");
-        return (jlong) 0;
+        goto fail;
     }
 
     ctx->frame = av_frame_alloc();
     if (!ctx->frame) {
         LOGE("vp9: failed to alloc frame");
-        return (jlong)0;
+        goto fail;
     }
 
     ctx->frame->format = ctx->codec_ctx->pix_fmt;
@@ -116,144 +132,77 @@ JNIEXPORT jlong JNICALL Java_org_telegram_messenger_video_WebmEncoder_createEnco
     ret = av_frame_get_buffer(ctx->frame, 0);
     if (ret < 0) {
         LOGE("vp9: failed to get frame buffer %d", ret);
-        return (jlong)0;
+        goto fail;
     }
 
     if (avcodec_parameters_from_context(ctx->video_stream->codecpar, ctx->codec_ctx) < 0) {
         LOGE("vp9: failed to copy codec parameters to stream");
-        return (jlong) 0;
+        goto fail;
     }
 
     ret = avformat_write_header(ctx->fmt_ctx, NULL);
     if (ret < 0) {
         LOGE("vp9: failed to write header %d", ret);
-        return (jlong) 0;
+        goto fail;
     }
 
     (*env)->ReleaseStringUTFChars(env, outputPath_, outputPath);
 
-    return (jlong)ctx;
+    return (jlong) (intptr_t) ctx;
+
+fail:
+    (*env)->ReleaseStringUTFChars(env, outputPath_, outputPath);
+    release_encoder(ctx);
+    return 0;
+}
+
+// Once a flush has been accepted, the only successful terminator is AVERROR_EOF.
+static int drain_packets(EncoderContext *ctx, int flushing) {
+    AVPacket packet = {0};
+    av_init_packet(&packet);
+    for (;;) {
+        int ret = avcodec_receive_packet(ctx->codec_ctx, &packet);
+        if (ret == AVERROR(EAGAIN)) return !flushing;
+        if (ret == AVERROR_EOF) return flushing;
+        if (ret < 0) return 0;
+
+        av_packet_rescale_ts(&packet, ctx->codec_ctx->time_base, ctx->video_stream->time_base);
+        packet.stream_index = ctx->video_stream->index;
+        ret = av_interleaved_write_frame(ctx->fmt_ctx, &packet);
+        av_packet_unref(&packet);
+        if (ret < 0) return 0;
+        ctx->wrote_packet = 1;
+    }
 }
 
 JNIEXPORT jboolean JNICALL Java_org_telegram_messenger_video_WebmEncoder_writeFrame(
-    JNIEnv *env, jobject obj,
-    jlong ptr,
-    jobject argbPixels,
-    jint width, jint height
+    JNIEnv *env, jobject obj, jlong ptr, jobject argbPixels, jint width, jint height, jint stride
 ) {
-    EncoderContext *ctx = (EncoderContext *) ptr;
-
-    uint8_t *pixels = (*env)->GetDirectBufferAddress(env, argbPixels);
-
-    if (!ctx || !pixels) {
-        LOGE("vp9: no ctx or no pixels");
+    EncoderContext *ctx = (EncoderContext *) (intptr_t) ptr;
+    if (!ctx || !argbPixels || width != ctx->codec_ctx->width || height != ctx->codec_ctx->height ||
+            stride < width * 4 || (*env)->GetDirectBufferCapacity(env, argbPixels) < (jlong) stride * height) {
         return JNI_FALSE;
     }
+    const uint8_t *pixels = (*env)->GetDirectBufferAddress(env, argbPixels);
+    if (!pixels || av_frame_make_writable(ctx->frame) < 0) return JNI_FALSE;
 
-    int ret;
-    AVPacket pkt;
-    av_init_packet(&pkt);
-    pkt.data = NULL;
-    pkt.size = 0;
-
-    ret = av_frame_make_writable(ctx->frame);
-    if (ret < 0) {
-        LOGE("vp9: failed to make writable %d", ret);
-        return JNI_FALSE;
-    }
-
-    const uint8_t* srcSlice[1] = { pixels };
-    int srcStride[1] = { 4 * width };
-    sws_scale(ctx->sws_ctx, srcSlice, srcStride, 0, ctx->codec_ctx->height, ctx->frame->data, ctx->frame->linesize);
+    const uint8_t *srcSlice[4] = { pixels };
+    int srcStride[4] = { stride };
+    int rows = sws_scale(ctx->sws_ctx, srcSlice, srcStride, 0, height, ctx->frame->data, ctx->frame->linesize);
+    if (rows != height) return JNI_FALSE;
 
     ctx->frame->pts = ctx->frame_count++;
-
-    ret = avcodec_send_frame(ctx->codec_ctx, ctx->frame);
-    if (ret < 0) {
-        LOGE("vp9: failed to send packet %d", ret);
-        return JNI_FALSE;
-    }
-
-    while (ret >= 0) {
-        ret = avcodec_receive_packet(ctx->codec_ctx, &pkt);
-        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-            break;
-        } else if (ret < 0) {
-            LOGE("vp9: failed to receive packet %d", ret);
-            return JNI_FALSE;
-        }
-
-        av_packet_rescale_ts(&pkt, ctx->codec_ctx->time_base, ctx->video_stream->time_base);
-        pkt.stream_index = ctx->video_stream->index;
-
-        ret = av_interleaved_write_frame(ctx->fmt_ctx, &pkt);
-        if (ret < 0) {
-            LOGE("vp9: failed to av_interleaved_write_frame %d", ret);
-        }
-        av_packet_unref(&pkt);
-    }
-
-    return JNI_TRUE;
+    if (avcodec_send_frame(ctx->codec_ctx, ctx->frame) < 0) return JNI_FALSE;
+    return drain_packets(ctx, 0) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT void JNICALL Java_org_telegram_messenger_video_WebmEncoder_stop(
-    JNIEnv *env, jobject obj,
-    jlong ptr
+JNIEXPORT jboolean JNICALL Java_org_telegram_messenger_video_WebmEncoder_finishEncoder(
+    JNIEnv *env, jobject obj, jlong ptr, jboolean commit
 ) {
-    EncoderContext *ctx = (EncoderContext *) ptr;
-    if (!ctx || !ctx->fmt_ctx) {
-        return;
-    }
-
-    int ret;
-    ret = avcodec_send_frame(ctx->codec_ctx, NULL);
-    if (ret < 0) {
-        LOGE("vp9: failed to avcodec_send_frame %d", ret);
-    }
-    AVPacket pkt;
-    av_init_packet(&pkt);
-    pkt.data = NULL;
-    pkt.size = 0;
-
-    while (1) {
-        ret = avcodec_receive_packet(ctx->codec_ctx, &pkt);
-        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-            break;
-        } else if (ret < 0) {
-            LOGE("vp9: failed to receive packet %d", ret);
-            return;
-        }
-
-        av_packet_rescale_ts(&pkt, ctx->codec_ctx->time_base, ctx->video_stream->time_base);
-        pkt.stream_index = ctx->video_stream->index;
-
-        ret = av_interleaved_write_frame(ctx->fmt_ctx, &pkt);
-        if (ret < 0) {
-            LOGE("vp9: failed to av_interleaved_write_frame %d", ret);
-        }
-        av_packet_unref(&pkt);
-    }
-
-    ret = av_write_trailer(ctx->fmt_ctx);
-    if (ret < 0) {
-        LOGE("vp9: failed to av_write_trailer %d", ret);
-    }
-
-    if (ctx->frame) {
-        av_frame_free(&ctx->frame);
-    }
-    if (ctx->codec_ctx) {
-        avcodec_free_context(&ctx->codec_ctx);
-    }
-    if (ctx->sws_ctx) {
-        sws_freeContext(ctx->sws_ctx);
-    }
-    if (ctx->fmt_ctx) {
-        if (!(ctx->fmt_ctx->oformat->flags & AVFMT_NOFILE)) {
-            avio_closep(&ctx->fmt_ctx->pb);
-        }
-        avformat_free_context(ctx->fmt_ctx);
-    }
-
-    free(ctx);
+    EncoderContext *ctx = (EncoderContext *) (intptr_t) ptr;
+    if (!ctx) return JNI_FALSE;
+    int ok = commit && avcodec_send_frame(ctx->codec_ctx, NULL) >= 0 &&
+        drain_packets(ctx, 1) && ctx->wrote_packet && av_write_trailer(ctx->fmt_ctx) >= 0;
+    if (!release_encoder(ctx)) ok = 0;
+    return ok ? JNI_TRUE : JNI_FALSE;
 }

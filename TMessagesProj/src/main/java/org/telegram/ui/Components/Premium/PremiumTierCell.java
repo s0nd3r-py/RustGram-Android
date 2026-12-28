@@ -4,12 +4,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
-import android.graphics.Shader;
-import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -19,8 +15,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.BillingController;
-import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.GenericProvider;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -43,22 +37,6 @@ public class PremiumTierCell extends ViewGroup {
 
     protected PremiumPreviewFragment.SubscriptionTier tier;
     protected TextView discountView;
-
-    private int colorKey1 = Theme.key_windowBackgroundWhite;
-    private int colorKey2 = Theme.key_windowBackgroundGray;
-    private int gradientWidth;
-    private LinearGradient gradient;
-    private Paint paint = new Paint();
-    private PremiumTierCell globalGradientView;
-    private int color0;
-    private int color1;
-    private Matrix matrix = new Matrix();
-    private long lastUpdateTime;
-    private int totalTranslation;
-    private float parentXOffset;
-    private int parentWidth, parentHeight;
-
-    private boolean isDrawingGradient;
 
     private boolean hasDivider;
 
@@ -130,14 +108,6 @@ public class PremiumTierCell extends ViewGroup {
         }
     }
 
-    public void setParentXOffset(float parentXOffset) {
-        this.parentXOffset = parentXOffset;
-    }
-
-    public void setGlobalGradientView(PremiumTierCell globalGradientView) {
-        this.globalGradientView = globalGradientView;
-    }
-
     public void setProgressDelegate(CheckBoxBase.ProgressDelegate delegate) {
         checkBox.setProgressDelegate(delegate);
     }
@@ -171,34 +141,6 @@ public class PremiumTierCell extends ViewGroup {
 
         AndroidUtilities.rectTmp2.set(AndroidUtilities.dp(leftPaddingToCheckboxDp + leftPaddingToTextDp) + checkBox.getMeasuredWidth() + (pricePerYearStrikeView.getVisibility() == VISIBLE ? pricePerYearStrikeView.getMeasuredWidth() + AndroidUtilities.dp(6) : 0) + getPaddingLeft(), getMeasuredHeight() - pricePerYearView.getMeasuredHeight() - getPaddingBottom(), 0, 0);
         checkRtlAndLayout(pricePerYearView);
-    }
-
-    @Override
-    protected void dispatchDraw(Canvas canvas) {
-        if (isDrawingGradient) {
-            Paint paint = this.paint;
-            if (globalGradientView != null) {
-                paint = globalGradientView.paint;
-            }
-
-            drawChild(canvas, checkBox, getDrawingTime());
-
-            updateColors();
-            updateGradient();
-
-            AndroidUtilities.rectTmp.set(pricePerMonthView.getLeft(), pricePerMonthView.getTop() + AndroidUtilities.dp(4), pricePerMonthView.getRight(), pricePerMonthView.getBottom() - AndroidUtilities.dp(4));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(8), AndroidUtilities.dp(8), paint);
-
-            AndroidUtilities.rectTmp.set(pricePerYearStrikeView.getLeft(), pricePerYearStrikeView.getTop() + AndroidUtilities.dp(3), pricePerYearStrikeView.getRight(), pricePerYearStrikeView.getBottom() - AndroidUtilities.dp(3));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(8), AndroidUtilities.dp(8), paint);
-
-            AndroidUtilities.rectTmp.set(titleView.getLeft(), titleView.getTop() + AndroidUtilities.dp(4), titleView.getRight(), titleView.getBottom() - AndroidUtilities.dp(4));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(8), AndroidUtilities.dp(8), paint);
-
-            invalidate();
-        } else {
-            super.dispatchDraw(canvas);
-        }
     }
 
     private void checkRtlAndLayout(View v) {
@@ -266,100 +208,27 @@ public class PremiumTierCell extends ViewGroup {
             case 1:
                 titleView.setText(LocaleController.getString(R.string.PremiumTierMonthly));
                 break;
-            case 1390:
-                titleView.setText(LocaleController.getString(R.string.CG_SafeStars_buy));
-                break;
         }
 
-        isDrawingGradient = !BuildVars.useInvoiceBilling() && (!BillingController.getInstance().isReady() || tier.getOfferDetails() == null);
-        if (!isDrawingGradient) {
-            if (tier.getDiscount() <= 0 && !tier.isSafeStars) {
-                discountView.setVisibility(GONE);
-                pricePerYearStrikeView.setVisibility(GONE);
-                pricePerYearView.setVisibility(GONE);
-            } else {
-                if (tier.isSafeStars) {
-                    discountView.setText("RUB & Crypto");
-                } else {
-                    discountView.setText(LocaleController.formatString(R.string.GiftPremiumOptionDiscount, tier.getDiscount()));
-                }
-                discountView.setVisibility(VISIBLE);
-                pricePerYearStrikeView.setVisibility(VISIBLE);
-                pricePerYearView.setVisibility(VISIBLE);
-            }
-            if (tier.isSafeStars) {
-                pricePerYearView.setText(LocaleController.getString(R.string.CG_SafeStars_Desc));
-                pricePerYearStrikeView.setVisibility(GONE);
-                pricePerMonthView.setVisibility(GONE);
-            } else {
-                pricePerYearStrikeView.setText(tier.getFormattedPricePerYearRegular());
-                pricePerYearView.setText(LocaleController.formatString(R.string.PricePerYear, tier.getFormattedPricePerYear()));
-                pricePerMonthView.setText(LocaleController.formatString(R.string.PricePerMonthMe, tier.getFormattedPricePerMonth()));
-            }
-
-            if (tier.subscriptionOption.current) {
-                pricePerYearView.setVisibility(VISIBLE);
-                pricePerYearView.setText(LocaleController.getString(R.string.YourCurrentPlan));
-            }
+        if (tier.getDiscount() <= 0) {
+            discountView.setVisibility(GONE);
+            pricePerYearStrikeView.setVisibility(GONE);
+            pricePerYearView.setVisibility(GONE);
         } else {
-            discountView.setText(LocaleController.formatString(R.string.GiftPremiumOptionDiscount, 10));
+            discountView.setText(LocaleController.formatString(R.string.GiftPremiumOptionDiscount, tier.getDiscount()));
             discountView.setVisibility(VISIBLE);
             pricePerYearStrikeView.setVisibility(VISIBLE);
             pricePerYearView.setVisibility(VISIBLE);
-            pricePerYearStrikeView.setText("USD00.00");
-            pricePerYearView.setText(LocaleController.formatString(R.string.PricePerYear, 1000));
-            pricePerMonthView.setText(LocaleController.formatString(R.string.PricePerMonthMe, 100));
+        }
+        pricePerYearStrikeView.setText(tier.getFormattedPricePerYearRegular());
+        pricePerYearView.setText(LocaleController.formatString(R.string.PricePerYear, tier.getFormattedPricePerYear()));
+        pricePerMonthView.setText(LocaleController.formatString(R.string.PricePerMonthMe, tier.getFormattedPricePerMonth()));
+
+        if (tier.subscriptionOption.current) {
+            pricePerYearView.setVisibility(VISIBLE);
+            pricePerYearView.setText(LocaleController.getString(R.string.YourCurrentPlan));
         }
 
         requestLayout();
-    }
-
-    public void updateGradient() {
-        if (globalGradientView != null) {
-            globalGradientView.updateGradient();
-            return;
-        }
-        long newUpdateTime = SystemClock.elapsedRealtime();
-        long dt = Math.abs(lastUpdateTime - newUpdateTime);
-        if (dt > 17) {
-            dt = 16;
-        }
-        if (dt < 4) {
-            dt = 0;
-        }
-        int width = parentWidth;
-        if (width == 0) {
-            width = getMeasuredWidth();
-        }
-        lastUpdateTime = newUpdateTime;
-        totalTranslation += dt * width / 400.0f;
-        if (totalTranslation >= width * 4) {
-            totalTranslation = -gradientWidth * 2;
-        }
-        matrix.setTranslate(totalTranslation + parentXOffset, 0);
-        if (gradient != null) {
-            gradient.setLocalMatrix(matrix);
-        }
-    }
-
-    public void setParentSize(int parentWidth, int parentHeight, float parentXOffset) {
-        this.parentWidth = parentWidth;
-        this.parentHeight = parentHeight;
-        this.parentXOffset = parentXOffset;
-    }
-
-    public void updateColors() {
-        if (globalGradientView != null) {
-            globalGradientView.updateColors();
-            return;
-        }
-        int color0 = Theme.getColor(colorKey1);
-        int color1 = Theme.getColor(colorKey2);
-        if (this.color1 != color1 || this.color0 != color0) {
-            this.color0 = color0;
-            this.color1 = color1;
-            gradient = new LinearGradient(0, 0, gradientWidth = AndroidUtilities.dp(200), 0, new int[]{color1, color0, color0, color1}, new float[]{0.0f, 0.4f, 0.6f, 1f}, Shader.TileMode.CLAMP);
-            paint.setShader(gradient);
-        }
     }
 }

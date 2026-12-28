@@ -43,6 +43,7 @@ public class ShutterButton extends View {
     private DecelerateInterpolator interpolator = new DecelerateInterpolator();
     private Paint whitePaint;
     private Paint redPaint;
+    private final RectF blockRect = new RectF();
     private ShutterButtonDelegate delegate;
     private State state;
     private boolean pressed;
@@ -159,9 +160,8 @@ public class ShutterButton extends View {
                 int blockW = Math.round(getMeasuredWidth() * 0.2f * redProgress);
                 int xBlock = cx - (blockW >> 1);
                 int yBlock = cy - (blockW >> 1);
-                @SuppressLint("DrawAllocation")
-                RectF rectF = new RectF(xBlock, yBlock, xBlock + blockW, yBlock + blockW);
-                canvas.drawRoundRect(rectF, blockW * 0.2f, blockW * 0.2f, whitePaint);
+                blockRect.set(xBlock, yBlock, xBlock + blockW, yBlock + blockW);
+                canvas.drawRoundRect(blockRect, blockW * 0.2f, blockW * 0.2f, whitePaint);
             } else if (redProgress != 0) {
                 canvas.drawCircle(cx, cy, AndroidUtilities.dp(26.5f) * scale, redPaint);
             }

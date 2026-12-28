@@ -1,5 +1,11 @@
 package me.s0nd3r.rustgram.design
 
+import me.s0nd3r.rustgram.plugins.IconPacks
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+
 import android.content.Context
 import android.os.Build
 import androidx.core.view.WindowCompat
@@ -137,43 +143,43 @@ internal fun materialColors(context: Context, dark: Boolean, dynamic: Boolean): 
         return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
     return if (dark) darkColorScheme(
-        primary = Color(0xff7ddbbf), onPrimary = Color(0xff00382d),
-        primaryContainer = Color(0xff005140), onPrimaryContainer = Color(0xffb2f1dd),
-        secondary = Color(0xffb4ccc2), onSecondary = Color(0xff20362e),
-        secondaryContainer = Color(0xff354b43), onSecondaryContainer = Color(0xffd0e8dd),
-        tertiary = Color(0xffa4cddf), onTertiary = Color(0xff033543),
-        tertiaryContainer = Color(0xff244b5a), onTertiaryContainer = Color(0xffbfe9fb),
+        primary = Color(0xfff48444), onPrimary = Color(0xff000000),
+        primaryContainer = Color(0xff9c3e10), onPrimaryContainer = Color(0xffffffff),
+        secondary = Color(0xffd7a88e), onSecondary = Color(0xff2c160a),
+        secondaryContainer = Color(0xff3a2419), onSecondaryContainer = Color(0xfffce8da),
+        tertiary = Color(0xffffb58a), onTertiary = Color(0xff3b1905),
+        tertiaryContainer = Color(0xff5a280b), onTertiaryContainer = Color(0xffffdcc7),
         error = Color(0xffffb4ab), onError = Color(0xff690005),
         errorContainer = Color(0xff93000a), onErrorContainer = Color(0xffffdad6),
-        background = Color(0xff0f1512), onBackground = Color(0xffdee4df),
-        surface = Color(0xff0f1512), onSurface = Color(0xffdee4df),
-        surfaceTint = Color(0xff7ddbbf), surfaceVariant = Color(0xff3f4944),
-        surfaceDim = Color(0xff0f1512), surfaceBright = Color(0xff353b38),
-        surfaceContainerLowest = Color(0xff0a100d), surfaceContainerLow = Color(0xff171d1a),
-        surfaceContainer = Color(0xff1b211e), surfaceContainerHigh = Color(0xff252b28),
-        surfaceContainerHighest = Color(0xff303633), onSurfaceVariant = Color(0xffbec9c2),
-        outline = Color(0xff89938d), outlineVariant = Color(0xff3f4944),
-        inverseSurface = Color(0xffdee4df), inverseOnSurface = Color(0xff2b322e),
-        inversePrimary = Color(0xff006b58), scrim = Color.Black
+        background = Color(0xff000000), onBackground = Color(0xffffffff),
+        surface = Color(0xff000000), onSurface = Color(0xffffffff),
+        surfaceTint = Color(0xfff48444), surfaceVariant = Color(0xff2a2a30),
+        surfaceDim = Color(0xff000000), surfaceBright = Color(0xff232328),
+        surfaceContainerLowest = Color(0xff000000), surfaceContainerLow = Color(0xff0b0b0e),
+        surfaceContainer = Color(0xff17171b), surfaceContainerHigh = Color(0xff1e1e23),
+        surfaceContainerHighest = Color(0xff2a2a30), onSurfaceVariant = Color(0xff9a9aa0),
+        outline = Color(0xff52525c), outlineVariant = Color(0xff2a2a30),
+        inverseSurface = Color(0xffe8e8ec), inverseOnSurface = Color(0xff17171b),
+        inversePrimary = Color(0xffa84412), scrim = Color.Black
     ) else lightColorScheme(
-        primary = Color(0xff006b58), onPrimary = Color.White,
-        primaryContainer = Color(0xffb2f1dd), onPrimaryContainer = Color(0xff002119),
-        secondary = Color(0xff4d635b), onSecondary = Color.White,
-        secondaryContainer = Color(0xffd0e8dd), onSecondaryContainer = Color(0xff092019),
-        tertiary = Color(0xff3d6373), onTertiary = Color.White,
-        tertiaryContainer = Color(0xffbfe9fb), onTertiaryContainer = Color(0xff001f29),
-        error = Color(0xffba1a1a), onError = Color.White,
-        errorContainer = Color(0xffffdad6), onErrorContainer = Color(0xff410002),
-        background = Color(0xfff5fbf7), onBackground = Color(0xff171d1a),
-        surface = Color(0xfff5fbf7), onSurface = Color(0xff171d1a),
-        surfaceTint = Color(0xff006b58), surfaceVariant = Color(0xffdee4df),
-        surfaceDim = Color(0xffd5dcd7), surfaceBright = Color(0xfff5fbf7),
-        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xffeff5f1),
-        surfaceContainer = Color(0xffe9efeb), surfaceContainerHigh = Color(0xffe3eae5),
-        surfaceContainerHighest = Color(0xffdee4df), onSurfaceVariant = Color(0xff3f4944),
-        outline = Color(0xff6f7973), outlineVariant = Color(0xffbec9c2),
-        inverseSurface = Color(0xff2b322e), inverseOnSurface = Color(0xffedf3ef),
-        inversePrimary = Color(0xff7ddbbf), scrim = Color.Black
+        primary = Color(0xff0969da), onPrimary = Color.White,
+        primaryContainer = Color(0xffddeeff), onPrimaryContainer = Color(0xff1f2328),
+        secondary = Color(0xff57606a), onSecondary = Color.White,
+        secondaryContainer = Color(0xffeaf2fb), onSecondaryContainer = Color(0xff1f2328),
+        tertiary = Color(0xff0550ae), onTertiary = Color.White,
+        tertiaryContainer = Color(0xffddf4ff), onTertiaryContainer = Color(0xff0a3069),
+        error = Color(0xffcf222e), onError = Color.White,
+        errorContainer = Color(0xffffebe9), onErrorContainer = Color(0xff82071e),
+        background = Color(0xfff0f3f6), onBackground = Color(0xff1f2328),
+        surface = Color(0xfff0f3f6), onSurface = Color(0xff1f2328),
+        surfaceTint = Color(0xff0969da), surfaceVariant = Color(0xffeef1f4),
+        surfaceDim = Color(0xffd0d7de), surfaceBright = Color(0xffffffff),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xfff6f8fa),
+        surfaceContainer = Color(0xffffffff), surfaceContainerHigh = Color(0xfff6f8fa),
+        surfaceContainerHighest = Color(0xffeef1f4), onSurfaceVariant = Color(0xff57606a),
+        outline = Color(0xff8c959f), outlineVariant = Color(0xffd0d7de),
+        inverseSurface = Color(0xff1f2328), inverseOnSurface = Color(0xfff6f8fa),
+        inversePrimary = Color(0xff54aeff), scrim = Color.Black
     )
 }
 
@@ -233,7 +239,9 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
                 title1 = defaults.title1.withFamily(), title2 = defaults.title2.withFamily(),
                 title3 = defaults.title3.withFamily(), title4 = defaults.title4.withFamily())
         }
-        MiuixTheme(colors = base, textStyles = typography, content = content)
+        MiuixTheme(colors = base, textStyles = typography) {
+            CompositionLocalProvider(LocalTextStyle provides typography.main, content = content)
+        }
     } else if (style == MATERIAL_STYLE) {
         val typography = remember(materialFamily) {
             MaterialExpressiveTokens.typography(materialFamily ?: FontFamily.SansSerif)
@@ -241,7 +249,28 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
         MaterialTheme(colorScheme = requireNotNull(colors), typography = typography,
             shapes = MaterialExpressiveTokens.shapes, content = content)
     } else {
-        MaterialTheme(colorScheme = requireNotNull(colors), typography = rustType, shapes = rustShapes, content = content)
+        val typography = remember(materialFamily) {
+            if (materialFamily == null) return@remember rustType
+            fun TextStyle.withFamily() = copy(fontFamily = materialFamily)
+            rustType.copy(
+                displayLarge = rustType.displayLarge.withFamily(),
+                displayMedium = rustType.displayMedium.withFamily(),
+                displaySmall = rustType.displaySmall.withFamily(),
+                headlineLarge = rustType.headlineLarge.withFamily(),
+                headlineMedium = rustType.headlineMedium.withFamily(),
+                headlineSmall = rustType.headlineSmall.withFamily(),
+                titleLarge = rustType.titleLarge.withFamily(),
+                titleMedium = rustType.titleMedium.withFamily(),
+                titleSmall = rustType.titleSmall.withFamily(),
+                bodyLarge = rustType.bodyLarge.withFamily(),
+                bodyMedium = rustType.bodyMedium.withFamily(),
+                bodySmall = rustType.bodySmall.withFamily(),
+                labelLarge = rustType.labelLarge.withFamily(),
+                labelMedium = rustType.labelMedium.withFamily(),
+                labelSmall = rustType.labelSmall.withFamily()
+            )
+        }
+        MaterialTheme(colorScheme = requireNotNull(colors), typography = typography, shapes = rustShapes, content = content)
     }
 }
 
@@ -256,7 +285,10 @@ internal fun DestinationIcon(icon: ImageVector, description: String?, modifier: 
                               miuix: Boolean = false) {
     if (LocalDestinationContent.current?.invoke(icon, modifier) == true) return
     val resource = LocalDestinationIconResource.current(icon)
-    if (resource != null) {
+    val custom = resource?.let { IconPacks.bitmap(it) }
+    if (custom != null) {
+        Icon(remember(custom) { BitmapPainter(custom.asImageBitmap()) }, description, modifier, tint = tint)
+    } else if (resource != null && !IconPacks.hasCustom) {
         Icon(painterResource(resource), description, modifier, tint = tint)
     } else if (miuix) {
         MiIcon(icon, description, modifier, tint = tint)
@@ -271,147 +303,113 @@ internal fun String.destinationBadge(): String = if (count { it.isDigit() } > 2)
 @Composable
 internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badges: Map<Int, String>,
                                  click: (Int) -> Unit, hold: (Int) -> Unit, chrome: Color? = null,
-                                 pressedIndex: Int = -1, labels: Boolean = true) {
+                                 pressedIndex: Int = -1, labels: Boolean = true, dynamic: Boolean = false) {
     val colors = MiuixTheme.colorScheme
     val surface = chrome ?: colors.surface
     val isDark = surface.luminance() < 0.5f
-    val capsuleFill = remember(surface, isDark) {
-        surface.copy(alpha = if (isDark) 0.78f else 0.86f)
+    if (entries.isEmpty()) return
+    val density = LocalDensity.current
+    val labelSize = with(density) {
+        (if (fontScale >= 1.6f) MiuixTokens.GLASS_LABEL_LARGE else MiuixTokens.GLASS_LABEL).dp.toSp()
     }
-    val capsuleBorder = remember(isDark) {
-        if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.65f)
-    }
-    val pillActiveFill = remember(isDark) {
-        if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
-    }
-    val capsuleShape = remember { RoundedCornerShape(32.dp) }
-    val itemPillShape = remember { RoundedCornerShape(28.dp) }
-    val ink = colors.onSurfaceContainer.readableOn(surface)
-    val direction = LocalLayoutDirection.current
-    // Floating frosted capsule navigation bar aligned with compose-miuix-ui/miuix.
-    // MainTabsLayout uses physical-left slots; keep LTR slot ordering while preserving locale label direction.
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
+    val ink = colors.onBackground.readableOn(surface)
+    val selectedInk = if (dynamic) colors.primary.readableOn(surface) else ink
+    val labelStyle = MiuixTheme.textStyles.footnote2.copy(fontSize = labelSize)
+    val selectedSlot = selected.coerceIn(entries.indices)
+    val movingRight = remember { androidx.compose.runtime.mutableIntStateOf(selectedSlot) }
+    val towardEnd = remember(selectedSlot) { selectedSlot >= movingRight.intValue }
+    androidx.compose.runtime.SideEffect { movingRight.intValue = selectedSlot }
+    // The leading edge reaches the destination before the trailing edge.
+    val start by animateFloatAsState(selectedSlot.toFloat(),
+        spring(dampingRatio = if (towardEnd) 0.75f else 0.7f,
+            stiffness = if (towardEnd) 157.914f else 246.74f), label = "miuix_tab_start")
+    val end by animateFloatAsState(selectedSlot + 1f,
+        spring(dampingRatio = if (towardEnd) 0.7f else 0.75f,
+            stiffness = if (towardEnd) 246.74f else 157.914f), label = "miuix_tab_end")
+    val indicator by animateColorAsState(
+        (if (dynamic) colors.primary else if (isDark) Color.White else Color.Black).copy(alpha = when {
+            pressedIndex == selectedSlot -> if (isDark) 0.26f else 0.16f
+            else -> if (isDark) 0.12f else 0.06f
+        }), label = "miuix_indicator")
+    // The Android host owns safe insets, corner clearance and the captured backdrop.
+    Row(
+        Modifier.fillMaxWidth().clip(CircleShape)
+            .background(if (chrome == null) surface else Color.Transparent)
+            .drawBehind {
+                if (selected !in entries.indices) return@drawBehind
+                val padding = MiuixTokens.GLASS_BAR_PADDING.dp.toPx()
+                val extra = MiuixTokens.GLASS_INDICATOR_OVERHANG.dp.toPx()
+                val inset = MiuixTokens.GLASS_INDICATOR_INSET.dp.toPx()
+                val slot = (size.width - 2f * padding) / entries.size
+                val left = padding + start * slot - extra
+                val right = padding + end * slot + extra
+                val height = size.height - 2f * inset
+                if (right > left && height > 0f) {
+                    val x = if (layoutDirection == LayoutDirection.Rtl) size.width - right else left
+                    drawRoundRect(indicator, androidx.compose.ui.geometry.Offset(x, inset),
+                        androidx.compose.ui.geometry.Size(right - left, height),
+                        androidx.compose.ui.geometry.CornerRadius(height / 2f))
+                }
+            }
+            .padding(horizontal = MiuixTokens.GLASS_BAR_PADDING.dp)
+            .selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .clip(capsuleShape)
-                    .background(capsuleFill, capsuleShape)
-                    .border(0.75.dp, capsuleBorder, capsuleShape)
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                entries.forEachIndexed { index, item ->
-                    val active = selected == index
-                    val badge = badges[index]?.takeIf { it.isNotBlank() }
-                    val source = remember { MutableInteractionSource() }
-                    val composePressed by source.collectIsPressedAsState()
-                    val pressed = pressedIndex == index || composePressed
-                    val pillColor by animateColorAsState(
-                        targetValue = when {
-                            active -> pillActiveFill
-                            pressed -> pillActiveFill.copy(alpha = pillActiveFill.alpha * 0.55f)
-                            else -> Color.Transparent
-                        },
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "miuix_tab_pill"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = when {
-                            pressed -> 0.90f
-                            active -> 1.04f
-                            else -> 0.96f
-                        },
-                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
-                        label = "miuix_tab_scale"
-                    )
-                    val tint = ink.copy(
-                        alpha = ink.alpha * when {
-                            pressed && active -> MiuixTokens.SELECTED_PRESSED_ALPHA
-                            pressed -> MiuixTokens.UNSELECTED_PRESSED_ALPHA
-                            active -> 1f
-                            else -> 0.62f
-                        }
-                    )
-                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(itemPillShape)
-                                .background(pillColor, itemPillShape)
-                                .semantics {
-                                    contentDescription = item.label
-                                    this.selected = active
-                                    if (badge != null) stateDescription = badge
-                                }
-                                .combinedClickable(
-                                    interactionSource = source,
-                                    indication = null,
-                                    role = Role.Tab,
-                                    onLongClick = { hold(index) },
-                                    onClick = { click(index) }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                                    .clearAndSetSemantics { },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                DestinationIcon(
-                                    item.icon,
-                                    null,
-                                    Modifier.size(24.dp),
-                                    tint = tint,
-                                    miuix = true
-                                )
-                                if (labels) {
-                                    Spacer(Modifier.height(2.dp))
-                                    MiText(
-                                        item.label,
-                                        Modifier.padding(horizontal = 2.dp).heightIn(max = 16.dp),
-                                        color = tint,
-                                        autoSize = TextAutoSize.StepBased(9.sp, 11.sp, 0.5.sp),
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        lineHeight = 1.2.em,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (badge != null) {
-                                MiText(
-                                    badge.destinationBadge(),
-                                    Modifier
-                                        .align(Alignment.TopCenter)
-                                        .offset(12.dp, if (labels) 2.dp else 4.dp)
-                                        .clearAndSetSemantics { }
-                                        .background(colors.error, CircleShape)
-                                        .widthIn(min = 17.dp)
-                                        .heightIn(max = 18.dp)
-                                        .padding(horizontal = 4.dp),
-                                    color = colors.onError,
-                                    autoSize = TextAutoSize.StepBased(8.sp, 10.sp),
-                                    lineHeight = 1.4.em,
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
+        entries.forEachIndexed { index, item ->
+            val active = selected == index
+            val badge = badges[index]?.takeIf { it.isNotBlank() }
+            val source = remember { MutableInteractionSource() }
+            val composePressed by source.collectIsPressedAsState()
+            val pressed = pressedIndex == index || composePressed
+            val contentColor = if (active) selectedInk else ink
+            val tint by animateColorAsState(contentColor.copy(alpha = if (pressed) 0.6f else contentColor.alpha),
+                label = "miuix_tab_tint")
+            Box(
+                Modifier.weight(1f).heightIn(min = MiuixTokens.GLASS_BAR_MIN_HEIGHT.dp)
+                    .semantics {
+                        contentDescription = item.label
+                        this.selected = active
+                        if (badge != null) stateDescription = badge
                     }
+                    .combinedClickable(
+                        interactionSource = source, indication = null, role = Role.Tab,
+                        onLongClick = { hold(index) }, onClick = { click(index) }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = MiuixTokens.GLASS_ITEM_PADDING.dp,
+                        vertical = MiuixTokens.GLASS_BAR_VERTICAL_PADDING.dp)
+                        .clearAndSetSemantics { },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    DestinationIcon(item.icon, null, Modifier.size(MiuixTokens.GLASS_ICON.dp),
+                        tint = tint, miuix = true)
+                    if (labels) {
+                        MiText(item.label, color = tint, style = labelStyle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (badge != null) {
+                    MiText(
+                        badge.destinationBadge(),
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(12.dp, if (labels) 2.dp else 4.dp)
+                            .clearAndSetSemantics { }
+                            .background(colors.error, CircleShape)
+                            .widthIn(min = 17.dp)
+                            .heightIn(max = 18.dp)
+                            .padding(horizontal = 4.dp),
+                        color = colors.onError,
+                        autoSize = TextAutoSize.StepBased(8.sp, 10.sp),
+                        lineHeight = 1.4.em,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -475,8 +473,8 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
             if (pressed) MaterialExpressiveTokens.MEDIUM.dp else MaterialExpressiveTokens.LARGE_INCREASED.dp,
             MaterialExpressiveTokens.spatial(), label = "Compose corner")
         FloatingActionButton(onClick = click, interactionSource = source, shape = RoundedCornerShape(radius),
-            modifier = Modifier.size(MaterialExpressiveTokens.TOUCH.dp),
-            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            modifier = Modifier.size(56.dp),
+            elevation = FloatingActionButtonDefaults.elevation(2.dp, 4.dp, 2.dp, 3.dp),
             containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer.readableOn(colors.primaryContainer)) {
             Icon(Icons.Default.Edit, label, Modifier.size(MaterialExpressiveTokens.ICON.dp))
         }
@@ -506,7 +504,7 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium,
                 color = if (enabled) colors.onSurface.readableOn(colors.surfaceContainer) else disabled) },
-            supportingContent = summary?.let { { Text(it, style = MaterialTheme.typography.bodyMedium,
+            supportingContent = summary?.let { { Text(it, modifier = Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium,
                 color = if (enabled) colors.onSurfaceVariant.readableOn(colors.surfaceContainer) else disabled) } },
             trailingContent = {
                 Switch(checked = checked, enabled = enabled, onCheckedChange = null,
@@ -714,7 +712,16 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = MaterialExpressiveTokens.GUTTER.dp)) {
                     choices()
                 }
-                Box(Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 8.dp)) { cancelAction() }
+                val navDensity = androidx.compose.ui.platform.LocalDensity.current
+                val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(navDensity)
+                val navFallbackDp = if (navBottom > 0) 0.dp else with(navDensity) {
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    val rootBottom = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    val raw = if (rootBottom > 0) rootBottom else org.telegram.messenger.AndroidUtilities.navigationBarHeight
+                    maxOf(0, raw).toDp()
+                }
+                Box(Modifier.align(Alignment.End).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = navFallbackDp + 4.dp)) { cancelAction() }
             }
         } else {
             AlertDialog(onDismissRequest = dismiss, title = heading, text = choices,

@@ -81,7 +81,7 @@ public class PickerBottomLayoutViewer extends FrameLayout {
             }
         } else {
             doneButtonBadgeTextView.setVisibility(View.VISIBLE);
-            doneButtonBadgeTextView.setText(String.format("%d", count));
+            doneButtonBadgeTextView.setText(Integer.toString(count));
 
             doneButton.setTextColor(isDarkTheme ? 0xffffffff : 0xff19a7e8);
             if (disable) {

@@ -41,7 +41,8 @@ internal fun applyNativePalette(colors: SparseIntArray, r: StylePalettes.Roles, 
     put(accentText, key_telegram_color_dialogsLogo, key_dialogTextBlue4, key_picker_enabledButton, key_featuredStickers_removeButtonText,
         key_share_linkText, key_share_icon)
     put(r.surfaceVariant, key_buttonNeutral, key_actionBarActionModeReaction, key_share_linkBackground,
-        key_dialog_inlineProgressBackground, key_sharedMedia_linkPlaceholder, key_sharedMedia_photoPlaceholder)
+        key_dialog_inlineProgressBackground, key_sharedMedia_linkPlaceholder, key_sharedMedia_photoPlaceholder,
+        key_dialogTopBackground)
     put(r.onSurfaceVariant, key_buttonNeutralText, key_sharedMedia_linkPlaceholderText)
     put(r.outlineVariant, key_dialogGrayLine, key_actionBarDefaultSubmenuSeparator, key_dialogInputField,
         key_dialogCheckboxSquareDisabled, key_checkboxSquareDisabled, key_checkboxDisabled,
@@ -50,7 +51,7 @@ internal fun applyNativePalette(colors: SparseIntArray, r: StylePalettes.Roles, 
         key_switchTrackBlue, key_fastScrollInactive)
     put(r.surface, key_switchTrackBlueThumb)
     put(r.primary, key_dialogInputFieldActivated, key_dialogCheckboxSquareBackground, key_dialogRoundCheckBox,
-        key_dialogFloatingButton, key_dialogTopBackground, key_windowBackgroundChecked, key_checkboxSquareBackground,
+        key_dialogFloatingButton, key_windowBackgroundChecked, key_checkboxSquareBackground,
         key_switchTrackBlueChecked, key_fastScrollActive, key_groupcreate_cursor, key_picker_badge,
         key_chats_actionBackground, key_featuredStickers_addButton, key_featuredStickers_addButton2,
         key_featuredStickers_addedIcon, key_featuredStickers_unread, key_passport_authorizeBackground,

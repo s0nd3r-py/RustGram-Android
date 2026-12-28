@@ -40,7 +40,6 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.helpers.ui.OnceBottomSheetHelper;
 import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
@@ -154,7 +153,6 @@ public class CrashReportBottomSheet extends OnceBottomSheetHelper {
         scrollView.addView(frameLayout);
         setCustomView(scrollView);
 
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("crash_screen");
     }
 
     private static TextView createSecondaryButton(Activity activity, CharSequence label, int bgColor, int textColor) {

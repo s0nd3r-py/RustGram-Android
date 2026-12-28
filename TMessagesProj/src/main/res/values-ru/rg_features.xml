@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_Category_CORE_UI">Интерфейс</string>
+    <string name="RG_Category_PETS">Питомец Clawd</string>
+    <string name="RG_Category_PRESENCE">Профиль и активность</string>
+    <string name="RG_Category_PRIVACY">Конфиденциальность</string>
+    <string name="RG_Category_CHATS">Чаты и сообщения</string>
+    <string name="RG_Category_MEDIA">Медиа и память</string>
+    <string name="RG_Category_PERFORMANCE">Производительность</string>
+    <string name="RG_Category_POWER">Инструменты</string>
+</resources>

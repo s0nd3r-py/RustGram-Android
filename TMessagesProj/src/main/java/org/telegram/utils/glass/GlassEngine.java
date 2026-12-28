@@ -325,8 +325,9 @@ public class GlassEngine {
 
     private void onDraw() {
         int flags = 0;
-        if (lastGlassSettingsGenerationId != glassSettingsGenerationId) {
-            lastGlassSettingsGenerationId = glassSettingsGenerationId;
+        final int currentGlassSettingsGenerationId = getGlassSettingsGenerationId();
+        if (lastGlassSettingsGenerationId != currentGlassSettingsGenerationId) {
+            lastGlassSettingsGenerationId = currentGlassSettingsGenerationId;
             flags |= FLAG_INVALIDATED_LITE_MODE;
             // a glass may go over to a source without a capture and back
             externalCapturePositionInvalidated = true;
@@ -338,10 +339,14 @@ public class GlassEngine {
             flags |= FLAG_INVALIDATED_THEMED;
         }
 
+        boolean recyclerAnimating = false;
         for (RecyclerListView recyclerListView : recyclerListViews) {
-            if (recyclerListView.isAnimating()) {
-                otherGenerationId++;
+            if (recyclerListView != null && recyclerListView.isAnimating()) {
+                recyclerAnimating = true;
             }
+        }
+        if (recyclerAnimating) {
+            otherGenerationId++;
         }
 
         if (flags == 0) {
@@ -487,6 +492,11 @@ public class GlassEngine {
         for (int a = 0, N = viewPositionStates.size(); a < N; a++) {
             final ViewPositionState state = viewPositionStates.get(a);
             if (!ViewPositionWatcher.computeRectInParent(state.view, rootView, tmpPositionRect)) {
+                if (state.visible) {
+                    state.visible = false;
+                    state.invalidated = true;
+                    hasInvalidatedPositionsOrVisibility = true;
+                }
                 continue;
             }
 
@@ -663,8 +673,8 @@ public class GlassEngine {
 
     private static void checkGlassSettings() {
         final boolean isBlurEnabled = LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR);
-        // Material surfaces may blur, but never refract. Keep the saved LiteMode choice intact.
-        final boolean isLiquidGlassEnabled = !InterfaceStyle.isMaterial()
+        // Only default/iOS-glass style refracts. Material You & MIUIX stay clean blur-only.
+        final boolean isLiquidGlassEnabled = !InterfaceStyle.isModern()
                 && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
 
         final boolean glassSettingsInvalidated = glassSettings == null

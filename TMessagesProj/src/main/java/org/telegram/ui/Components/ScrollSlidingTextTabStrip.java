@@ -555,7 +555,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             tab.setMaxLines(1);
 //            tab.setMaxLines(2);
             tab.setTypeface(AndroidUtilities.bold());
-            tab.setPadding(dp(16), 0, dp(16), 0);
+            tab.setPadding(dp(13), 0, dp(13), 0);
             tab.setOnClickListener(v -> {
                 scrollTo(id, tabsContainer.indexOfChild(v), v);
             });

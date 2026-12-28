@@ -87,15 +87,15 @@ public final class StylePalettes {
             errorContainer = dark ? 0xff93000a : 0xffffdad6;
             onErrorContainer = dark ? 0xffffdad6 : 0xff410002;
 
-            // HyperOS uses a tertiary bubble, iOS a solid accent, Material a tonal container.
+            // Keep outgoing bubbles cohesive with each style's primary hue instead of clashing tertiary hues.
             selected = style == 3 ? secondaryContainer : primaryContainer;
             onSelected = style == 3 ? onSecondaryContainer : onPrimaryContainer;
             unread = primary;
             onUnread = onPrimary;
-            this.incoming = incoming;
+            this.incoming = style == 2 && !dark ? 0xffffffff : incoming;
             onIncoming = ink;
-            outgoing = style == 1 ? tertiaryContainer : style == 2 ? primary : primaryContainer;
-            onOutgoing = style == 1 ? onTertiaryContainer : style == 2 ? onPrimary : onPrimaryContainer;
+            outgoing = style == 2 && dark ? primaryContainer : primaryContainer;
+            onOutgoing = onPrimaryContainer;
         }
     }
 

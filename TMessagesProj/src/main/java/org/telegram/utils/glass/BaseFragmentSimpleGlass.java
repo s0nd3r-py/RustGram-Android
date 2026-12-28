@@ -89,18 +89,16 @@ public class BaseFragmentSimpleGlass {
             frostedSourceRenderNode.setUnderSource(glassBackgroundSourceColor);
             frostedSourceRenderNode.setGlassCaptureSourceCanvas(glassCaptureSourceCanvas, GlassCaptureSourceCanvas.SourceIndex.FROSTED_GLASS);
 
-            final boolean allowLiquidGlass = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
-                    && org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS);
             factory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
             factory.setGlassEngine(glassEngine);
-            factory.setLiquidGlassEffectAllowed(allowLiquidGlass);
+            factory.setLiquidGlassEffectAllowed(true);
 
             menuGlassSource = new GlassSourceCrossfade(glassBackgroundSourceRenderNode, frostedSourceRenderNode);
             frostedFactory = new BlurredBackgroundDrawableViewFactory(frostedSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
             frostedFactory.setGlassEngine(glassEngine);
             menuFactory = new BlurredBackgroundDrawableViewFactory(menuGlassSource, frostedSourceRenderNode, glassBackgroundSourceColor);
             menuFactory.setGlassEngine(glassEngine);
-            menuFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
+            menuFactory.setLiquidGlassEffectAllowed(true);
 
             glassSourceForFadeDrawable = glassCaptureSourceCanvas.getSource(GlassCaptureSourceCanvas.SourceIndex.BLURRED);
         } else {
@@ -169,19 +167,19 @@ public class BaseFragmentSimpleGlass {
         final GlassFadeBlurredDrawable glassBlurredFadeDrawable = new GlassFadeBlurredDrawable(blurredSource);
 
         final GlassFadeRangeParams gradientRangeMask = new GlassFadeRangeParams(
-                dp(72), GlassFadeRangeParams.Gravity.START, 0, 0);
+                dp(18), GlassFadeRangeParams.Gravity.START, 0, 0);
         final GlassFadeRangeParams gradientRangeFade = new GlassFadeRangeParams(
-                dp(104), GlassFadeRangeParams.Gravity.START, 0, 0);
+                dp(20), GlassFadeRangeParams.Gravity.START, 0, 0);
         final GlassFadeRangeParams gradientRangeFallback = new GlassFadeRangeParams(
-                dp(88), GlassFadeRangeParams.Gravity.START, 0, 0);
+                dp(20), GlassFadeRangeParams.Gravity.START, 0, 0);
 
         glassBlurredFadeDrawable.setDirection(GlassFadeDirection.TOP);
         glassBlurredFadeDrawable.setOverlayColorSource(overlayColorSource);
-        glassBlurredFadeDrawable.setOverlayAlpha(185);
+        glassBlurredFadeDrawable.setOverlayAlpha(232);
         glassBlurredFadeDrawable.setMaskRange(gradientRangeMask);
         glassBlurredFadeDrawable.setOverlayRange(gradientRangeFade);
 
-        glassBlurredFadeDrawable.setOverlayOnlyAlpha(225);
+        glassBlurredFadeDrawable.setOverlayOnlyAlpha(248);
         glassBlurredFadeDrawable.setOverlayOnlyRange(gradientRangeFallback);
 
         glassEngine.registerDrawable(view, glassBlurredFadeDrawable);
@@ -302,7 +300,7 @@ public class BaseFragmentSimpleGlass {
 
         if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS) || BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_SCROLL_EDGES)) {
             GlassPositionsArray glassPositionsArray = glassEngine.getAllVisibleDrawablesWithDisplayListPositionsMerged();
-            if (clipView != null) {
+            if (clipView != null && contentView != null && clipView.getWidth() > 0 && clipView.getHeight() > 0) {
                 glassPositionsArray.clip(0, clipView.getY(), contentView.getWidth(), clipView.getY() + clipView.getHeight());
             }
 
@@ -311,10 +309,10 @@ public class BaseFragmentSimpleGlass {
             }
         }
 
-        if (glassCaptureSourceCanvas != null) {
+        if (glassCaptureSourceCanvas != null && contentView != null) {
             glassCaptureSourceCanvas.setCapture(capture);
             glassCaptureSourceCanvas.setRootView(contentView);
-            glassCaptureSourceCanvas.setAllowDownsample(!glassEngine.hasScrollEdges());
+            glassCaptureSourceCanvas.setAllowDownsample(true);
             glassCaptureSourceCanvas.setOffset(glassEngine.getScrollOffsetX(), glassEngine.getScrollOffsetY());
             glassCaptureSourceCanvas.invalidate();
         }

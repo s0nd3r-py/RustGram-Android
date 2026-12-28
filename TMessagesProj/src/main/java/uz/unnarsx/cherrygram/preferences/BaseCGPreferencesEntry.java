@@ -126,7 +126,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                 lastToolbarBottom = toolbarBottom;
                 lastScrollOffset = currentScroll;
                 // Refresh glass before drawing children to eliminate the 1-frame stale strip on fast fling.
-                if (changed || (listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating()))) {
+                if (changed) {
                     glassEngine.invalidate();
                 }
                 super.dispatchDraw(canvas);
@@ -300,8 +300,8 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     private void updateBarSurface() {
         // The glass layout moves the header out of actionBarContainer. Keep the backdrop
         // beneath both the native search/menu and the replacement Compose title.
-        actionBarFadeView.setVisibility(InterfaceStyle.isMiuix() ? View.GONE : View.VISIBLE);
-        actionBarContainer.setBackgroundColor(InterfaceStyle.isMiuix() ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+        actionBarFadeView.setVisibility(View.VISIBLE);
+        actionBarContainer.setBackgroundColor(Color.TRANSPARENT);
         if (InterfaceStyle.isMaterial()) {
             barSurface = getThemedColor(Theme.key_windowBackgroundGray);
             scrolledSurface = ProfileSurface.materialContainer();
@@ -309,6 +309,19 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
             actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
         }
         setActionBarVisibilityFactor(barFactor);
+    }
+
+    private android.graphics.drawable.GradientDrawable materialBarBg;
+    private void applyMaterialBarColor(int color) {
+        if (materialBarBg == null) {
+            float r = dp(22);
+            materialBarBg = new android.graphics.drawable.GradientDrawable();
+            materialBarBg.setCornerRadii(new float[]{0f, 0f, 0f, 0f, r, r, r, r});
+        }
+        materialBarBg.setColor(color);
+        if (actionBarFadeView.getBackground() != materialBarBg) {
+            actionBarFadeView.setBackground(materialBarBg);
+        }
     }
 
     private void setActionBarVisibilityFactor(float factor) {
@@ -321,7 +334,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
             }
         }
         if (InterfaceStyle.isMaterial()) {
-            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(barSurface, scrolledSurface, factor));
+            applyMaterialBarColor(ColorUtils.blendARGB(barSurface, scrolledSurface, factor));
             actionBarFadeView.setAlpha(needActionBarPadding() ? 1f : factor);
         } else {
             actionBarFadeView.setAlpha(factor);
@@ -330,7 +343,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
 
     private void updateActionBarFadeHeight(int safeTop) {
         if (actionBarFadeView == null) return;
-        final int height = safeTop + currentPreferenceHeight();
+        final int height = safeTop + currentPreferenceHeight() + (InterfaceStyle.isMaterial() ? 0 : dp(24));
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;

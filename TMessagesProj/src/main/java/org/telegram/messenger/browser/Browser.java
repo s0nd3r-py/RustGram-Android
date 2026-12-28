@@ -406,6 +406,10 @@ public class Browser {
                 bypassedShieldUrl = null;
             }
         }
+        if (!keepWebAuthTokens && me.s0nd3r.rustgram.core.RustPluginInstallSheet.intercept(LaunchActivity.getSafeLastFragment(), uri)) {
+            if (inCaseLoading != null) inCaseLoading.end();
+            return;
+        }
         final int currentAccount = UserConfig.selectedAccount;
         boolean[] forceBrowser = new boolean[]{false};
         boolean internalUri = isInternalUri(uri, forceBrowser);

@@ -27,10 +27,10 @@ import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.blur3.utils.NinePatchBuilder;
 
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+import me.s0nd3r.rustgram.design.ThemeHairline;
 
 public class MessageDrawable extends Drawable {
 
@@ -55,8 +55,17 @@ public class MessageDrawable extends Drawable {
                 ? Integer.valueOf(InterfaceStyle.current()) : textStyle.get();
         if (style == null || (style != 1 && style != 3)
                 || (style == 1 && (currentType == TYPE_PREVIEW || themePreview))) return 0;
-        int radiusKey = style == 3 ? SharedConfig.bubbleRadius << 8 : 0;
+        int radiusKey = currentType == TYPE_PREVIEW ? 0 : SharedConfig.bubbleRadius << 8;
         return radiusKey | (currentType == TYPE_PREVIEW ? 128 : 0) | style << 5
+                | (currentType == TYPE_MEDIA ? 16 : 0) | (isOut ? 8 : 0) | (isTopNear ? 4 : 0)
+                | (isBottomNear ? 2 : 0) | (botButtonsBottom ? 1 : 0);
+    }
+
+    private int pathGeometry() {
+        if (overrideRoundRadius != 0 || overrideRounding > 0) return -1;
+        int geometry = textGeometry();
+        if (geometry != 0) return geometry;
+        return (currentType == TYPE_PREVIEW ? 128 : SharedConfig.bubbleRadius << 8)
                 | (currentType == TYPE_MEDIA ? 16 : 0) | (isOut ? 8 : 0) | (isTopNear ? 4 : 0)
                 | (isBottomNear ? 2 : 0) | (botButtonsBottom ? 1 : 0);
     }
@@ -94,11 +103,12 @@ public class MessageDrawable extends Drawable {
     public boolean themePreview;
 
     public static MotionBackgroundDrawable[] motionBackground = new MotionBackgroundDrawable[3];
+    private static final MotionBackgroundDrawable[] incomingMotionBackground = new MotionBackgroundDrawable[3];
 
     public Integer overrideColor = null;
     public boolean shadow = true;
     private int[] currentShadowDrawableRadius = new int[]{-1, -1, -1, -1};
-    private Bitmap[] shadowDrawableBitmap = new Bitmap[4];
+    private final int[][] backgroundShadowColor = new int[4][4];
     private Drawable[] shadowDrawable = new Drawable[4];
     private int[] shadowDrawableColor = new int[]{0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
 
@@ -123,6 +133,7 @@ public class MessageDrawable extends Drawable {
 
     Drawable transitionDrawable;
     int transitionDrawableColor;
+    private int transitionRadius = -1;
     private int alpha;
     private boolean drawFullBubble;
 
@@ -179,27 +190,13 @@ public class MessageDrawable extends Drawable {
     }
 
     public void applyMatrixScale() {
-        if (gradientShader instanceof BitmapShader) {
-            if (isCrossfadeBackground && crosfadeFromBitmap != null) {
-                int num = currentType == TYPE_PREVIEW ? 1 : 0;
-                float scaleW = (crosfadeFromBitmap.getWidth() / (float) motionBackground[num].getBounds().width());
-                float scaleH = (crosfadeFromBitmap.getHeight() / (float) motionBackground[num].getBounds().height());
-                float scale = 1.0f / Math.min(scaleW, scaleH);
-                matrix.postScale(scale, scale);
-            } else {
-                int num;
-                if (themePreview) {
-                    num = 2;
-                } else {
-                    num = currentType == TYPE_PREVIEW ? 1 : 0;
-                }
-                Bitmap bitmap = motionBackground[num].getBitmap();
-                float scaleW = (bitmap.getWidth() / (float) motionBackground[num].getBounds().width());
-                float scaleH = (bitmap.getHeight() / (float) motionBackground[num].getBounds().height());
-                float scale = 1.0f / Math.min(scaleW, scaleH);
-                matrix.postScale(scale, scale);
-            }
-        }
+        if (!(gradientShader instanceof BitmapShader)) return;
+        MotionBackgroundDrawable motion = getMotionBackgroundDrawable();
+        if (motion == null || motion.getBounds().isEmpty()) return;
+        Bitmap bitmap = isCrossfadeBackground && crosfadeFromBitmap != null ? crosfadeFromBitmap : motion.getBitmap();
+        float scale = Math.max(motion.getBounds().width() / (float) bitmap.getWidth(),
+                motion.getBounds().height() / (float) bitmap.getHeight());
+        matrix.postScale(scale, scale);
     }
 
     public Shader getGradientShader() {
@@ -264,22 +261,23 @@ public class MessageDrawable extends Drawable {
             animatedGradient = getCurrentColor(Theme.key_chat_outBubbleGradientAnimated) != 0;
         } else {
             color = getColor(isSelected ? Theme.key_chat_inBubbleSelected : Theme.key_chat_inBubble);
-            gradientColor1 = 0;
-            gradientColor2 = 0;
-            gradientColor3 = 0;
-            animatedGradient = false;
+            gradientColor1 = getCurrentColor(Theme.key_chat_inBubbleGradient1);
+            gradientColor2 = getCurrentColor(Theme.key_chat_inBubbleGradient2);
+            gradientColor3 = getCurrentColor(Theme.key_chat_inBubbleGradient3);
+            animatedGradient = getCurrentColor(Theme.key_chat_inBubbleGradientAnimated) != 0;
         }
         if (gradientColor1 != 0) {
-            color = getColor(Theme.key_chat_outBubble);
+            color = getColor(isOut ? Theme.key_chat_outBubble : Theme.key_chat_inBubble);
         }
+        final MotionBackgroundDrawable[] backgrounds = isOut ? motionBackground : incomingMotionBackground;
         int num = 0;
         if (themePreview) {
             num = 2;
         } else {
             num = currentType == TYPE_PREVIEW ? 1 : 0;
         }
-        if (!isCrossfadeBackground && gradientColor2 != 0 && animatedGradient && motionBackground[num] != null) {
-            int[] colors = motionBackground[num].getColors();
+        if (!isCrossfadeBackground && gradientColor2 != 0 && animatedGradient && backgrounds[num] != null) {
+            int[] colors = backgrounds[num].getColors();
             currentColor = colors[0];
             currentGradientColor1 = colors[1];
             currentGradientColor2 = colors[2];
@@ -292,13 +290,13 @@ public class MessageDrawable extends Drawable {
                     crosfadeFromBitmap.setHasAlpha(false);
                     crosfadeFromBitmapShader = new BitmapShader(crosfadeFromBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 }
-                if (motionBackground[num] == null) {
-                    motionBackground[num] = new MotionBackgroundDrawable();
+                if (backgrounds[num] == null) {
+                    backgrounds[num] = new MotionBackgroundDrawable();
                     if (currentType != TYPE_PREVIEW) {
-                        motionBackground[num].setPostInvalidateParent(true);
+                        backgrounds[num].setPostInvalidateParent(true);
                     }
                 }
-                motionBackground[num].setColors(color, gradientColor1, gradientColor2, gradientColor3, crosfadeFromBitmap);
+                backgrounds[num].setColors(color, gradientColor1, gradientColor2, gradientColor3, crosfadeFromBitmap);
                 crosfadeFromBitmapShader.setLocalMatrix(matrix);
             }
             gradientShader = crosfadeFromBitmapShader;
@@ -311,14 +309,14 @@ public class MessageDrawable extends Drawable {
             currentGradientColor3 = gradientColor3;
         } else if (gradientColor1 != 0 && (gradientShader == null || backgroundHeight != currentBackgroundHeight || currentColor != color || currentGradientColor1 != gradientColor1 || currentGradientColor2 != gradientColor2 || currentGradientColor3 != gradientColor3 || currentAnimateGradient != animatedGradient)) {
             if (gradientColor2 != 0 && animatedGradient) {
-                if (motionBackground[num] == null) {
-                    motionBackground[num] = new MotionBackgroundDrawable();
+                if (backgrounds[num] == null) {
+                    backgrounds[num] = new MotionBackgroundDrawable();
                     if (currentType != TYPE_PREVIEW) {
-                        motionBackground[num].setPostInvalidateParent(true);
+                        backgrounds[num].setPostInvalidateParent(true);
                     }
                 }
-                motionBackground[num].setColors(color, gradientColor1, gradientColor2, gradientColor3);
-                gradientShader = motionBackground[num].getBitmapShader();
+                backgrounds[num].setColors(color, gradientColor1, gradientColor2, gradientColor3);
+                gradientShader = backgrounds[num].getBitmapShader();
             } else {
                 if (gradientColor2 != 0) {
                     if (gradientColor3 != 0) {
@@ -348,7 +346,7 @@ public class MessageDrawable extends Drawable {
             paint.setColor(color);
         }
         if (gradientShader instanceof BitmapShader) {
-            motionBackground[num].setBounds(0, blurredViewTopOffset, backgroundWidth, backgroundHeight - heightOffset);
+            backgrounds[num].setBounds(0, blurredViewTopOffset, backgroundWidth, backgroundHeight - heightOffset);
         }
         currentBackgroundHeight = backgroundHeight;
 
@@ -423,25 +421,22 @@ public class MessageDrawable extends Drawable {
             color = getColor(isOut ? Theme.key_chat_outBubble : Theme.key_chat_inBubble);
         }
 
-        boolean drawWithShadow = shadow && gradientShader == null && !isSelected && !isCrossfadeBackground && !isCompact();
-        int shadowColor = getColor(isOut ? Theme.key_chat_outBubbleShadow : Theme.key_chat_inBubbleShadow);
-        int hairlineColor = (!isSelected && !isCrossfadeBackground && !isCompact()) ? resolveLiquidGlassHairlineColor(color) : 0;
-        if (lastDrawWithShadow != drawWithShadow || currentBackgroundDrawableRadius[idx2][idx] != newRad || (drawWithShadow && shadowDrawableColor[idx] != shadowColor) || backgroundDrawableColor[idx2][idx] != color || backgroundHairlineColor[idx2][idx] != hairlineColor) {
-            currentBackgroundDrawableRadius[idx2][idx] = newRad;
-            backgroundHairlineColor[idx2][idx] = hairlineColor;
+        int shadowColor = shadow && gradientShader == null && !isSelected && !isCrossfadeBackground && !isCompact()
+                ? getColor(isOut ? Theme.key_chat_outBubbleShadow : Theme.key_chat_inBubbleShadow) : 0;
+        boolean drawWithShadow = shadowColor != 0;
+        int hairlineColor = !isSelected && !isCrossfadeBackground && !isCompact() ? resolveLiquidGlassHairlineColor(color) : 0;
+        if (currentBackgroundDrawableRadius[idx2][idx] != newRad || backgroundShadowColor[idx2][idx] != shadowColor
+                || backgroundDrawableColor[idx2][idx] != color || backgroundHairlineColor[idx2][idx] != hairlineColor) {
             renderingBackgroundCache = true;
+            backupRect.set(getBounds());
             try {
-                Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
+                Bitmap bitmap = createBubbleBitmap();
                 Canvas canvas = new Canvas(bitmap);
 
-                backupRect.set(getBounds());
-
                 if (drawWithShadow) {
-                    shadowDrawableColor[idx] = shadowColor;
-
                     Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-                    LinearGradient gradientShader = new LinearGradient(0, 0, 0, dp(40), new int[]{0x155F6569, 0x295F6569}, null, Shader.TileMode.CLAMP);
+                    LinearGradient gradientShader = new LinearGradient(0, 0, 0, bitmap.getHeight(), new int[]{0x155F6569, 0x295F6569}, null, Shader.TileMode.CLAMP);
                     shadowPaint.setShader(gradientShader);
                     shadowPaint.setColorFilter(new PorterDuffColorFilter(shadowColor, PorterDuff.Mode.MULTIPLY));
 
@@ -469,26 +464,31 @@ public class MessageDrawable extends Drawable {
 
                 if (hairlineColor != 0) {
                     shadowPaint.setStyle(Paint.Style.STROKE);
-                    shadowPaint.setStrokeWidth(Math.max(1f, dp(0.75f)));
+                    shadowPaint.setStrokeWidth(1f);
                     shadowPaint.setColor(hairlineColor);
                     draw(canvas, shadowPaint);
                 }
 
                 backgroundDrawable[idx2][idx] = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, color).array(), new Rect(), null);
+                currentBackgroundDrawableRadius[idx2][idx] = newRad;
+                backgroundHairlineColor[idx2][idx] = hairlineColor;
+                backgroundShadowColor[idx2][idx] = shadowColor;
+                backgroundDrawableColor[idx2][idx] = color;
+            } catch (RuntimeException | OutOfMemoryError failure) {
+                return null; // Draw the vector path if a bitmap cannot be allocated.
+            } finally {
                 setBounds(backupRect);
-            } catch (Throwable ignore) {
-
+                renderingBackgroundCache = false;
             }
-            renderingBackgroundCache = false;
         }
         lastDrawWithShadow = drawWithShadow;
-        backgroundDrawableColor[idx2][idx] = color;
         return backgroundDrawable[idx2][idx];
     }
 
     public Drawable getTransitionDrawable(int color) {
-        if (transitionDrawable == null) {
-            Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
+        boolean rebuild = transitionDrawable == null || transitionRadius != SharedConfig.bubbleRadius;
+        if (rebuild) {
+            Bitmap bitmap = createBubbleBitmap();
             Canvas canvas = new Canvas(bitmap);
 
             backupRect.set(getBounds());
@@ -499,9 +499,10 @@ public class MessageDrawable extends Drawable {
             draw(canvas, shadowPaint);
 
             transitionDrawable = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, Color.WHITE).array(), new Rect(), null);
+            transitionRadius = SharedConfig.bubbleRadius;
             setBounds(backupRect);
         }
-        if (transitionDrawableColor != color) {
+        if (rebuild || transitionDrawableColor != color) {
             transitionDrawableColor = color;
             transitionDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
         }
@@ -510,10 +511,12 @@ public class MessageDrawable extends Drawable {
     }
 
     public MotionBackgroundDrawable getMotionBackgroundDrawable() {
+        if (!isOut && !(gradientShader instanceof BitmapShader)) return null;
+        final MotionBackgroundDrawable[] backgrounds = isOut ? motionBackground : incomingMotionBackground;
         if (themePreview) {
-            return motionBackground[2];
+            return backgrounds[2];
         }
-        return motionBackground[currentType == TYPE_PREVIEW ? 1 : 0];
+        return backgrounds[currentType == TYPE_PREVIEW ? 1 : 0];
     }
 
     public Drawable getShadowDrawable() {
@@ -524,6 +527,8 @@ public class MessageDrawable extends Drawable {
         if (gradientShader == null && !isSelected && crossfadeFromDrawable == null) {
             return null;
         }
+        int color = getColor(isOut ? Theme.key_chat_outBubbleShadow : Theme.key_chat_inBubbleShadow);
+        if (color == 0) return null;
         int newRad = dp(SharedConfig.bubbleRadius);
         int idx;
         if (isTopNear && isBottomNear) {
@@ -537,17 +542,14 @@ public class MessageDrawable extends Drawable {
         }
         boolean forceSetColor = false;
         if (currentShadowDrawableRadius[idx] != newRad) {
-            currentShadowDrawableRadius[idx] = newRad;
-            if (shadowDrawableBitmap[idx] != null) {
-                shadowDrawableBitmap[idx].recycle();
-            }
+            backupRect.set(getBounds());
             try {
-                Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
+                Bitmap bitmap = createBubbleBitmap();
                 Canvas canvas = new Canvas(bitmap);
 
                 Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-                LinearGradient gradientShader = new LinearGradient(0, 0, 0, dp(40), new int[]{0x155F6569, 0x295F6569}, null, Shader.TileMode.CLAMP);
+                LinearGradient gradientShader = new LinearGradient(0, 0, 0, bitmap.getHeight(), new int[]{0x155F6569, 0x295F6569}, null, Shader.TileMode.CLAMP);
                 shadowPaint.setShader(gradientShader);
 
                 shadowPaint.setShadowLayer(2, 0, 1, 0xffffffff);
@@ -568,14 +570,15 @@ public class MessageDrawable extends Drawable {
                     draw(canvas, shadowPaint);
                 }
 
-                shadowDrawableBitmap[idx] = bitmap;
                 shadowDrawable[idx] = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, centralColorHint).array(), new Rect(), null);
+                currentShadowDrawableRadius[idx] = newRad;
                 forceSetColor = true;
-            } catch (Throwable ignore) {
-
+            } catch (RuntimeException | OutOfMemoryError failure) {
+                return null;
+            } finally {
+                setBounds(backupRect);
             }
         }
-        int color = getColor(isOut ? Theme.key_chat_outBubbleShadow : Theme.key_chat_inBubbleShadow);
         if (shadowDrawable[idx] != null && (shadowDrawableColor[idx] != color || forceSetColor)) {
             shadowDrawable[idx].setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
             shadowDrawableColor[idx] = color;
@@ -583,18 +586,11 @@ public class MessageDrawable extends Drawable {
         return shadowDrawable[idx];
     }
 
-    @Override
-    protected void finalize() throws Throwable {
-        super.finalize();
-
-        for (Bitmap bitmap : shadowDrawableBitmap) {
-            if (bitmap != null) {
-                bitmap.recycle();
-            }
-        }
-        Arrays.fill(shadowDrawableBitmap, null);
-        Arrays.fill(shadowDrawable, null);
-        Arrays.fill(currentShadowDrawableRadius, -1);
+    private Bitmap createBubbleBitmap() {
+        // Keep the nine-patch stretch region between the two corner arcs even at the largest radius.
+        int radius = currentType == TYPE_PREVIEW ? 6 : Math.min(24, SharedConfig.bubbleRadius);
+        int extra = Math.max(0, radius - 17) * 2;
+        return Bitmap.createBitmap(dp(50 + extra), dp(40 + extra), Bitmap.Config.ARGB_8888);
     }
 
     private static ByteBuffer getByteBuffer(int x1, int x2, int y1, int y2, int centralColorHint) {
@@ -684,25 +680,25 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, textGeometry());
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, pathGeometry());
         } else {
             path = this.path;
             invalidatePath = true;
         }
-        if (invalidatePath || overrideRoundRadius != 0) {
+        if (invalidatePath || overrideRoundRadius != 0 || overrideRounding > 0) {
             generatePath(path, bounds, padding, rad, smallRad, nearRad, top, drawFullBottom, drawFullTop, paintToUse != null);
         }
 
         canvas.drawPath(path, p);
-        if (paintToUse == null && !renderingBackgroundCache && !isSelected && !isCompact()) {
+        if (paintToUse == null && !renderingBackgroundCache && !isSelected && !isCrossfadeBackground && !isCompact()) {
             int hairline = resolveLiquidGlassHairlineColor(currentColor);
             if (hairline != 0) {
                 if (hairlinePaint == null) {
                     hairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                     hairlinePaint.setStyle(Paint.Style.STROKE);
                 }
-                hairlinePaint.setStrokeWidth(Math.max(1f, dp(0.75f)));
-                int scaledAlpha = alpha > 0 && alpha < 255
+                hairlinePaint.setStrokeWidth(1f);
+                int scaledAlpha = alpha < 255
                         ? (int) (Color.alpha(hairline) * alpha / 255f)
                         : Color.alpha(hairline);
                 hairlinePaint.setColor(ColorUtils.setAlphaComponent(hairline, scaledAlpha));
@@ -710,26 +706,37 @@ public class MessageDrawable extends Drawable {
             }
         }
         if (gradientShader != null && isSelected && paintToUse == null) {
-            int color = getColor(Theme.key_chat_outBubbleGradientSelectedOverlay);
+            int color = getGradientSelectionOverlayColor();
             selectedPaint.setColor(ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * alpha / 255f)));
             canvas.drawPath(path, selectedPaint);
         }
     }
 
+    private int getGradientSelectionOverlayColor() {
+        if (isOut) return getColor(Theme.key_chat_outBubbleGradientSelectedOverlay);
+        int overlay = getColor(Theme.key_chat_inBubbleSelectedOverlay);
+        // This existing key has no global default. Keep ordinary solid selection unchanged.
+        return overlay == 0xffff0000 ? Theme.getDefaultColor(Theme.key_chat_outBubbleGradientSelectedOverlay) : overlay;
+    }
+
+    private int outlineBubble, outlineWallpaper, outlineFirst, outlineSecond, outlineThird, outlineColor;
+
     private int resolveLiquidGlassHairlineColor(int bubbleColor) {
-        if (bubbleColor == 0 || Color.alpha(bubbleColor) < 200) {
-            return 0;
-        }
         int wallpaper = getColor(Theme.key_chat_wallpaper);
-        if (wallpaper == 0 || Color.alpha(wallpaper) < 200) {
-            return 0;
+        if (wallpaper == 0 || bubbleColor == 0) return 0;
+        int first = getColor(Theme.key_chat_wallpaper_gradient_to1);
+        int second = first == 0 ? 0 : getColor(Theme.key_chat_wallpaper_gradient_to2);
+        int third = second == 0 ? 0 : getColor(Theme.key_chat_wallpaper_gradient_to3);
+        if (bubbleColor != outlineBubble || wallpaper != outlineWallpaper || first != outlineFirst
+                || second != outlineSecond || third != outlineThird) {
+            outlineBubble = bubbleColor;
+            outlineWallpaper = wallpaper;
+            outlineFirst = first;
+            outlineSecond = second;
+            outlineThird = third;
+            outlineColor = ThemeHairline.onWallpaper(bubbleColor, wallpaper, first, second, third);
         }
-        // Only apply a subtle 1px/0.75dp Liquid Glass hairline when the bubble blends with the background.
-        if (ColorUtils.calculateContrast(bubbleColor, wallpaper) >= 1.25) {
-            return 0;
-        }
-        boolean darkBg = ColorUtils.calculateLuminance(wallpaper) < 0.45;
-        return darkBg ? 0x26FFFFFF : 0x1A000000;
+        return outlineColor;
     }
 
     public Path makePath() {
@@ -768,12 +775,12 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, textGeometry());
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, pathGeometry());
         } else {
             path = this.path;
             invalidatePath = true;
         }
-        if (invalidatePath || overrideRoundRadius != 0) {
+        if (invalidatePath || overrideRoundRadius != 0 || overrideRounding > 0) {
             generatePath(path, bounds, padding, rad, smallRad, nearRad, top, drawFullBottom, drawFullTop, true);
         }
         return path;
@@ -784,10 +791,10 @@ public class MessageDrawable extends Drawable {
         int geometry = textGeometry();
         if (geometry != 0) {
             boolean material = ((geometry >> 5) & 3) == 3;
-            float normal = dp(material ? SharedConfig.bubbleRadius : 13);
-            float tight = material ? Math.min(normal, dp(MaterialExpressiveTokens.GROUP_JOIN)) : dp(6);
+            float normal = dp(currentType == TYPE_PREVIEW ? 6 : SharedConfig.bubbleRadius);
+            float tight = Math.min(normal, material ? dp(MaterialExpressiveTokens.GROUP_JOIN) : dp(6));
             // Mark the start of a run on the sender's side, then tighten only shared edges.
-            float leading = material ? Math.min(normal, dp(MaterialExpressiveTokens.SMALL)) : dp(9);
+            float leading = Math.min(normal, material ? dp(MaterialExpressiveTokens.SMALL) : dp(9));
             textRadii[0] = textRadii[1] = isOut ? normal : (isTopNear ? tight : leading);
             textRadii[2] = textRadii[3] = !isOut ? normal : (isTopNear ? tight : leading);
             textRadii[4] = textRadii[5] = botButtonsBottom || (isOut && isBottomNear) ? tight : normal;
@@ -935,9 +942,8 @@ public class MessageDrawable extends Drawable {
         if (this.alpha != alpha || this.paint.getAlpha() != alpha) {
             this.alpha = alpha;
             paint.setAlpha(alpha);
-            if (isOut) {
-                selectedPaint.setAlpha((int) (Color.alpha(getColor(Theme.key_chat_outBubbleGradientSelectedOverlay)) * (alpha / 255.0f)));
-            }
+            int overlay = getGradientSelectionOverlayColor();
+            selectedPaint.setAlpha((int) (Color.alpha(overlay) * (alpha / 255.0f)));
         }
         if (gradientShader == null && textGeometry() == 0) {
             Drawable background = getBackgroundDrawable();

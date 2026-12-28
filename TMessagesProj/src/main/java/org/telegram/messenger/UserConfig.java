@@ -247,6 +247,12 @@ public class UserConfig extends BaseController {
         }
     }
 
+    public boolean isBotAccount() {
+        synchronized (sync) {
+            return currentUser != null && currentUser.bot;
+        }
+    }
+
     public String getClientPhone() {
         synchronized (sync) {
             return currentUser != null && currentUser.phone != null ? currentUser.phone : "";

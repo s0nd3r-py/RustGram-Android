@@ -24,9 +24,10 @@ public class FileLoaderPriorityQueue {
     boolean checkOperationsScheduled = false;
     private final Runnable checkVisibleStoryRunnable = () -> checkLoadingOperations();
 
-    Runnable checkOperationsRunnable = () -> {
-        checkLoadingOperationInternal();
+    private final Runnable checkOperationsRunnable = () -> {
+        // A synchronous cancellation from start() must be able to schedule the next pass.
         checkOperationsScheduled = false;
+        checkLoadingOperationInternal();
     };
 
     FileLoaderPriorityQueue(int currentAccount, String name, int type, DispatchQueue2 workerQueue) {
@@ -40,24 +41,26 @@ public class FileLoaderPriorityQueue {
         if (operation == null) {
             return;
         }
-        int index = -1;
-        for (int i = 0; i < allOperations.size(); i++) {
-            if (allOperations.get(i) == operation) {
-                allOperations.remove(i);
-                i--;
+        int priority = operation.getPriority();
+        int old = allOperations.indexOf(operation);
+        if (old >= 0) {
+            // Reattaching the same stream must not move it behind its peers.
+            if ((old == 0 || allOperations.get(old - 1).getPriority() >= priority) &&
+                    (old + 1 == allOperations.size() || priority >= allOperations.get(old + 1).getPriority())) {
+                return;
+            }
+            allOperations.remove(old);
+        }
+        int low = 0, high = allOperations.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (allOperations.get(middle).getPriority() >= priority) {
+                low = middle + 1;
+            } else {
+                high = middle;
             }
         }
-        for (int i = 0; i < allOperations.size(); i++) {
-            if (operation.getPriority() > allOperations.get(i).getPriority()) {
-                index = i;
-                break;
-            }
-        }
-        if (index >= 0) {
-            allOperations.add(index, operation);
-        } else {
-            allOperations.add(operation);
-        }
+        allOperations.add(low, operation);
     }
 
     public void cancel(FileLoadOperation operation) {
@@ -85,70 +88,46 @@ public class FileLoaderPriorityQueue {
             return;
         }
         checkOperationsScheduled = true;
-        workerQueue.cancelRunnable(checkOperationsRunnable);
-        workerQueue.postRunnable(checkOperationsRunnable, 20);
+        if (!workerQueue.postRunnable(checkOperationsRunnable, 20)) {
+            checkOperationsScheduled = false;
+        }
     }
 
     private void checkLoadingOperationInternal() {
-        int activeCount = 0;
-        int lastPriority = 0;
-        boolean pauseAllNextOperations = false;
         int max = type == TYPE_LARGE ? MessagesController.getInstance(currentAccount).config.largeQueueMaxActiveOperations.get() : MessagesController.getInstance(currentAccount).config.smallQueueMaxActiveOperations.get();
         tmpListOperations.clear();
-        // Until the visible story can be shown, other large downloads wait, as they would share its bandwidth.
+        workerQueue.cancelRunnable(checkVisibleStoryRunnable);
+        // While the first visible story buffers, only its own media may share bandwidth.
         FileLoadOperation visibleStory = null;
-        if (type == TYPE_LARGE && !allOperations.isEmpty()) {
-            FileLoadOperation first = allOperations.get(0);
-            if (first.isStory && first.getPriority() >= PRIORITY_VALUE_MAX && !first.preFinished && !first.hasStoryStartData()) {
-                visibleStory = first;
-                workerQueue.cancelRunnable(checkVisibleStoryRunnable);
+        boolean allowRelated = false;
+        boolean hasPriorityWork = false;
+        for (int i = 0; i < allOperations.size(); i++) {
+            FileLoadOperation operation = allOperations.get(i);
+            if (operation.preFinished) {
+                continue;
+            }
+            int priority = operation.getPriority();
+            if (type == TYPE_LARGE && tmpListOperations.isEmpty() && visibleStory == null &&
+                    operation.isStory && priority >= PRIORITY_VALUE_MAX && !operation.hasStoryStartData()) {
+                visibleStory = operation;
+                allowRelated = operation.parentObject != null && DownloadSpeedEstimator.isFast();
                 workerQueue.postRunnable(checkVisibleStoryRunnable, 250);
             }
-        }
-        for (int i = 0; i < allOperations.size(); i++) {
-            FileLoadOperation prevOperation = i > 0 ? allOperations.get(i - 1) : null;
-            FileLoadOperation operation = allOperations.get(i);
-            // On a fast connection the visible story's own thumbnail and video load together.
-            if (visibleStory != null && operation != visibleStory && !(operation.parentObject == visibleStory.parentObject && DownloadSpeedEstimator.isFast())) {
-                if (operation.wasStarted()) {
-                    operation.pause();
-                }
-                continue;
-            }
-            if (i > 0 && !pauseAllNextOperations) {
-                if (type == TYPE_LARGE) {
-                    if (prevOperation != null && prevOperation.isStory && prevOperation.getPriority() >= PRIORITY_VALUE_MAX && operation.getPriority() <= PRIORITY_VALUE_LOW) {
-                        pauseAllNextOperations = true;
-                    }
-                }
-                if (type == TYPE_LARGE && lastPriority > PRIORITY_VALUE_LOW && operation.getPriority() == PRIORITY_VALUE_LOW) {
-                    pauseAllNextOperations = true;
-                }
-            }
-            if (operation.preFinished) {
-                //operation will not use connections
-                //just skip
-                max++;
-//                if (BuildVars.DEBUG_PRIVATE_VERSION)
-//                    FileLog.d("{"+name+"}.checkLoadingOperationInternal: #" + i + " "+operation.getFileName()+" priority="+operation.getPriority()+" isStory="+operation.isStory+" preFinished="+ operation.preFinished+" pauseAllNextOperations=" + pauseAllNextOperations + " max=" + max + " => skip");
-                continue;
-            } else if (!pauseAllNextOperations && i < max) {
-//                if (BuildVars.DEBUG_PRIVATE_VERSION)
-//                    FileLog.d("{"+name+"}.checkLoadingOperationInternal: #" + i + " " +operation.getFileName()+" priority="+operation.getPriority()+" isStory="+operation.isStory+" preFinished="+ operation.preFinished+" pauseAllNextOperations=" + pauseAllNextOperations + " max=" + max + " => start");
+            boolean blocked = visibleStory != null && operation != visibleStory &&
+                    !(allowRelated && operation.parentObject == visibleStory.parentObject);
+            boolean waitForPriority = type == TYPE_LARGE && hasPriorityWork && priority <= PRIORITY_VALUE_LOW;
+            // Paused unrelated downloads and completed files do not reserve slots.
+            if (!blocked && !waitForPriority && tmpListOperations.size() < max) {
                 tmpListOperations.add(operation);
-                activeCount++;
-            } else {
-//                if (BuildVars.DEBUG_PRIVATE_VERSION)
-//                    FileLog.d("{"+name+"}.checkLoadingOperationInternal: #" + i + " " +operation.getFileName()+" priority="+operation.getPriority()+" isStory="+operation.isStory+" preFinished="+ operation.preFinished+" pauseAllNextOperations=" + pauseAllNextOperations + " max=" + max + " => pause");
-                if (operation.wasStarted()) {
-                    operation.pause();
-                }
+                hasPriorityWork |= priority > PRIORITY_VALUE_LOW;
+            } else if (operation.wasStarted()) {
+                operation.pause();
             }
-            lastPriority = operation.getPriority();
         }
         for (int i = 0; i < tmpListOperations.size(); i++) {
             tmpListOperations.get(i).start();
         }
+        tmpListOperations.clear();
     }
 
     public boolean remove(FileLoadOperation operation) {

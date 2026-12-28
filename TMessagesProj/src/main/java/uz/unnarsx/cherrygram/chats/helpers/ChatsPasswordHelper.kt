@@ -28,7 +28,6 @@ import org.telegram.tgnet.TLRPC.MessageEntity
 import org.telegram.tgnet.TLRPC.TL_messageEntitySpoiler
 import org.telegram.ui.Components.TextStyleSpan
 import uz.unnarsx.cherrygram.core.CGBiometricPrompt
-import uz.unnarsx.cherrygram.core.CherrygramLogger
 import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig
 import kotlin.random.Random
@@ -51,8 +50,6 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     fun getPasscodeArray(): String = "locked_chats_list"
 
     fun saveArrayList(list: ArrayList<String>, key: String) {
-        CherrygramLogger.d { "запросил saveArrayList" }
-
         if (key == getPasscodeArray()) {
             lockedChatsCache = HashSet(list)
         }
@@ -64,16 +61,11 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun getArrayList(key: String): ArrayList<String> {
-        CherrygramLogger.d { "запросил кешированный getArrayList для паролей" }
-
         if (key == getPasscodeArray() && lockedChatsCache != null) {
             return ArrayList(lockedChatsCache!!)
         }
 
-        CherrygramLogger.d { "запросил getArrayList для паролей" }
-
         val json = messagesController.mainSettings.getString(key, null)
-        CherrygramLogger.d { "getArrayList: $json" }
         val list: ArrayList<String> = Gson().fromJson(json, object : TypeToken<ArrayList<String>>() {}.type)
             ?: arrayListOf(userConfig.clientUserId.toString())
 
@@ -85,7 +77,6 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun isChatLocked(chatId: Long): Boolean {
-        CherrygramLogger.d { "запросил isChatLocked" }
         if (chatId == 0L || !CherrygramPrivacyConfig.askBiometricsToOpenChat) return false
 
         if (lockedChatsCache == null) {
@@ -97,7 +88,6 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun isChatLocked(messageObject: MessageObject): Boolean {
-        CherrygramLogger.d { "запросил isChatLocked2" }
         return CherrygramPrivacyConfig.askBiometricsToOpenChat && messageObject.messageOwner.message != null
                 && !messageObject.isStoryReactionPush && !messageObject.isStoryPush
                 && !messageObject.isStoryMentionPush && !messageObject.isStoryPushHidden
@@ -105,7 +95,6 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun isEncryptedChat(chatId: Long): Boolean {
-        CherrygramLogger.d { "запросил isEncryptedChat" }
         if (CherrygramPrivacyConfig.askBiometricsToOpenEncrypted) {
             val encID = DialogObject.getEncryptedChatId(chatId)
             val encryptedChat = messagesController.getEncryptedChat(encID)
@@ -116,7 +105,6 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun isEncryptedChat(messageObject: MessageObject): Boolean {
-        CherrygramLogger.d { "запросил isEncryptedChat2" }
         if (CherrygramPrivacyConfig.askBiometricsToOpenEncrypted) {
             val encID = DialogObject.getEncryptedChatId(messageObject.dialogId)
             val encryptedChat = messagesController.getEncryptedChat(encID)
@@ -130,12 +118,10 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun checkLockedChatsEntities(messageObject: MessageObject): ArrayList<MessageEntity>? {
-        CherrygramLogger.d { "запросил checkLockedChatsEntities" }
         return checkLockedChatsEntities(messageObject, messageObject.messageOwner.entities)
     }
 
     fun checkLockedChatsEntities(messageObject: MessageObject, original: ArrayList<MessageEntity>?): ArrayList<MessageEntity>? {
-        CherrygramLogger.d { "запросил checkLockedChatsEntities2" }
         return if (isChatLocked(messageObject) || isEncryptedChat(messageObject)) {
             val entities = original?.let { ArrayList(it) }
             val spoiler = TL_messageEntitySpoiler()
@@ -153,7 +139,6 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     )
 
     fun replaceStringToSpoilers(originalText: String?, force: Boolean): String? {
-        CherrygramLogger.d { "запросил replaceStringToSpoilers" }
         if (originalText == null) {
             return null
         }
@@ -211,12 +196,10 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun getLockedChatsCount(): Int {
-        CherrygramLogger.d { "запросил getLockedChatsCount" }
         return getArrayList(getPasscodeArray()).size
     }
 
     fun shouldRequireBiometrics(userID: Long, chatID: Long, encID: Long): Boolean {
-        CherrygramLogger.d { "запросил shouldRequireBiometrics" }
         val lockedChat = (userID != 0L && isChatLocked(userID)) || (chatID != 0L && isChatLocked(chatID))
 
         val encryptedChat = encID != 0L && isEncryptedChat(encID)
@@ -225,23 +208,18 @@ class ChatsPasswordHelper private constructor(num: Int) : BaseController(num) {
     }
 
     fun shouldRequireBiometricsToOpenChats(): Boolean {
-        CherrygramLogger.d { "запросил shouldRequireBiometricsToOpenChats" }
         return CherrygramPrivacyConfig.askBiometricsToOpenChat && checkBiometricAvailable()
     }
 
     fun shouldRequireBiometricsToOpenEncryptedChats(): Boolean {
-        CherrygramLogger.d { "запросил shouldRequireBiometricsToOpenEncryptedChats" }
         return CherrygramPrivacyConfig.askBiometricsToOpenEncrypted && checkBiometricAvailable()
     }
 
     fun askPasscodeBeforeDelete(): Boolean {
-        CherrygramLogger.d { "запросил askPasscodeBeforeDelete" }
         return CherrygramPrivacyConfig.askPasscodeBeforeDelete && checkBiometricAvailable()
     }
 
     fun checkBiometricAvailable(): Boolean {
-        CherrygramLogger.d { "запросил checkBiometricAvailable" }
-
         val hasBiometrics = CGBiometricPrompt.hasBiometricEnrolled()
         if (!hasBiometrics) return false
 

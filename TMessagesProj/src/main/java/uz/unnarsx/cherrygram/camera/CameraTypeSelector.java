@@ -84,8 +84,19 @@ public class CameraTypeSelector extends LinearLayout {
         outlinePaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), 0x3F));
 
         preview = new FrameLayout(context) {
+            private final Rect rect1 = new Rect();
+            private final float[] phoneRadii = new float[8];
+            private int lastPhoneRad = -1;
+            private ShapeDrawable phoneDrawable;
+            private final int[] gdColors = new int[2];
+            private GradientDrawable gd;
+            private Drawable cachedIcon;
+            private int cachedIconRes = 0;
+            private int cachedIconColor = 0;
+            private boolean cachedIconHasFilter;
+            private final CameraClusterDrawable cameraCluster = new CameraClusterDrawable();
+
             @Override
-            @SuppressLint("DrawAllocation")
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
                 int color = Theme.getColor(Theme.key_switchTrack);
@@ -119,13 +130,19 @@ public class CameraTypeSelector extends LinearLayout {
 
                 float stroke = outlinePaint.getStrokeWidth() / 2;
 
-                Rect rect1 = new Rect();
                 int rad = AndroidUtilities.dp(20);
-                ShapeDrawable phoneDrawable = new ShapeDrawable(new RoundRectShape(new float[]{rad, rad, rad, rad, 0, 0, 0, 0}, null, null));
+                if (phoneDrawable == null || lastPhoneRad != rad) {
+                    lastPhoneRad = rad;
+                    phoneRadii[0] = phoneRadii[1] = phoneRadii[2] = phoneRadii[3] = rad;
+                    phoneRadii[4] = phoneRadii[5] = phoneRadii[6] = phoneRadii[7] = 0;
+                    phoneDrawable = new ShapeDrawable(new RoundRectShape(phoneRadii, null, null));
+                }
 
                 rect.set(left, top, right, bottom);
                 rect.round(rect1);
                 phoneDrawable.setBounds(rect1);
+                phoneDrawable.getPaint().reset();
+                phoneDrawable.getPaint().setAntiAlias(true);
                 phoneDrawable.getPaint().setColor(Color.argb(20, r, g, b));
                 phoneDrawable.draw(canvas);
 
@@ -135,34 +152,49 @@ public class CameraTypeSelector extends LinearLayout {
                 phoneDrawable.getPaint().set(outlinePaint);
                 phoneDrawable.draw(canvas);
 
-                GradientDrawable gd = new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00, Theme.getColor(Theme.key_windowBackgroundWhite)}
-                );
+                int bgColor = Theme.getColor(Theme.key_windowBackgroundWhite);
+                if (gd == null) {
+                    gdColors[0] = 0x00;
+                    gdColors[1] = bgColor;
+                    gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gdColors);
+                } else if (gdColors[1] != bgColor) {
+                    gdColors[0] = 0x00;
+                    gdColors[1] = bgColor;
+                    gd.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                    gd.setColors(gdColors);
+                }
                 gd.setCornerRadius(0f);
                 gd.setBounds((int) (left - stroke), (int) (3 * getMeasuredHeight() / 4 - stroke), (int) (right + stroke), (int) (bottom + stroke));
                 gd.draw(canvas);
 
-                Drawable d = ContextCompat.getDrawable(context, icons[currentIcon]);
+                int iconRes = icons[currentIcon];
+                if (cachedIcon == null || cachedIconRes != iconRes) {
+                    cachedIconRes = iconRes;
+                    Drawable raw = ContextCompat.getDrawable(context, iconRes);
+                    cachedIcon = raw != null ? raw.mutate() : null;
+                    cachedIconHasFilter = false;
+                }
                 int ICON_WIDTH = AndroidUtilities.dp(16 + 2 * progress);
                 int iconOffsetY = AndroidUtilities.dp(10);
-                d.setBounds(
-                        centerX - ICON_WIDTH,
-                        getMeasuredHeight() / 2 + iconOffsetY,
-                        centerX + ICON_WIDTH,
-                        getMeasuredHeight() / 2 + iconOffsetY + 2 * ICON_WIDTH
-                );
-                d.setColorFilter(new PorterDuffColorFilter(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), (int) (0x4F * progress)), PorterDuff.Mode.MULTIPLY));
-                d.draw(canvas);
+                if (cachedIcon != null) {
+                    cachedIcon.setBounds(
+                            centerX - ICON_WIDTH,
+                            getMeasuredHeight() / 2 + iconOffsetY,
+                            centerX + ICON_WIDTH,
+                            getMeasuredHeight() / 2 + iconOffsetY + 2 * ICON_WIDTH
+                    );
+                    int iconColor = ColorUtils.setAlphaComponent(color, (int) (0x4F * progress));
+                    if (!cachedIconHasFilter || cachedIconColor != iconColor) {
+                        cachedIconHasFilter = true;
+                        cachedIconColor = iconColor;
+                        cachedIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+                    }
+                    cachedIcon.draw(canvas);
+                }
 
-                gd.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-                gd.setColors(new int[]{0x00, Color.argb(30, r, g, b)});
-                gd.setCornerRadius(AndroidUtilities.dp(25));
-
-                Theme.dialogs_onlineCirclePaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), 0x3F));
+                Theme.dialogs_onlineCirclePaint.setColor(ColorUtils.setAlphaComponent(color, 0x3F));
                 outlinePaint.setStrokeWidth(Math.max(3, AndroidUtilities.dp(1.5f)));
 
-                CameraClusterDrawable cameraCluster = new CameraClusterDrawable();
                 cameraCluster.draw(
                         canvas,
                         left + AndroidUtilities.dp(16),

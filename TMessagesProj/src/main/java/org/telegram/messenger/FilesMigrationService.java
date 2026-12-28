@@ -65,11 +65,15 @@ public class FilesMigrationService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         NotificationsController.checkOtherNotificationsChannel();
-        Notification notification = new Notification.Builder(this, NotificationsController.OTHER_NOTIFICATIONS_CHANNEL)
+        Notification.Builder notificationBuilder = new Notification.Builder(this, NotificationsController.OTHER_NOTIFICATIONS_CHANNEL)
                 .setContentTitle(LocaleController.getString(R.string.MigratingFiles))
-                .setAutoCancel(false)
-                .setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon())
-                .build();
+                .setAutoCancel(false);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            notificationBuilder.setSmallIcon(CGResourcesHelper.getNotificationSmallIcon().toIcon(this));
+        } else {
+            notificationBuilder.setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon());
+        }
+        Notification notification = notificationBuilder.build();
 
         isRunning = true;
         new Thread() {
@@ -162,18 +166,22 @@ public class FilesMigrationService extends Service {
     long lastUpdateTime;
     private void updateProgress() {
         long time = System.currentTimeMillis();
-        if (time - lastUpdateTime > 20 || movedFilesCount >= totalFilesCount - 1) {
+        if (time - lastUpdateTime > 200 || movedFilesCount >= totalFilesCount - 1) {
+            lastUpdateTime = time;
             int currentCount = movedFilesCount;
             AndroidUtilities.runOnUIThread(() -> {
-                Notification notification = new Notification.Builder(FilesMigrationService.this, NotificationsController.OTHER_NOTIFICATIONS_CHANNEL)
+                Notification.Builder notificationBuilder = new Notification.Builder(FilesMigrationService.this, NotificationsController.OTHER_NOTIFICATIONS_CHANNEL)
                         .setContentTitle(LocaleController.getString(R.string.MigratingFiles))
                         .setContentText(String.format("%s/%s", currentCount, totalFilesCount))
-                        .setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon())
                         .setAutoCancel(false)
-                        .setProgress(totalFilesCount, currentCount, false)
-                        .build();
+                        .setProgress(totalFilesCount, currentCount, false);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    notificationBuilder.setSmallIcon(CGResourcesHelper.getNotificationSmallIcon().toIcon(FilesMigrationService.this));
+                } else {
+                    notificationBuilder.setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon());
+                }
                 NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                mNotificationManager.notify(301, notification);
+                mNotificationManager.notify(301, notificationBuilder.build());
             });
         }
     }

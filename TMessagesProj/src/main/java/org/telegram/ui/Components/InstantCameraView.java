@@ -958,6 +958,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             recordedTime = 0;
             progress = 0;
+            size = 0;
         }
         cancelled = false;
         file = null;
@@ -1239,7 +1240,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 if (videoEditedInfo.endTime > 0) {
                     videoEditedInfo.endTime *= 1000;
                 }
-                FileLoader.getInstance(currentAccount).cancelFileUpload(cameraFile.getAbsolutePath(), false);
+                cancelRecordingUpload(cameraFile);
             } else {
                 videoEditedInfo.estimatedSize = Math.max(1, size);
             }
@@ -1306,6 +1307,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
+    private void cancelRecordingUpload(File recording) {
+        if (recording != null) {
+            // The upload maps and size hints are keyed by encryption mode.
+            FileLoader.getInstance(currentAccount).cancelFileUpload(recording.getAbsolutePath(), isSecretChat);
+        }
+    }
+
     public void cancel(boolean byGesture) {
         stopProgressTimer();
         if (videoPlayer != null) {
@@ -1326,6 +1334,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             cameraThread = null;
         } else if (videoEncoder != null) {
             videoEncoder.stopRecording(VideoRecorder.ENCODER_SEND_CANCEL, new SendOptions(true, 0, 0, 0, 0, 0));
+        } else {
+            // The encoder has already closed while a preview is still open.
+            cancelRecordingUpload(cameraFile);
         }
         if (cameraFile != null) {
             if (BuildVars.LOGS_ENABLED) {
@@ -3223,7 +3234,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
                 }
             }
-//            FileLoader.getInstance(currentAccount).cancelFileUpload(videoFile.getAbsolutePath(), false);
             AndroidUtilities.runOnUIThread(() -> {
                 videoEditedInfo = new VideoEditedInfo();
                 videoEditedInfo.roundVideo = true;
@@ -3443,7 +3453,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             FileLog.d("InstantCamera handleStopRecording send " + send);
             if (send == ENCODER_SEND_CANCEL) {
-                FileLoader.getInstance(currentAccount).cancelFileUpload(videoFile.getAbsolutePath(), false);
+                cancelRecordingUpload(videoFile);
                 try {
                     fileToWrite.delete();
                 } catch (Throwable ignore) {}
@@ -3476,7 +3486,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                             if (videoEditedInfo.endTime > 0) {
                                 videoEditedInfo.endTime *= 1000;
                             }
-                            if (cameraFile != null) FileLoader.getInstance(currentAccount).cancelFileUpload(cameraFile.getAbsolutePath(), false);
+                            cancelRecordingUpload(videoFile);
                         } else {
                             videoEditedInfo.estimatedSize = Math.max(1, size);
                         }
@@ -3833,15 +3843,24 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         private void didWriteData(File file, long availableSize, boolean last) {
-            if (videoConvertFirstWrite) {
-                FileLoader.getInstance(currentAccount).uploadFile(file.toString(), isSecretChat, false, 1, ConnectionsManager.FileTypeVideo, false);
-                videoConvertFirstWrite = false;
-                if (last) {
-                    FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(file.toString(), isSecretChat, availableSize, last ? file.length() : 0);
+            FileLoader loader = FileLoader.getInstance(currentAccount);
+            String path = file.getAbsolutePath();
+            long finalSize = last ? file.length() : 0;
+            if (last && finalSize == 0) {
+                // Zero means "still growing" to a streaming upload. An empty or
+                // missing final file must release the slot and report failure.
+                if (videoConvertFirstWrite) {
+                    loader.uploadFile(path, isSecretChat, false, ConnectionsManager.FileTypeVideo);
+                } else {
+                    cancelRecordingUpload(file);
                 }
-            } else {
-                FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(file.toString(), isSecretChat, availableSize, last ? file.length() : 0);
+                return;
             }
+            if (videoConvertFirstWrite) {
+                loader.uploadFile(path, isSecretChat, false, 1, ConnectionsManager.FileTypeVideo, false);
+                videoConvertFirstWrite = false;
+            }
+            loader.checkUploadNewDataAvailable(path, isSecretChat, availableSize, finalSize);
         }
 
         public void drainEncoder(boolean endOfStream) throws Exception {

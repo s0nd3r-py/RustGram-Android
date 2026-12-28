@@ -287,7 +287,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         } else {
             BlurredBackgroundDrawableViewFactory(colorSource)
         }
-        factory.setLiquidGlassEffectAllowed(!InterfaceStyle.isMaterial())
+        factory.setLiquidGlassEffectAllowed(!InterfaceStyle.isModern())
         factory.setGlassEngine(engine)
         factory.setOutset(AndroidUtilities.dp(8f))
         glassEngine = engine
@@ -331,6 +331,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             }
             glassDrawable?.invalidateDisplayList()
         }
+        captureWidth = 0
+        captureHeight = 0
         capturePending = true
     }
 
@@ -371,26 +373,39 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         val root = backdropRootRef?.get()
         if (capturePending && !captureFailed && node != null && root != null && isSeparateBackdrop(root) &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated &&
-            GlassEngine.getCurrentGlassSettings().isBlurEnabled &&
-            captureWidth > 0 && captureHeight > 0 && !node.inRecording()) {
-            try {
-                val recording = node.beginRecording(captureWidth, captureHeight)
-                // This is a hardware recording of a sibling subtree, clipped to
-                // the notification strip. No bitmap readback or software blur.
-                recording.clipRect(0, 0, captureWidth, captureHeight)
-                recording.translate(backdropBounds.left, backdropBounds.top)
-                root.draw(recording)
-                capturePending = false
-                lastBackdropBounds.set(backdropBounds)
-            } catch (e: RuntimeException) {
-                // Unsupported/failed driver recording falls back to the themed
-                // surface rather than retrying the same failing work every frame.
-                captureFailed = true
-                FileLog.e(e)
-            } finally {
-                if (node.inRecording()) node.endRecording()
+            GlassEngine.getCurrentGlassSettings().isBlurEnabled && !node.inRecording()) {
+            val parent = overlayParentRef?.get()
+            if ((captureWidth <= 0 || captureHeight <= 0) && parent != null &&
+                ViewPositionWatcher.computeRectInParent(root, parent, backdropBounds) &&
+                ViewPositionWatcher.computeRectInParent(bannerContainer, parent, bannerBounds)) {
+                captureWidth = parent.width
+                captureHeight = ceil(maxOf(
+                    bannerBounds.bottom + AndroidUtilities.dp(48f),
+                    (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(150f)).toFloat()
+                )).toInt().coerceAtMost(parent.height)
+                glassDrawable?.setSourceOffset(bannerBounds.left, bannerBounds.top)
             }
-            glassDrawable?.invalidateDisplayList()
+            if (captureWidth > 0 && captureHeight > 0) {
+                try {
+                    val recording = node.beginRecording(captureWidth, captureHeight)
+                    // This is a hardware recording of a sibling subtree, clipped to
+                    // the notification strip. No bitmap readback or software blur.
+                    recording.clipRect(0, 0, captureWidth, captureHeight)
+                    recording.translate(backdropBounds.left, backdropBounds.top)
+                    root.draw(recording)
+                    capturePending = false
+                    captureFailed = false
+                    lastBackdropBounds.set(backdropBounds)
+                } catch (e: RuntimeException) {
+                    // Unsupported/failed driver recording falls back to the themed
+                    // surface rather than retrying the same failing work every frame.
+                    captureFailed = true
+                    FileLog.e(e)
+                } finally {
+                    if (node.inRecording()) node.endRecording()
+                }
+                glassDrawable?.invalidateDisplayList()
+            }
         }
         super.dispatchDraw(canvas)
     }
@@ -417,8 +432,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
     fun updateColors() {
         // This host survives style changes. Restore the iOS opt-in after a
-        // Material launch; the engine's effective settings gate it on every style.
-        if (!InterfaceStyle.isMaterial()) {
+        // Material You or MIUIX launch; the engine's effective settings gate it on every style.
+        if (!InterfaceStyle.isModern()) {
             glassDrawable?.setLiquidGlassEffectAllowed()
         }
         cardBgPaint.color = Theme.getColor(Theme.key_windowBackgroundWhite)
@@ -445,6 +460,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         user: TLRPC.User?,
         chat: TLRPC.Chat?
     ) {
+        captureFailed = false
         updateColors()
         bannerGeneration++
 

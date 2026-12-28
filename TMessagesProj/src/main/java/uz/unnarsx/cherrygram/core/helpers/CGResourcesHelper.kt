@@ -49,13 +49,36 @@ object CGResourcesHelper {
     private var notificationSmallForeground = 0
     private var notificationSmallSize = 0
     private var notificationSmallIcon: IconCompat? = null
+    private var notificationCustomStamp = -1L
+    private var notificationCustomSmallIcon: IconCompat? = null
 
     @JvmStatic
+    @Synchronized
+    fun invalidateNotificationIcons() {
+        notificationLauncherKey = null
+        notificationLauncherBitmap = null
+        notificationSmallForeground = 0
+        notificationSmallSize = 0
+        notificationSmallIcon = null
+        notificationCustomStamp = -1L
+        notificationCustomSmallIcon = null
+    }
+
+    @JvmStatic
+    @Synchronized
     fun getNotificationSmallIcon(): IconCompat {
+        val context = ApplicationLoader.applicationContext
+        if (CherrygramCoreConfig.oldNotificationIcon) {
+            return IconCompat.createWithResource(context, R.drawable.notification)
+        }
         if (me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()) {
+            val size = AndroidUtilities.dp(24f)
+            val stamp = me.s0nd3r.rustgram.core.RustCustomIconManager.iconStamp()
+            if (stamp > 0 && stamp == notificationCustomStamp && notificationSmallSize == size) {
+                notificationCustomSmallIcon?.let { return it }
+            }
             val customBmp = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(128)
             if (customBmp != null && !customBmp.isRecycled) {
-                val size = AndroidUtilities.dp(24f)
                 val contentSize = AndroidUtilities.dp(20f).toFloat()
                 val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -67,7 +90,11 @@ object CGResourcesHelper {
                     android.graphics.RectF(pad, pad, pad + contentSize, pad + contentSize),
                     paint
                 )
-                return IconCompat.createWithBitmap(out)
+                return IconCompat.createWithBitmap(out).also {
+                    notificationCustomStamp = stamp
+                    notificationSmallSize = size
+                    notificationCustomSmallIcon = it
+                }
             }
         }
         return getNotificationSmallIcon(LauncherIconController.getCurrentIcon())

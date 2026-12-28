@@ -28,9 +28,6 @@ pub struct NativeByteBuffer {
     java_byte_buffer: Option<GlobalRef>,
 }
 
-// `NativeByteBuffer` owns `storage` exclusively; `GlobalRef` is thread-safe in JNI.
-unsafe impl Send for NativeByteBuffer {}
-
 impl NativeByteBuffer {
     pub fn new(size: usize) -> Self {
         let alloc_size = size;
@@ -130,9 +127,6 @@ impl NativeByteBuffer {
     }
 
     pub fn compact(&mut self) {
-        if self.position == self.limit {
-            return;
-        }
         let rem = self.limit - self.position;
         self.storage.copy_within(self.position..self.limit, 0);
         self.position = rem;
@@ -281,64 +275,37 @@ impl NativeByteBuffer {
     }
 
     pub fn write_byte_array(&mut self, b: &[u8]) -> Result<(), TgNetError> {
-        let length = b.len();
-        let header_len = if length <= 253 {
-            if self.calculate_size_only {
-                self.capacity += 1;
-            } else {
-                if self.position + 1 > self.limit {
-                    return Err(TgNetError::BufferOverflow("write byte array header"));
-                }
-                self.storage[self.position] = length as u8;
-                self.position += 1;
-            }
-            1
-        } else {
-            if self.calculate_size_only {
-                self.capacity += 4;
-            } else {
-                if self.position + 4 > self.limit {
-                    return Err(TgNetError::BufferOverflow("write byte array header"));
-                }
-                self.storage[self.position] = 254;
-                self.storage[self.position + 1] = (length & 0xff) as u8;
-                self.storage[self.position + 2] = ((length >> 8) & 0xff) as u8;
-                self.storage[self.position + 3] = ((length >> 16) & 0xff) as u8;
-                self.position += 4;
-            }
-            4
-        };
-
-        if self.calculate_size_only {
-            self.capacity += length;
-        } else {
-            if self.position + length > self.limit {
-                return Err(TgNetError::BufferOverflow("write byte array payload"));
-            }
-            self.storage[self.position..self.position + length].copy_from_slice(b);
-            self.position += length;
+        // The long TL prefix stores exactly 24 bits. Check the entire field
+        // before advancing the cursor or modifying an existing frame.
+        if b.len() > 0x00ff_ffff {
+            return Err(TgNetError::BufferOverflow("TL byte array length"));
         }
-
-        let rem = (length + header_len) % 4;
-        let addition = if rem != 0 { 4 - rem } else { 0 };
+        let header = if b.len() <= 253 { 1 } else { 4 };
+        let total = (header + b.len() + 3) & !3;
         if self.calculate_size_only {
-            self.capacity += addition;
-        } else {
-            if self.position + addition > self.limit {
-                return Err(TgNetError::BufferOverflow("write byte array padding"));
-            }
-            for i in 0..addition {
-                self.storage[self.position + i] = 0;
-            }
-            self.position += addition;
+            self.capacity = self.capacity.checked_add(total)
+                .ok_or(TgNetError::BufferOverflow("TL byte array size"))?;
+            return Ok(());
         }
+        if self.remaining() < total {
+            return Err(TgNetError::BufferOverflow("write byte array"));
+        }
+        let field = &mut self.storage[self.position..self.position + total];
+        if header == 1 {
+            field[0] = b.len() as u8;
+        } else {
+            let prefix = ((b.len() as u32) << 8) | 254;
+            field[..4].copy_from_slice(&prefix.to_le_bytes());
+        }
+        field[header..header + b.len()].copy_from_slice(b);
+        field[header + b.len()..].fill(0);
+        self.position += total;
         Ok(())
     }
 
     pub fn write_byte_buffer(&mut self, b: &mut NativeByteBuffer) -> Result<(), TgNetError> {
         b.rewind();
-        let slice = b.as_bytes().to_vec();
-        self.write_byte_array(&slice)
+        self.write_byte_array(b.as_bytes())
     }
 
     pub fn write_double(&mut self, d: f64) -> Result<(), TgNetError> {
@@ -428,31 +395,25 @@ impl NativeByteBuffer {
     }
 
     fn read_tl_byte_range(&mut self, context: &'static str) -> Result<(usize, usize, usize), TgNetError> {
-        if self.calculate_size_only || self.position + 1 > self.limit {
+        if self.calculate_size_only || self.remaining() == 0 {
             return Err(TgNetError::BufferUnderflow(context));
         }
-        let first = usize::from(self.storage[self.position]);
-        self.position += 1;
-        let (length, sl) = if first >= 254 {
-            if self.position + 3 > self.limit {
+        let field = self.as_remaining_slice();
+        let (length, header) = if field[0] >= 254 {
+            if field.len() < 4 {
                 return Err(TgNetError::BufferUnderflow(context));
             }
-            let len = usize::from(self.storage[self.position])
-                | (usize::from(self.storage[self.position + 1]) << 8)
-                | (usize::from(self.storage[self.position + 2]) << 16);
-            self.position += 3;
-            (len, 4usize)
+            (u32::from_le_bytes([field[1], field[2], field[3], 0]) as usize, 4)
         } else {
-            (first, 1usize)
+            (usize::from(field[0]), 1)
         };
-        let rem = (length + sl) % 4;
-        let addition = if rem != 0 { 4 - rem } else { 0 };
-        if self.position + length + addition > self.limit {
+        let total = (header + length + 3) & !3;
+        if field.len() < total {
             return Err(TgNetError::BufferUnderflow(context));
         }
-        let start = self.position;
-        self.position += length + addition;
-        Ok((start, length, addition))
+        let start = self.position + header;
+        self.position += total;
+        Ok((start, length, total - header - length))
     }
 
     pub fn read_string(&mut self) -> Result<String, TgNetError> {
@@ -493,6 +454,8 @@ impl NativeByteBuffer {
         Ok(raw)
     }
 }
+
+const MAX_POOLED_CAPACITY: usize = 160_000;
 
 /// Thread-safe bucketed pool mirroring `BuffersStorage.cpp`.
 pub struct BuffersStorage {
@@ -543,8 +506,8 @@ impl BufferBuckets {
             Some((&mut self.b16384, 16384 + 200, 10))
         } else if byte_count <= 40000 {
             Some((&mut self.b32768, 40000, 10))
-        } else if byte_count <= 160000 {
-            Some((&mut self.b_big, 160000, 10))
+        } else if byte_count <= MAX_POOLED_CAPACITY {
+            Some((&mut self.b_big, MAX_POOLED_CAPACITY, 10))
         } else {
             None
         }
@@ -595,10 +558,15 @@ impl BuffersStorage {
             return;
         }
         let cap = buf.capacity();
+        if cap > MAX_POOLED_CAPACITY {
+            return;
+        }
         buf.clear();
         let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((bucket, _, max_count)) = guard.select_bucket(cap) {
-            if bucket.len() < max_count {
+        if let Some((bucket, bucket_cap, max_count)) = guard.select_bucket(cap) {
+            // from_boxed also accepts non-pool allocations. A short backing
+            // store cannot serve another request in the same size class.
+            if cap == bucket_cap && bucket.len() < max_count {
                 bucket.push(buf);
             }
         }
@@ -631,6 +599,20 @@ impl PooledBuffer {
 
     pub fn allocate(size: usize) -> Self {
         BuffersStorage::global().get_free_buffer(size)
+    }
+
+    /// Consuming JNI handoffs retain only the serialized bytes. Large upload
+    /// chunks already own exact-size, unpooled allocations. Transfer those
+    /// allocations directly into the actor and release the JNI view now.
+    pub(crate) fn into_bytes(mut self) -> Vec<u8> {
+        if self.capacity() > MAX_POOLED_CAPACITY && self.limit() == self.capacity() {
+            let owned = self.inner.take().expect("PooledBuffer already moved");
+            let NativeByteBuffer { storage, java_byte_buffer, .. } = *owned;
+            drop(java_byte_buffer);
+            storage.into_vec()
+        } else {
+            self.as_bytes().to_vec()
+        }
     }
 
     pub fn into_raw(mut self) -> *mut NativeByteBuffer {
@@ -752,5 +734,70 @@ pub trait TlObject {
         let mut calc = NativeByteBuffer::new_size_calculator();
         self.serialize_to_stream(&mut calc)?;
         Ok(calc.capacity())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_consumed_jni_payload_moves_exact_storage_and_respects_a_shorter_limit() {
+        let mut payload = PooledBuffer::allocate(MAX_POOLED_CAPACITY + 1);
+        let storage = payload.as_bytes().as_ptr();
+        payload.as_bytes_mut()[MAX_POOLED_CAPACITY] = 42;
+        let data = payload.into_bytes();
+        assert_eq!(data.as_ptr(), storage);
+        assert_eq!(data.last(), Some(&42));
+
+        let mut partial = PooledBuffer::allocate(MAX_POOLED_CAPACITY + 1);
+        partial.write_bytes(&[7, 8]).unwrap();
+        partial.flip();
+        assert_eq!(partial.into_bytes(), [7, 8]);
+    }
+
+    #[test]
+    fn pool_never_recycles_short_backing_store_into_larger_size_class() {
+        let pool = BuffersStorage::new();
+        pool.reuse_free_buffer_boxed(Box::new(NativeByteBuffer::new(9)));
+        let mut buffer = pool.get_free_buffer_boxed(128);
+        assert_eq!(buffer.limit(), 128);
+        buffer.write_bytes(&[1; 128]).unwrap();
+        buffer.compact();
+        assert_eq!(buffer.position(), 0);
+        assert_eq!(buffer.remaining(), 128);
+    }
+
+    #[test]
+    fn tl_byte_arrays_preserve_padding_and_cursor_across_short_and_long_headers() {
+        for size in [0, 1, 2, 3, 4, 252, 253, 254, 255, 256, 65_537] {
+            let payload = vec![0x5a; size];
+            let mut calc = NativeByteBuffer::new_size_calculator();
+            calc.write_byte_array(&payload).unwrap();
+            let header = if size <= 253 { 1 } else { 4 };
+            let expected = (size + header + 3) / 4 * 4;
+            assert_eq!(calc.capacity(), expected);
+            let mut buf = NativeByteBuffer::from_slice(&vec![0xff; expected]);
+            buf.set_limit(expected - 1);
+            assert!(buf.write_byte_array(&payload).is_err());
+            assert_eq!(buf.position(), 0);
+            assert!(buf.as_bytes().iter().all(|&b| b == 0xff));
+            buf.clear();
+            buf.write_byte_array(&payload).unwrap();
+            assert_eq!(buf.position(), expected);
+            if header == 1 {
+                assert_eq!(buf.as_bytes()[0], size as u8);
+            } else {
+                assert_eq!(&buf.as_bytes()[..4], &[254, size as u8, (size >> 8) as u8, (size >> 16) as u8]);
+            }
+            assert!(buf.as_bytes()[header + size..].iter().all(|&b| b == 0));
+            buf.flip();
+            buf.set_limit(expected - 1);
+            assert!(buf.read_byte_array().is_err());
+            assert_eq!(buf.position(), 0);
+            buf.set_limit(expected);
+            assert_eq!(buf.read_byte_array().unwrap(), payload);
+            assert_eq!(buf.remaining(), 0);
+        }
     }
 }

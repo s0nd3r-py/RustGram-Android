@@ -107,6 +107,8 @@ public final class RustNativeBridge {
 
     public static native String nativePresenceRegisterSession(String baseUrl, long userId, String cachedToken);
 
+    public static native void nativePresenceInvalidateSession(String origin, long uid, String staleToken);
+
     public static native long nativePresenceHealthCheck(String baseUrl);
 
     public static native boolean nativeBannerSyncIfChanged(String baseUrl, long userId, String token, String bannerJson);
@@ -116,8 +118,6 @@ public final class RustNativeBridge {
     public static native byte[] nativeBannerFetchImage(String baseUrl, long userId, String version);
 
     public static native boolean nativePresenceSyncDedup(String baseUrl, long userId, String token, String dedupKey, String presenceJson);
-
-    public static native String nativeProfileGetCachedOnly(long userId);
 
     public static native String nativeProfileFetchCached(String baseUrl, long userId, boolean forceRefresh);
 

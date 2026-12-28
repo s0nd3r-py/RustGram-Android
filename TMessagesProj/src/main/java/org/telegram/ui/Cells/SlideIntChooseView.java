@@ -59,6 +59,9 @@ public class SlideIntChooseView extends FrameLayout implements Theme.Colorable {
     private final AnimatedTextView valueText;
     private final AnimatedTextView maxText;
     private final SeekBarView seekBarView;
+    private final Rect exclusionLeft = new Rect();
+    private final Rect exclusionRight = new Rect();
+    private final java.util.List<Rect> exclusionRects = Arrays.asList(exclusionLeft, exclusionRight);
 
     public SlideIntChooseView(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -312,10 +315,12 @@ public class SlideIntChooseView extends FrameLayout implements Theme.Colorable {
         );
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            setSystemGestureExclusionRects(Arrays.asList(
-                new Rect(0, 0, dp(80), getMeasuredHeight()),
-                new Rect(getMeasuredWidth() - dp(80), 0, getMeasuredWidth(), getMeasuredHeight())
-            ));
+            int w = getMeasuredWidth();
+            int h = getMeasuredHeight();
+            int edge = dp(80);
+            exclusionLeft.set(0, 0, edge, h);
+            exclusionRight.set(w - edge, 0, w, h);
+            setSystemGestureExclusionRects(exclusionRects);
         }
     }
 

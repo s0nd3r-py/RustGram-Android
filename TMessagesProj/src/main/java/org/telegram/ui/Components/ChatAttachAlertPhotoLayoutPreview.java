@@ -1692,6 +1692,7 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
         };
 
         private int undoViewId = 0;
+        private final RectF draggingCellXY = new RectF();
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
@@ -1730,7 +1731,6 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
                 groupY = 0;
                 RectF drawingRect = draggingCell.rect();
                 PointF dragPoint = dragTranslate();
-                RectF draggingCellXY = new RectF();
                 float cx = dragPoint.x, cy = dragPoint.y;
                 draggingCellXY.set(
                     cx - drawingRect.width() / 2,

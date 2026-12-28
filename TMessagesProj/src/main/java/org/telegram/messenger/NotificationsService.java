@@ -91,7 +91,7 @@ public class NotificationsService extends Service {
 
         startForeground(1390,
                 new NotificationCompat.Builder(this, "cgPush")
-                        .setSmallIcon(CGResourcesHelper.INSTANCE.getResidentNotificationIcon())
+                        .setSmallIcon(CGResourcesHelper.getNotificationSmallIcon())
                         .setShowWhen(false)
                         .setOngoing(true)
                         .setContentText(LocaleController.getString(R.string.CG_PushService))

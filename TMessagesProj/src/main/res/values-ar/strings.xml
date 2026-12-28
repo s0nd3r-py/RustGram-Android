@@ -1243,4 +1243,24 @@
     <string name="RemindTodayAt">\'ذكّرني اليوم عند\' HH:mm</string>
     <string name="RemindDayAt">\'ذكّرني بتاريخ\' d MMM \'عند\' HH:mm</string>
     <string name="RemindDayYearAt">\'ذكّرني بتاريخ\' d MMM yyyy \'عند\' HH:mm</string>
+    <!-- [BOT-LOGIN] -->
+    <string name="RG_BotLogin_Button">تسجيل الدخول كبوت</string>
+    <string name="RG_BotLogin_Button_Sub">اربط بوت تيليجرام الخاص بك باستخدام رمز API.</string>
+    <string name="RG_BotLogin_Title">رمز البوت</string>
+    <string name="RG_BotLogin_Desc">أدخل رمز API الذي يوفره @BotFather لربط البوت الخاص بك.</string>
+    <string name="RG_BotLogin_Hint">123456789:AAH…</string>
+    <string name="RG_BotLogin_Paste">لصق</string>
+    <string name="RG_BotLogin_ShowToken">إظهار الرمز</string>
+    <string name="RG_BotLogin_HideToken">إخفاء الرمز</string>
+    <string name="RG_BotLogin_CreateLink">ليس لديك بوت؟ أنشئ واحداً عبر **@BotFather**</string>
+    <string name="RG_BotLogin_AlreadyAdded">هذا البوت متصل بالفعل. جارٍ التبديل إلى حسابه.</string>
+    <string name="RG_BotLogin_Error_Empty">أدخل رمز البوت للمتابعة.</string>
+    <string name="RG_BotLogin_Error_Invalid">رمز البوت غير صالح. تحقق منه في @BotFather وحاول مرة أخرى.</string>
+    <string name="RG_BotLogin_Error_Revoked">تم إلغاء هذا الرمز أو انتهت صلاحيته. أنشئ رمزاً جديداً عبر @BotFather.</string>
+    <string name="RG_BotLogin_Error_Network">لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مرة أخرى.</string>
+    <string name="RG_BotLogin_Error_Timeout">انتهت مهلة الاتصال. يرجى المحاولة مرة أخرى.</string>
+    <string name="RG_BotLogin_Error_FloodWait">محاولات كثيرة جداً. حاول مجدداً خلال %1$d ثانية.</string>
+    <string name="RG_BotLogin_Error_ApiConfig">خطأ في إعدادات API للتطبيق. تعذرت مصادقة البوت.</string>
+    <string name="RG_BotLogin_Error_Generic">تعذر تسجيل الدخول برمز البوت هذا. يرجى المحاولة مرة أخرى.</string>
+    <string name="RG_BotLogin_Error_Api">خطأ في Telegram API (%1$s). يرجى المحاولة مرة أخرى.</string>
 </resources>

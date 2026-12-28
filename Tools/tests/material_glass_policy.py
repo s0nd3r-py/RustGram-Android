@@ -296,7 +296,7 @@ public class PolicyProbe {
             int actualGeneration=GlassEngine.getGlassSettingsGenerationId();
             GlassSettings actual=GlassEngine.getCurrentGlassSettings();
             assert actual.isBlurEnabled==((flags&1)!=0) : "Style changed blur";
-            assert actual.isLiquidGlassEnabled==(style!=3 && (flags&2)!=0) : "Liquid policy";
+            assert actual.isLiquidGlassEnabled==(style!=1 && style!=3 && (flags&2)!=0) : "Liquid policy";
             assert LiteMode.flags==flags : "Persisted flags changed";
             assert actualGeneration==generation+(previous.equals(actual)?0:1) : "Stale generation";
             previous=actual; generation=actualGeneration;
@@ -377,7 +377,7 @@ chrome = chats[chats.index("    private var savedCenterChatTitle"):chats.index("
 chrome += chats[chats.index("    private var savedIosInputField"):chats.index("    var hideSendAsChannel")]
 overlay = source("me/s0nd3r/rustgram/ui/RustInAppNotificationOverlay.kt")
 permission = next(line.strip() for line in overlay.splitlines() if "factory.setLiquidGlassEffectAllowed(" in line)
-restore_permission = method(overlay, "if (!InterfaceStyle.isMaterial())")
+restore_permission = method(overlay, "if (!InterfaceStyle.isModern())")
 kotlin = r'''
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -420,14 +420,14 @@ fun main() {
         InterfaceStyle.style=style
         live.updateColors()
         val effective=live.glassDrawable!!.allowed && org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled
-        check(effective==(style!=3)) { "Live notification style transition failed for $style" }
+        check(effective==(style!=1 && style!=3)) { "Live notification style transition failed for $style" }
     }
     fun flags()=listOf(Chats.centerChatTitle, Chats.unreadBadgeOnBackButton,
         Chats.unreadBadgeOnBackButton_iOS, Chats.iOSMessageInputField)
     for(style in listOf(2,3,1,2)) {
         InterfaceStyle.style=style
         check(flags()==List(4) { style==2 }) { "Incorrect default iOS chrome for $style" }
-        check(liquidPermission()==(style!=3)) { "Material notification enabled liquid" }
+        check(liquidPermission()==(style!=1 && style!=3)) { "Modern style notification enabled liquid" }
     }
     check(Chats.sharedPreferences.writes==0)
     val keys=listOf("AP_CenterChatTitle_v2", "CP_UnreadBadgeOnBackButton",

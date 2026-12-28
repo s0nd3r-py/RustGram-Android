@@ -74,8 +74,8 @@ public class AnimatedNumberLayout {
         oldLetters.clear();
         oldLetters.addAll(letters);
         letters.clear();
-        String oldText = String.format(Locale.US, "%d", currentNumber);
-        String text = String.format(Locale.US, "%d", number);
+        String oldText = Integer.toString(currentNumber);
+        String text = Integer.toString(number);
         boolean forwardAnimation = number > currentNumber;
         currentNumber = number;
         progress = 0;

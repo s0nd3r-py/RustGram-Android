@@ -33,6 +33,7 @@ import androidx.annotation.NonNull;
 
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
@@ -70,6 +71,7 @@ public class ChatHeaderPreviewView extends FrameLayout {
 
     public ChatHeaderPreviewView(Context context, BaseFragment fragment, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        NotificationCenter.getGlobalInstance().listen(this, NotificationCenter.didSetNewWallpapper, args -> invalidate());
 
         setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
 
@@ -97,7 +99,7 @@ public class ChatHeaderPreviewView extends FrameLayout {
             glassBackgroundSourceRenderNode.setUnderSource(navbarContentSourceWallpaper);
 
             BlurredBackgroundDrawableViewFactory glassBackgroundDrawableFactory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode);
-            glassBackgroundDrawableFactory.setLiquidGlassEffectAllowed(LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
+            glassBackgroundDrawableFactory.setLiquidGlassEffectAllowed(true);
             glassBackgroundDrawableFactory.setSourceRootView(viewPositionWatcher, this);
 
             actionBar.setupGlass(glassBackgroundDrawableFactory, BlurredBackgroundProviderImpl.topPanelChatActivity(resourcesProvider));
@@ -153,12 +155,18 @@ public class ChatHeaderPreviewView extends FrameLayout {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        if (backgroundGradientDisposable != null) {
+            backgroundGradientDisposable.dispose();
+            backgroundGradientDisposable = null;
+        }
+        backgroundDrawable = null;
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void onDraw(@NonNull Canvas canvas) {
         Drawable drawable = Theme.getCachedWallpaperNonBlocking();
-
-        if (Theme.wallpaperLoadTask != null) {
-            invalidate();
-        }
 
         if (drawable != backgroundDrawable) {
             if (backgroundGradientDisposable != null) {

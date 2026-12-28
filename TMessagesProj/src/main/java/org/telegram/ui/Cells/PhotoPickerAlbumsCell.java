@@ -143,7 +143,7 @@ public class PhotoPickerAlbumsCell extends FrameLayout {
                 albumView.imageView.setImageDrawable(Theme.chat_attachEmptyDrawable);
             }
             albumView.nameTextView.setText(albumEntry.bucketName);
-            albumView.countTextView.setText(String.format("%d", albumEntry.photos.size()));
+            albumView.countTextView.setText(Integer.toString(albumEntry.photos.size()));
         } else {
             albumViews[a].setVisibility(INVISIBLE);
         }

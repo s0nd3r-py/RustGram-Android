@@ -187,7 +187,7 @@ class ContactsRemoteViewsFactory implements RemoteViewsService.RemoteViewsFactor
                     if (dialog.unread_count > 99) {
                         count = String.format("%d+", 99);
                     } else {
-                        count = String.format("%d", dialog.unread_count);
+                        count = Integer.toString(dialog.unread_count);
                     }
                     rv.setTextViewText(a == 0 ? R.id.contacts_widget_item_badge1 : R.id.contacts_widget_item_badge2, count);
                     rv.setViewVisibility(a == 0 ? R.id.contacts_widget_item_badge_bg1 : R.id.contacts_widget_item_badge_bg2, View.VISIBLE);

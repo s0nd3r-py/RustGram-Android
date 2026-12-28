@@ -82,7 +82,6 @@
     <uses-permission android:name="com.oppo.launcher.permission.WRITE_SETTINGS"/>
     <uses-permission android:name="me.everything.badger.permission.BADGE_COUNT_READ"/>
     <uses-permission android:name="me.everything.badger.permission.BADGE_COUNT_WRITE"/>
-    <uses-permission android:name="com.android.vending.BILLING"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="replace" />
 
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
@@ -753,6 +752,29 @@
             </intent-filter>
         </receiver>
 
+        <!-- One isolated interpreter per instance. Android 7–9 use statically named service slots. -->
+        <!-- Separate isolated UIDs. The :widgets prefix also skips client startup on API 24–27. -->
+        <service
+            android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService"
+            android:process=":widgets_plugin0"
+            android:isolatedProcess="true"
+            android:exported="false" />
+        <service
+            android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService$SlotB"
+            android:process=":widgets_plugin1"
+            android:isolatedProcess="true"
+            android:exported="false" />
+        <service
+            android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService$SlotC"
+            android:process=":widgets_plugin2"
+            android:isolatedProcess="true"
+            android:exported="false" />
+        <service
+            android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService$SlotD"
+            android:process=":widgets_plugin3"
+            android:isolatedProcess="true"
+            android:exported="false" />
+
         <!-- The widget engine (HTML widgets' code): no permissions, files or network; one process for every widget. -->
         <service
             android:name="org.telegram.utils.twidget.WidgetEngineService"
@@ -899,12 +921,6 @@
             </intent-filter>
         </receiver>
 
-        <receiver android:name=".RefererReceiver" android:exported="true" android:permission="android.permission.INSTALL_PACKAGES">
-            <intent-filter>
-                <action android:name="com.android.vending.INSTALL_REFERRER" />
-            </intent-filter>
-        </receiver>
-
         <receiver android:name=".WearReplyReceiver" android:enabled="true"/>
 
         <service
@@ -993,19 +1009,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/kaboom_widget_info"
                 />
-        </receiver>
-
-        <service android:name="com.google.android.gms.measurement.AppMeasurementService"
-            android:enabled="true"
-            android:exported="false"/>
-
-        <receiver android:name="com.google.android.gms.measurement.AppMeasurementReceiver"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.android.gms.measurement.UPLOAD" />
-                <action android:name="com.android.vending.INSTALL_REFERRER"/>
-            </intent-filter>
         </receiver>
 
 <!--        <receiver android:name=".FeedWidgetProvider">-->

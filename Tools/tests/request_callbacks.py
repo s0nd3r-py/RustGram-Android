@@ -27,7 +27,8 @@ for name in ("RequestFlagWithoutLogin", "RequestFlagListenAfterCancel", "Request
         raise AssertionError(f"production constant missing: {name}")
     constants.append(match.group(0))
 loader_source = (ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/FileLoadOperation.java").read_text()
-clear_operation = loader_source[loader_source.index("    private void clearOperation("):loader_source.index("    private void requestReference(")]
+clear_operation = loader_source[loader_source.index("    private void discardBackloggedDownloads("):loader_source.index("    private void cleanup()")]
+clear_operation += loader_source[loader_source.index("    private void clearOperation("):loader_source.index("    private void requestReference(")]
 
 # Service-boundary fake: runStorageTask always runs under the supplied token,
 # including stale/zero tokens. Acceptance is checked separately by the cache sink.
@@ -59,6 +60,12 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import me.s0nd3r.rustgram.core.RustEventDispatcher;
 public class CallbackTest {
+ static final class PluginHost {
+  static boolean fail;
+  static void request(int account, Object request, boolean complete, int errorCode) {
+      if (fail) throw new IllegalStateException("observer failed");
+  }
+ }
  interface RequestDelegateInternal {
   void run(long response,int errorCode,String errorText,int networkType,long timestamp,long requestMsgId,int dcId);
  }
@@ -93,7 +100,11 @@ public class CallbackTest {
   static class NativeByteBuffer {
    static int allocations,releases,detaches,borrowedReleases;static Runnable wrapHook;long address;boolean reused,borrowed;
    NativeByteBuffer(int size){address=++allocations;}
-   static NativeByteBuffer wrap(long address){if(wrapHook!=null)wrapHook.run();NativeByteBuffer b=new NativeByteBuffer(0);allocations--;b.address=address;b.borrowed=true;return b;}
+   static class Borrowed extends NativeByteBuffer implements AutoCloseable {
+    Borrowed(long address){super(0);allocations--;this.address=address;borrowed=true;reused=true;}
+    public void close(){address=0;}
+   }
+   static Borrowed borrow(long address){if(wrapHook!=null)wrapHook.run();return new Borrowed(address);}
    void setDataSourceType(int type){} int limit(){return 4;}int readInt32(boolean strict){return 0;}
    long detach(){long result=address;if(result!=0){address=0;detaches++;}return result;}
    void reuse(){if(address!=0){address=0;if(borrowed)borrowedReleases++;else releases++;}}
@@ -113,7 +124,12 @@ public class CallbackTest {
   static class ErrorDatabaseHelper {static final ErrorDatabaseHelper INSTANCE=new ErrorDatabaseHelper();void showErrorToast(TLObject r,String s){}}
   static class VideoPlayer {static final List<Object> activePlayers=new ArrayList<>();}
   static class ApplicationLoader {static final Object applicationContext=new Object();}
-  static class DefaultBandwidthMeter {static DefaultBandwidthMeter getSingletonInstance(Object o){return new DefaultBandwidthMeter();}void onTransfer(long size,long delta){}}
+  static class DefaultBandwidthMeter {
+      static boolean fail;
+      static int samples;
+      static DefaultBandwidthMeter getSingletonInstance(Object o){return new DefaultBandwidthMeter();}
+      void onTransfer(long size,long delta){samples++;if(fail)throw new IllegalStateException("meter failed");}
+  }
   static class KeepAliveJob {static void finishJob(){}}
   static class UserConfig {boolean isClientActivated(){return true;}}
   static class AccountInstance {
@@ -136,7 +152,11 @@ public class CallbackTest {
    ConnectionsManager(int account){currentAccount=account;}
    UserConfig getUserConfig(){return new UserConfig();}
    long native_getCurrentPingTime(int account){return 0;}
-   void native_sendRequest(int account,long pointer,int flags,int dc,int type,boolean immediate,int token,int size){check(pointer!=0,"detached pointer missing");submissions++;}
+   boolean rejectSubmission;
+   void native_sendRequest(int account,long pointer,int flags,int dc,int type,boolean immediate,int token,int size){
+    check(pointer!=0,"detached pointer missing");submissions++;
+    if(rejectSubmission)throw new IllegalStateException("native queue rejected request");
+   }
    int notifiedCancels;
    void native_cancelRequest(int account,int token,boolean notify){cancels++;if(notify)notifiedCancels++;}
    void native_cleanUp(int account,boolean reset){cleanups++;}
@@ -152,7 +172,7 @@ public class CallbackTest {
   }
   static class FileLoadOperation {
    static class RequestInfo {
-    long offset;int chunkSize=1024,requestToken,connectionType=ConnectionsManager.ConnectionTypeDownload;
+    long offset;int chunkSize=1024,requestToken,sentDatacenterId=2,connectionType=ConnectionsManager.ConnectionTypeDownload;
     boolean cancelling,cancelled;Runnable whenCancelled;
     TLRPC.TL_upload_file response;TLRPC.TL_upload_webFile responseWeb;TLRPC.TL_upload_cdnFile responseCdn;
    }
@@ -161,6 +181,7 @@ public class CallbackTest {
    final Map<Long,Boolean> requestedPreloadedBytesRanges=new HashMap<>();final Set<Integer> uiRequestTokens=new HashSet<>();
    final ArrayList<RequestInfo> requestInfos=new ArrayList<>(),cancelledRequestInfos=new ArrayList<>(),delayedRequestInfos=new ArrayList<>();
    void removePart(Object ranges,long start,long end){}int getMaxCancelledBytesPerConnection(){return 1024*1024;}
+   RequestInfo priorityRequestInfo;
    __CLEAR_OPERATION__
   }
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
@@ -222,6 +243,7 @@ public class CallbackTest {
    lifecycleTests();
    deferredCancellationTests();
    decodeFailureTests();
+       submissionFailureTests();
    downloadWriteDuringDelivery();
    storageRequestDuringDelivery();
    inboundStorageGenerationTests();
@@ -276,6 +298,46 @@ public class CallbackTest {
    int token=sync(manager,stale,(r,e)->{throw new AssertionError("stale decode error delivered");});
    manager.listenCancel(token,waiter::incrementAndGet);response(token);manager.cleanup(false);Utilities.stageQueue.all();
    check(waiter.get()==1 && manager.requestCallbacks.isEmpty(),"stale decode error leaked waiter");
+  }
+  static void submissionFailureTests(){
+   for(String mode : Arrays.asList("async", "sync", "timestamp", "cancel", "logout", "stale", "reject")) {
+    ConnectionsManager manager=fresh();TLObject broken=request();broken.serializeThrows=true;
+    int beforeRelease=NativeByteBuffer.releases,beforeDetach=NativeByteBuffer.detaches;
+    List<String> order=new ArrayList<>(); int[] owner={0};
+    RequestDelegate failure=(r,e)->{
+     check(r==null && e!=null && e.code==-1002 && "REQUEST_SERIALIZATION_FAILED".equals(e.text),"invalid local failure");
+     order.add("error");
+    };
+    if(mode.equals("cancel"))broken.serializeHook=()->manager.cancelRequest(owner[0],true);
+    if(mode.equals("logout"))broken.serializeHook=()->manager.cleanup(false);
+    if(mode.equals("reject"))broken.serializeHook=()->Utilities.stageQueue.rejectNext=true;
+    if(mode.equals("timestamp"))owner[0]=manager.sendRequest(broken,null,(r,e,t)->{check(t==0,"local timestamp");failure.run(r,e);},null,null,0,2,ConnectionsManager.ConnectionTypeGeneric,true);
+    else owner[0]=mode.equals("sync")?sync(manager,broken,failure):send(manager,broken,0,failure);
+    manager.listenCancel(owner[0],()->order.add("waiter"));
+    if(!mode.equals("sync"))Utilities.stageQueue.one();
+    if(mode.equals("stale"))manager.cleanup(false);
+    check(!order.contains("error"),"local failure bypassed stage queue");
+    response(owner[0]);ConnectionsManager.onRequestClear(0,owner[0],true);Utilities.stageQueue.all();
+    boolean deliver=Arrays.asList("async","sync","timestamp").contains(mode);
+    check(order.equals(deliver?Arrays.asList("error","waiter"):Arrays.asList("waiter")),"serialization order: "+mode+order);
+    check(broken.frees==1&&NativeByteBuffer.releases==beforeRelease+1&&NativeByteBuffer.detaches==beforeDetach
+     &&manager.requestCallbacks.isEmpty()&&manager.submissions==0&&manager.cancels==0,"serialization leaked owners: "+mode);
+   }
+   ConnectionsManager manager=fresh();int samples=DefaultBandwidthMeter.samples;
+   AtomicInteger delivered=new AtomicInteger();TLObject payload=request();
+   PluginHost.fail=true;DefaultBandwidthMeter.fail=true;
+   try {
+    int token=sync(manager,payload,(r,e)->{check(e==null&&r==payload.answer,"observer changed response");delivered.incrementAndGet();});
+    response(token);Utilities.stageQueue.all();
+   } finally { PluginHost.fail=false;DefaultBandwidthMeter.fail=false; }
+   check(delivered.get()==1&&DefaultBandwidthMeter.samples==samples+1&&payload.answer.frees==1&&manager.requestCallbacks.isEmpty(),"observer suppressed terminal response");
+   for(boolean empty:new boolean[]{false,true}) {
+    TLObject bad=request();bad.answer=null;
+    int token=sync(manager,bad,(r,e)->{check(r==null&&e!=null&&e.code<0&&e.text!=null,"missing response reported success");delivered.incrementAndGet();});
+    if(empty)complete(0,token);else response(token);
+    Utilities.stageQueue.all();
+   }
+   check(delivered.get()==3 && DefaultBandwidthMeter.samples==samples+1 && manager.requestCallbacks.isEmpty(),"malformed response sampled as successful download");
   }
   static void downloadWriteDuringDelivery() throws Exception {
    ConnectionsManager manager=fresh();
@@ -405,9 +467,15 @@ public class CallbackTest {
     check(rejected.answer.frees==1 && rejectedWaiter.get()==1 && manager.requestCallbacks.isEmpty(),"post failure leaked response/waiter");
    }
 
-   manager=fresh();TLObject broken=request();broken.serializeThrows=true;AtomicInteger failedWaiter=new AtomicInteger();int beforeRelease=NativeByteBuffer.releases;
-   int brokenToken=send(manager,broken,0,(r,e)->{throw new AssertionError("serialization failure delivered");});manager.listenCancel(brokenToken,failedWaiter::incrementAndGet);Utilities.stageQueue.all();
-   check(broken.frees==1 && NativeByteBuffer.releases==beforeRelease+1 && failedWaiter.get()==1 && manager.requestCallbacks.isEmpty(),"serialization failure leaked owners");
+   manager=fresh();manager.rejectSubmission=true;TLObject refused=request();List<String> refusal=new ArrayList<>();
+   int refusedToken=sync(manager,refused,(r,e)->{
+    check(r==null && e!=null && e.code==-1002 && "REQUEST_SUBMISSION_FAILED".equals(e.text),"wrong submission failure");
+    refusal.add("error");
+   });
+   manager.listenCancel(refusedToken,()->refusal.add("waiter"));response(refusedToken);
+   check(refusal.isEmpty(),"submission failure bypassed stage queue");Utilities.stageQueue.all();
+   check(refusal.equals(Arrays.asList("error","waiter")) && refused.frees==1 && refused.decoded==0 && manager.requestCallbacks.isEmpty(),"native rejection lost completion, waiter or request");
+
    }
   static void resetInbound(long generation){
    fresh();RustEventDispatcher.reset();RustEventDispatcher.setGeneration(0,generation);

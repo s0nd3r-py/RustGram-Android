@@ -4,6 +4,10 @@ import me.s0nd3r.rustgram.features.TgWsProxyEngine
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.FileLog
 import java.io.File
+import me.s0nd3r.rustgram.plugins.PluginHost
+import me.s0nd3r.rustgram.plugins.PluginStore
+import org.json.JSONObject
+import org.json.JSONArray
 import java.util.concurrent.atomic.AtomicBoolean
 
 object RustPluginController {
@@ -54,7 +58,7 @@ class QuickMacrosPlugin(BasePlugin):
 """
 
     @JvmStatic
-    fun ensureInitialized(): Boolean {
+    private fun ensureInitialized(): Boolean {
         if (initialized.get()) {
             return true
         }
@@ -90,73 +94,66 @@ class QuickMacrosPlugin(BasePlugin):
         }
     }
 
-    @JvmStatic
-    fun listAll(): List<RustPluginInfo> {
-        if (!ensureInitialized()) return emptyList()
-        return try {
-            pluginList()
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            emptyList()
+
+    internal fun isBuiltIn(id: String) = id == TgWsProxyEngine.PLUGIN_ID || id == "rustgram_quick_macros"
+
+    internal fun initializeBuiltIns() {
+        if (!ensureInitialized()) return
+        val ctx = ApplicationLoader.applicationContext ?: return
+        // Do not execute Python or keep an active duplicate in the old macro parser on upgrade.
+        val legacy = pluginList().filterNot { isBuiltIn(it.id) }
+        for (plugin in legacy) {
+            if (plugin.enabled) pluginSetEnabled(plugin.id, false)
+        }
+        for (plugin in legacy) {
+            runCatching {
+                val id = plugin.id
+                if (!PluginStore.validId(id)) return@runCatching
+                val file = File(File(ctx.filesDir, "plugins_src"), "$id.plugin")
+                val settings = JSONObject()
+                for (row in getSettings(id)) {
+                    if (row.key.isBlank()) continue
+                    val value = row.currentValue
+                    when (row.kind) {
+                        "switch" -> settings.put(row.key, value.toBoolean())
+                        "selector" -> settings.put(row.key, value.toIntOrNull() ?: 0)
+                        else -> settings.put(row.key, value)
+                    }
+                }
+                if (PluginHost.migrate(id, file, settings)) {
+                    pluginRemove(id)
+                    file.delete()
+                }
+            }
         }
     }
 
-    private fun pluginSourceFile(pluginId: String): File? {
-        val ctx = ApplicationLoader.applicationContext ?: return null
-        val safe = pluginId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        return File(File(ctx.filesDir, "plugins_src"), "$safe.plugin")
+    internal fun builtIns(): List<RustPluginInfo> {
+        if (!initialized.get()) return emptyList()
+        return runCatching { pluginList().filter { isBuiltIn(it.id) } }.getOrDefault(emptyList())
     }
 
-    private fun savePluginSource(pluginId: String, code: String) {
-        try {
-            val file = pluginSourceFile(pluginId) ?: return
-            file.parentFile?.mkdirs()
-            file.writeText(code, Charsets.UTF_8)
-        } catch (_: Throwable) {
+    internal fun builtInSend(message: String): RustPluginHookOutcome? =
+        if (initialized.get()) runCatching { pluginRunSendHooks(message) }.getOrNull() else null
+
+    internal fun builtInSettings(id: String, op: String, index: Int, value: Any?): JSONObject? {
+        if (!isBuiltIn(id)) return null
+        if (op == "change") {
+            val row = getSettings(id).getOrNull(index) ?: return null
+            if (row.key.isEmpty() || value == null || !saveSetting(id, row.key, value.toString())) return null
         }
+        val rows = JSONArray()
+        for (row in getSettings(id)) {
+            rows.put(JSONObject().put("type", row.kind).put("key", row.key).put("text", row.title)
+                .put("subtext", row.subtext).put("value", row.currentValue)
+                .put("items", JSONArray(row.optionsCsv.split(',').filter(String::isNotBlank))))
+        }
+        return JSONObject().put("rows", rows).put("revision", 0)
     }
 
     @JvmStatic
-    fun isPythonRuntimeAvailable(): Boolean {
-        val ctx = ApplicationLoader.applicationContext ?: return false
-        return runCatching {
-            me.s0nd3r.rustgram.botstudio.BotModuleManager.getState(ctx) ==
-                me.s0nd3r.rustgram.botstudio.BotModuleManager.STATE_READY
-        }.getOrDefault(false)
-    }
-
-    @JvmStatic
-    fun installFromFile(file: File): RustPluginInfo? {
-        if (!ensureInitialized() || !file.exists() || !file.canRead()) {
-            return null
-        }
-        return try {
-            val code = file.readText(Charsets.UTF_8)
-            val info = pluginInstallScript(file.name, code)
-            savePluginSource(info.id, code)
-            info
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            null
-        }
-    }
-
-    @JvmStatic
-    fun installFromSource(name: String, code: String): RustPluginInfo? {
-        if (!ensureInitialized()) return null
-        return try {
-            val info = pluginInstallScript(name, code)
-            savePluginSource(info.id, code)
-            info
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            null
-        }
-    }
-
-    @JvmStatic
-    fun togglePlugin(pluginId: String, enabled: Boolean): Boolean {
-        if (!ensureInitialized()) return false
+    internal fun toggleBuiltIn(pluginId: String, enabled: Boolean): Boolean {
+        if (!isBuiltIn(pluginId) || !ensureInitialized()) return false
         return try {
             pluginSetEnabled(pluginId, enabled)
             if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
@@ -170,159 +167,6 @@ class QuickMacrosPlugin(BasePlugin):
     }
 
     @JvmStatic
-    fun deletePlugin(pluginId: String): Boolean {
-        if (!ensureInitialized()) return false
-        return try {
-            if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
-                TgWsProxyEngine.stop(disableProxy = true)
-            }
-            getReadyPythonProvider()?.let { py ->
-                runCatching { py.unloadPlugin(pluginId) }
-                runCatching { py.clearPluginSettings(pluginId) }
-            }
-            pluginRemove(pluginId)
-            pluginSourceFile(pluginId)?.delete()
-            true
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            false
-        }
-    }
-
-    data class DynamicPluginSetting(
-        val index: Int,
-        val kind: String,
-        val key: String,
-        val title: String,
-        val subtext: String,
-        val hint: String,
-        val defaultValue: String,
-        val currentValue: String,
-        val items: List<String>,
-        val accent: Boolean,
-        val red: Boolean,
-        val multiline: Boolean,
-        val maxLength: Int,
-        val hasClick: Boolean
-    )
-
-    private fun getReadyPythonProvider(): me.s0nd3r.rustgram.botstudio.contract.BotRuntimeProvider? {
-        return runCatching {
-            val ctx = ApplicationLoader.applicationContext ?: return@runCatching null
-            if (me.s0nd3r.rustgram.botstudio.BotModuleManager.getState(ctx) !=
-                me.s0nd3r.rustgram.botstudio.BotModuleManager.STATE_READY
-            ) return@runCatching null
-            val provider = me.s0nd3r.rustgram.botstudio.BotModuleManager.getOrLoadProvider(ctx)
-            if (provider != null) {
-                val srcDir = File(ctx.filesDir, "plugins_src")
-                srcDir.mkdirs()
-                runCatching { provider.initPluginStorage(srcDir.absolutePath) }
-            }
-            provider
-        }.getOrNull()
-    }
-
-    private fun buildSettingsJson(pluginId: String): String {
-        val obj = org.json.JSONObject()
-        for (item in getSettings(pluginId)) {
-            if (item.key.isNotEmpty()) {
-                when (item.currentValue.lowercase()) {
-                    "true" -> obj.put(item.key, true)
-                    "false" -> obj.put(item.key, false)
-                    else -> obj.put(item.key, item.currentValue.toIntOrNull() ?: item.currentValue)
-                }
-            }
-        }
-        return obj.toString()
-    }
-
-    @JvmStatic
-    fun getDynamicSettings(pluginId: String): List<DynamicPluginSetting> {
-        if (pluginId != TgWsProxyEngine.PLUGIN_ID) {
-            val py = getReadyPythonProvider()
-            val src = pluginSourceFile(pluginId)?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-            if (py != null && !src.isNullOrEmpty()) {
-                val rawJson = runCatching { py.getPluginSettingsSchema(pluginId, src, buildSettingsJson(pluginId)) }.getOrNull()
-                if (!rawJson.isNullOrBlank()) {
-                    val parsed = runCatching {
-                        val arr = org.json.JSONArray(rawJson)
-                        buildList {
-                            for (i in 0 until arr.length()) {
-                                val o = arr.optJSONObject(i) ?: continue
-                                val itemsArr = o.optJSONArray("items")
-                                val itemsList = if (itemsArr != null) {
-                                    (0 until itemsArr.length()).map { itemsArr.optString(it) }
-                                } else emptyList()
-                                add(
-                                    DynamicPluginSetting(
-                                        index = o.optInt("index", i),
-                                        kind = o.optString("kind", ""),
-                                        key = o.optString("key", ""),
-                                        title = o.optString("text", ""),
-                                        subtext = o.optString("subtext", ""),
-                                        hint = o.optString("hint", ""),
-                                        defaultValue = o.optString("default", ""),
-                                        currentValue = o.optString("value", o.optString("default", "")),
-                                        items = itemsList,
-                                        accent = o.optBoolean("accent", false),
-                                        red = o.optBoolean("red", false),
-                                        multiline = o.optBoolean("multiline", false),
-                                        maxLength = o.optInt("max_length", 256),
-                                        hasClick = o.optBoolean("has_click", false)
-                                    )
-                                )
-                            }
-                        }
-                    }.getOrNull()
-                    if (!parsed.isNullOrEmpty()) {
-                        return parsed
-                    }
-                }
-            }
-        }
-        return getSettings(pluginId).mapIndexed { idx, s ->
-            DynamicPluginSetting(
-                index = idx,
-                kind = s.kind,
-                key = s.key,
-                title = s.title,
-                subtext = s.subtext,
-                hint = s.subtext,
-                defaultValue = s.defaultValue,
-                currentValue = s.currentValue,
-                items = emptyList(),
-                accent = false,
-                red = false,
-                multiline = false,
-                maxLength = 256,
-                hasClick = false
-            )
-        }
-    }
-
-    @JvmStatic
-    fun saveDynamicSetting(pluginId: String, key: String, value: String): Boolean {
-        val ok = saveSetting(pluginId, key, value)
-        if (pluginId != TgWsProxyEngine.PLUGIN_ID) {
-            val py = getReadyPythonProvider()
-            val src = pluginSourceFile(pluginId)?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-            if (py != null && !src.isNullOrEmpty()) {
-                runCatching { py.applyPluginSettingChange(pluginId, src, buildSettingsJson(pluginId), key, value) }
-            }
-        }
-        return ok
-    }
-
-    @JvmStatic
-    fun invokeDynamicTextClick(pluginId: String, itemIndex: Int): String? {
-        if (pluginId == TgWsProxyEngine.PLUGIN_ID) return null
-        val py = getReadyPythonProvider() ?: return null
-        val src = pluginSourceFile(pluginId)?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() } ?: return null
-        val res = runCatching { py.invokePluginTextClick(pluginId, src, buildSettingsJson(pluginId), itemIndex) }.getOrNull()
-        return if (res != null && res.size >= 2 && res[0] == "error") res[1] else null
-    }
-
-    @JvmStatic
     fun clearSettings(pluginId: String): Boolean {
         if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
             TgWsProxyEngine.saveSetting("auto_start", "True")
@@ -333,21 +177,12 @@ class QuickMacrosPlugin(BasePlugin):
             TgWsProxyEngine.saveSetting("tcp_fallback", "True")
             return true
         }
-        getReadyPythonProvider()?.let { py ->
-            runCatching { py.clearPluginSettings(pluginId) }
-        }
         for (item in getSettings(pluginId)) {
             if (item.key.isNotEmpty()) {
                 saveSetting(pluginId, item.key, item.defaultValue)
             }
         }
         return true
-    }
-
-    @JvmStatic
-    fun dispatchAppEvent(eventName: String) {
-        val py = getReadyPythonProvider() ?: return
-        runCatching { py.dispatchPluginAppEvent(eventName) }
     }
 
     @JvmStatic
@@ -391,68 +226,4 @@ class QuickMacrosPlugin(BasePlugin):
         }
     }
 
-    @JvmStatic
-    fun onSendMessageHook(message: String?): RustPluginHookOutcome? {
-        if (message.isNullOrEmpty() || !ensureInitialized()) {
-            return null
-        }
-        var current: String = message
-        var modified = false
-        var cancelled = false
-        val triggered = ArrayList<String>()
-        val pyProvider = runCatching {
-            val ctx = ApplicationLoader.applicationContext ?: return@runCatching null
-            if (me.s0nd3r.rustgram.botstudio.BotModuleManager.getState(ctx) !=
-                me.s0nd3r.rustgram.botstudio.BotModuleManager.STATE_READY
-            ) return@runCatching null
-            me.s0nd3r.rustgram.botstudio.BotModuleManager.getOrLoadProvider(ctx)
-        }.getOrNull()
-
-        if (pyProvider != null) {
-            val enabledPlugins = listAll().filter { it.enabled && it.id != TgWsProxyEngine.PLUGIN_ID }
-            for (plugin in enabledPlugins) {
-                val srcFile = pluginSourceFile(plugin.id) ?: continue
-                if (!srcFile.isFile) continue
-                val src = runCatching { srcFile.readText(Charsets.UTF_8) }.getOrNull() ?: continue
-                val settingsObj = org.json.JSONObject()
-                for (item in getSettings(plugin.id)) {
-                    if (item.key.isNotEmpty()) {
-                        when (item.currentValue.lowercase()) {
-                            "true" -> settingsObj.put(item.key, true)
-                            "false" -> settingsObj.put(item.key, false)
-                            else -> settingsObj.put(item.key, item.currentValue.toIntOrNull() ?: item.currentValue)
-                        }
-                    }
-                }
-                val res = runCatching {
-                    pyProvider.runPluginSendHook(plugin.id, src, settingsObj.toString(), current)
-                }.getOrNull() ?: continue
-                if (res.size >= 2) {
-                    when (res[0]) {
-                        "cancelled" -> {
-                            cancelled = true
-                            triggered.add(plugin.id)
-                            break
-                        }
-                        "modified" -> {
-                            val next = res[1] ?: continue
-                            if (next != current) {
-                                current = next
-                                modified = true
-                                triggered.add(plugin.id)
-                            }
-                        }
-                    }
-                }
-            }
-            if (cancelled || modified) {
-                return RustPluginHookOutcome(cancelled, modified, current, triggered)
-            }
-        }
-        return try {
-            pluginRunSendHooks(current)
-        } catch (_: Throwable) {
-            null
-        }
-    }
 }

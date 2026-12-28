@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -49,12 +50,14 @@ class SettingsRow(context: Context, private val nativeText: View, margins: ViewG
             setContent {
                 val item = label ?: return@setContent
                 RustDesign {
-                    val rendered = Modifier.drawWithContent {
-                        if (item == label && item.style == InterfaceStyle.current() && size.width > 0 && size.height > 0) {
-                            drawContent()
-                            if (drawn != item) {
-                                drawn = item
-                                this@SettingsRow.postInvalidateOnAnimation()
+                    val rendered = remember(item) {
+                        Modifier.drawWithContent {
+                            if (item == label && item.style == InterfaceStyle.current() && size.width > 0 && size.height > 0) {
+                                drawContent()
+                                if (drawn != item) {
+                                    drawn = item
+                                    this@SettingsRow.postInvalidateOnAnimation()
+                                }
                             }
                         }
                     }
@@ -65,7 +68,9 @@ class SettingsRow(context: Context, private val nativeText: View, margins: ViewG
                             InterfaceStyle.isMiuix() -> BasicComponent(modifier = rendered, title = item.title, summary = item.summary)
                             InterfaceStyle.isMaterial() -> Column(
                                 // The native column adds 8 dp above and below the label.
-                                modifier = rendered.fillMaxWidth().heightIn(min = if (item.summary == null) 40.dp else 56.dp),
+                                modifier = remember(rendered, item.summary) {
+                                    rendered.fillMaxWidth().heightIn(min = if (item.summary == null) 40.dp else 56.dp)
+                                },
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(item.title, style = MaterialTheme.typography.titleMedium,

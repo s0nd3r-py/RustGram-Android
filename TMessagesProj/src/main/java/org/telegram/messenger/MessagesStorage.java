@@ -5542,27 +5542,117 @@ public class MessagesStorage extends BaseController {
         });
     }
 
+    // BEGIN DIALOG PHOTO CACHE
+    // Called only on storageQueue. Never hand an unvalidated database position to a UI list.
+    ArrayList<TLRPC.Photo> readDialogPhotos(long dialogId) {
+        final SQLiteDatabase target = database;
+        final long generation = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
+        final ArrayList<TLRPC.Photo> photos = new ArrayList<>();
+        if (!isStorageTargetCurrent(target, generation)) return photos;
+        SQLiteCursor cursor = null;
+        try {
+            Integer count = target.executeInt("SELECT count FROM dialog_photos_count WHERE uid = ?", dialogId);
+            if (count == null || count <= 0 || count > MessagesController.DialogPhotos.MAX_SLOTS) return photos;
+            photos.ensureCapacity(count);
+            for (int i = 0; i < count; i++) photos.add(null);
+            HashSet<Long> seen = new HashSet<>();
+            cursor = target.queryFinalized("SELECT num, id, data FROM dialog_photos WHERE uid = ? ORDER BY num, id", dialogId);
+            while (cursor.next()) {
+                int position = cursor.intValue(0);
+                if (position < 0 || position >= count || photos.get(position) != null) continue;
+                TLRPC.Photo photo = cursor.tlObjectValue(2, TLRPC.Photo::TLdeserialize, false);
+                if (photo instanceof TLRPC.TL_photo && photo.id != 0 && photo.id == cursor.longValue(1) && seen.add(photo.id)) {
+                    photos.set(position, photo);
+                }
+            }
+        } catch (Exception e) {
+            photos.clear();
+            checkSQLException(e);
+        } finally {
+            if (cursor != null) cursor.dispose();
+        }
+        return photos;
+    }
+
     public void clearUserPhotos(long dialogId) {
+        updateDialogPhotos(dialogId, null, 0);
+    }
+
+    public void clearUserPhoto(long dialogId, long pid) {
+        if (pid != 0) updateDialogPhotos(dialogId, null, pid);
+    }
+
+    void saveDialogPhotos(long dialogId, ArrayList<TLRPC.Photo> snapshot) {
+        updateDialogPhotos(dialogId, snapshot, 0);
+    }
+
+    private void updateDialogPhotos(long dialogId, ArrayList<TLRPC.Photo> snapshot, long removeId) {
+        final long generation = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         storageQueue.postRunnable(() -> {
+            final SQLiteDatabase target = database;
+            if (!isStorageTargetCurrent(target, generation) || target.isInTransaction()) return;
+            boolean owned = false;
             try {
-                database.executeFast("DELETE FROM dialog_photos WHERE uid = " + dialogId).stepThis().dispose();
-                database.executeFast("DELETE FROM dialog_photos_count WHERE uid = " + dialogId).stepThis().dispose();
+                target.beginTransaction();
+                owned = true;
+                if (removeId != 0) {
+                    // The gallery may already have saved the shortened list. Delete and shift exactly once.
+                    Integer position = target.executeInt("SELECT num FROM dialog_photos WHERE uid = ? AND id = ?", dialogId, removeId);
+                    if (position != null) {
+                        executeStorageStatement(target, "DELETE FROM dialog_photos WHERE uid = " + dialogId + " AND id = " + removeId);
+                        executeStorageStatement(target, "UPDATE dialog_photos SET num = num - 1 WHERE uid = " + dialogId + " AND num > " + position);
+                        executeStorageStatement(target, "UPDATE dialog_photos_count SET count = count - 1 WHERE uid = " + dialogId + " AND count > 0");
+                    }
+                } else {
+                    executeStorageStatement(target, "DELETE FROM dialog_photos WHERE uid = " + dialogId);
+                    if (snapshot == null || snapshot.isEmpty()) {
+                        executeStorageStatement(target, "DELETE FROM dialog_photos_count WHERE uid = " + dialogId);
+                    } else {
+                        executeStorageStatement(target, "REPLACE INTO dialog_photos_count VALUES(" + dialogId + ", " + snapshot.size() + ")");
+                        writeDialogPhotos(target, dialogId, snapshot);
+                    }
+                }
+                if (!isStorageTargetCurrent(target, generation)) return;
+                target.commitTransaction();
+                owned = false;
             } catch (Exception e) {
                 checkSQLException(e);
+            } finally {
+                if (owned) {
+                    try {
+                        target.rollbackTransaction();
+                    } catch (Exception e) {
+                        checkSQLException(e);
+                    }
+                }
             }
         });
     }
 
-    public void clearUserPhoto(long dialogId, long pid) {
-        storageQueue.postRunnable(() -> {
-            try {
-                database.executeFast("DELETE FROM dialog_photos WHERE uid = " + dialogId + " AND id = " + pid).stepThis().dispose();
-                database.executeFast("UPDATE dialog_photos_count SET count = count - 1 WHERE uid = " + dialogId + " AND count > 0").stepThis().dispose();
-            } catch (Exception e) {
-                checkSQLException(e);
+    private void writeDialogPhotos(SQLiteDatabase target, long dialogId, ArrayList<TLRPC.Photo> photos) throws Exception {
+        SQLitePreparedStatement state = target.executeFast("REPLACE INTO dialog_photos VALUES(?, ?, ?, ?)");
+        try {
+            for (int i = 0; i < photos.size(); i++) {
+                TLRPC.Photo photo = photos.get(i);
+                if (photo == null) continue;
+                state.requery();
+                NativeByteBuffer data = new NativeByteBuffer(photo.getObjectSize());
+                try {
+                    photo.serializeToStream(data);
+                    state.bindLong(1, dialogId);
+                    state.bindLong(2, photo.id);
+                    state.bindInteger(3, i);
+                    state.bindByteBuffer(4, data);
+                    stepStorageStatement(state);
+                } finally {
+                    data.reuse();
+                }
             }
-        });
+        } finally {
+            state.dispose();
+        }
     }
+    // END DIALOG PHOTO CACHE
 
     public void resetDialogs(TLRPC.messages_Dialogs dialogsRes, int messagesCount, int seq, int newPts, int date, int qts, LongSparseArray<TLRPC.Dialog> new_dialogs_dict, LongSparseArray<ArrayList<MessageObject>> new_dialogMessage, TLRPC.Message lastMessage, int dialogsCount) {
         storageQueue.postRunnable(() -> {

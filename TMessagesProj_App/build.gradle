@@ -6,7 +6,6 @@ import java.nio.file.Paths
 apply plugin: 'com.android.application'
 apply plugin: 'org.telegram.build-app-plugin'
 
-apply plugin: 'com.google.firebase.crashlytics'
 apply plugin: 'kotlin-android'
 
 /*repositories {

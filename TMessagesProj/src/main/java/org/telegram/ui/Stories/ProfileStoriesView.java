@@ -611,9 +611,17 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
                 paint.setStrokeWidth(AndroidUtilities.dp(2));
                 paint.setAlpha((int) (255 * segmentsAlpha));
                 boolean isForum = ChatObject.isForum(UserConfig.selectedAccount, dialogId);
+                int avatarShape = isForum ? me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE
+                        : me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(dialogId, UserConfig.selectedAccount);
                 if (isForum) {
                     float r = rect2.height() * 0.32f;
                     canvas.drawRoundRect(rect2, r, r, paint);
+                } else if (avatarShape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE) {
+                    forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(avatarShape, rect2.width(), rect2.height()));
+                    forumRoundRectMatrix.reset();
+                    forumRoundRectMatrix.postTranslate(rect2.left, rect2.top);
+                    forumRoundRectPath.transform(forumRoundRectMatrix);
+                    canvas.drawPath(forumRoundRectPath, paint);
                 } else {
                     canvas.drawCircle(rect2.centerX(), rect2.centerY(), rect2.width() / 2f, paint);
                 }
@@ -904,10 +912,20 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
     private void drawArc(Canvas canvas, RectF oval, float startAngle, float sweepAngle, boolean useCenter, Paint paint) {
         boolean isForum = ChatObject.isForum(UserConfig.selectedAccount, dialogId);
-        if (isForum) {
-            float r = oval.height() * 0.32f;
-            if (Math.abs(sweepAngle) == 360) {
-                canvas.drawRoundRect(oval, r, r, paint);
+        int avatarShape = isForum ? me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE
+                : me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(dialogId, UserConfig.selectedAccount);
+        if (isForum || avatarShape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE) {
+            if (Math.abs(sweepAngle) >= 359.5f) {
+                if (isForum) {
+                    float r = oval.height() * 0.32f;
+                    canvas.drawRoundRect(oval, r, r, paint);
+                } else {
+                    forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(avatarShape, oval.width(), oval.height()));
+                    forumRoundRectMatrix.reset();
+                    forumRoundRectMatrix.postTranslate(oval.left, oval.top);
+                    forumRoundRectPath.transform(forumRoundRectMatrix);
+                    canvas.drawPath(forumRoundRectPath, paint);
+                }
                 return;
             }
             startAngle = startAngle + sweepAngle;
@@ -917,11 +935,20 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             float pathAngleStart = -199 + rotateAngle;
             float percentFrom = (startAngle - pathAngleStart) / 360;
             float percentTo = (endAngle - pathAngleStart) / 360;
-            forumRoundRectPath.rewind();
-            forumRoundRectPath.addRoundRect(oval, r, r, Path.Direction.CW);
-            forumRoundRectMatrix.reset();
-            forumRoundRectMatrix.postRotate(rotateAngle, oval.centerX(), oval.centerY());
-            forumRoundRectPath.transform(forumRoundRectMatrix);
+            if (isForum) {
+                float r = oval.height() * 0.32f;
+                forumRoundRectPath.rewind();
+                forumRoundRectPath.addRoundRect(oval, r, r, Path.Direction.CW);
+                forumRoundRectMatrix.reset();
+                forumRoundRectMatrix.postRotate(rotateAngle, oval.centerX(), oval.centerY());
+                forumRoundRectPath.transform(forumRoundRectMatrix);
+            } else {
+                forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(avatarShape, oval.width(), oval.height()));
+                forumRoundRectMatrix.reset();
+                forumRoundRectMatrix.postTranslate(oval.left, oval.top);
+                forumRoundRectMatrix.postRotate(rotateAngle, oval.centerX(), oval.centerY());
+                forumRoundRectPath.transform(forumRoundRectMatrix);
+            }
 
             forumRoundRectPathMeasure.setPath(forumRoundRectPath, false);
             float length = forumRoundRectPathMeasure.getLength();

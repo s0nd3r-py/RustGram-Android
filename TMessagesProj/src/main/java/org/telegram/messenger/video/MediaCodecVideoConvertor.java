@@ -32,9 +32,6 @@ import java.util.ArrayList;
 
 public class MediaCodecVideoConvertor {
 
-    private Muxer muxer;
-    private MediaExtractor extractor;
-
     private long endPresentationTime;
 
     private MediaController.VideoConvertorListener callback;
@@ -50,10 +47,10 @@ public class MediaCodecVideoConvertor {
     private static final int MEDIACODEC_TIMEOUT_INCREASED = 22000;
     private static final int MAX_DECODER_INPUTS_PER_LOOP = 8;
     private String outputMimeType;
-    // Set after a failed conversion to retry without the codec speedups, which some devices reject.
-    private boolean legacyCodecSetup;
+    private static final int MAX_SAMPLE_SIZE = 32 * 1024 * 1024;
 
     public boolean convertVideo(ConvertVideoParams convertVideoParams) {
+        endPresentationTime = 0;
         if (convertVideoParams.isSticker) {
             return WebmEncoder.convert(convertVideoParams, 0);
         }
@@ -114,6 +111,13 @@ public class MediaCodecVideoConvertor {
         outputMimeType = isWebm ? "video/x-vnd.on2.vp9" : shouldUseHevc ? "video/hevc" : "video/avc";
 
         boolean canBeBrokenEncoder = false;
+        boolean finalizationFailed = false;
+        boolean legacyCodecSetup = triesCount != 0;
+        // Each attempt owns its extractor, muxer and feeder, including setup failures.
+        MediaExtractor extractor = null;
+        Muxer muxer = null;
+        DecoderFeeder feeder = null;
+        AudioRecoder audioRecoder = null;
         MediaCodec encoder = null;
         MediaCodec decoder = null;
         InputSurface inputSurface = null;
@@ -122,12 +126,10 @@ public class MediaCodecVideoConvertor {
         try {
             info = new MediaCodec.BufferInfo();
 
-            long currentPts = 0;
             float durationS = duration / 1000f;
             int prependHeaderSize = 0;
             endPresentationTime = duration * 1000;
             checkConversionCanceled();
-            AudioRecoder audioRecoder = null;
 
             if (isPhoto) {
                 try {
@@ -225,7 +227,7 @@ public class MediaCodecVideoConvertor {
                         }
 
                         boolean decoderOutputAvailable = !decoderDone;
-                        boolean encoderOutputAvailable = true;
+                        boolean encoderOutputAvailable = !outputDone;
                         while (decoderOutputAvailable || encoderOutputAvailable) {
                             checkConversionCanceled();
                             int encoderStatus = encoder.dequeueOutputBuffer(info, increaseTimeout ? MEDIACODEC_TIMEOUT_INCREASED : MEDIACODEC_TIMEOUT_DEFAULT);
@@ -263,15 +265,7 @@ public class MediaCodecVideoConvertor {
                                             cutOfNalData(outputMimeType, encodedData, info);
                                             firstEncode = false;
                                         }
-                                        long availableSize = muxer.writeSampleData(videoTrackIndex, encodedData, info, true);
-                                        if (availableSize != 0) {
-                                            if (callback != null) {
-                                                if (info.presentationTimeUs > currentPts) {
-                                                    currentPts = info.presentationTimeUs;
-                                                }
-                                                callback.didWriteData(availableSize, (currentPts / 1000f / 1000f) / durationS);
-                                            }
-                                        }
+                                        muxer.writeAndNotify(videoTrackIndex, encodedData, info, true, callback, 0, duration * 1000f);
                                     } else if (videoTrackIndex == -5) {
                                         if (outputMimeType.equals("video/hevc")) {
                                             throw new RuntimeException("unsupported!!");
@@ -305,6 +299,7 @@ public class MediaCodecVideoConvertor {
                                     }
                                 }
                                 outputDone = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                                if (outputDone) encoderOutputAvailable = false;
                                 encoder.releaseOutputBuffer(encoderStatus, false);
                             }
                             if (encoderStatus != MediaCodec.INFO_TRY_AGAIN_LATER) {
@@ -315,7 +310,7 @@ public class MediaCodecVideoConvertor {
                                 long presentationTime = (long) (framesCount / 30.0f * 1000L * 1000L * 1000L);
                                 outputSurface.drawImage(presentationTime);
                                 inputSurface.setPresentationTime(presentationTime);
-                                inputSurface.swapBuffers();
+                                if (!inputSurface.swapBuffers()) throw new IllegalStateException("Cannot submit photo frame");
                                 framesCount++;
 
                                 if (framesCount >= duration / 1000.0f * 30) {
@@ -338,22 +333,6 @@ public class MediaCodecVideoConvertor {
                     error = true;
                 }
 
-                if (outputSurface != null) {
-                    outputSurface.release();
-                    outputSurface = null;
-                }
-                if (inputSurface != null) {
-                    inputSurface.release();
-                    inputSurface = null;
-                }
-                if (encoder != null) {
-                    encoder.stop();
-                    encoder.release();
-                    encoder = null;
-                }
-                if (audioRecoder != null) {
-                    audioRecoder.release();
-                }
                 checkConversionCanceled();
             } else {
                 extractor = new MediaExtractor();
@@ -369,6 +348,7 @@ public class MediaCodecVideoConvertor {
                 }
 
                 int videoIndex = MediaController.findTrack(extractor, false);
+                if (videoIndex < 0) throw new IOException("Missing video track");
                 int audioIndex = bitrate != -1 && !muted && volume > 0 ? MediaController.findTrack(extractor, true) : -1;
                 boolean needConvertVideo = false;
                 if (videoIndex >= 0 && !extractor.getTrackFormat(videoIndex).getString(MediaFormat.KEY_MIME).equals(MediaController.VIDEO_MIME_TYPE)) {
@@ -381,11 +361,9 @@ public class MediaCodecVideoConvertor {
                     long lastFramePts = -1;
 
                     if (videoIndex >= 0) {
-                        DecoderFeeder feeder = null;
                         try {
                             long videoTime = -1;
                             boolean outputDone = false;
-                            boolean inputDone = false;
                             boolean decoderDone = false;
                             int swapUV = 0;
                             int audioTrackIndex = -5;
@@ -528,7 +506,7 @@ public class MediaCodecVideoConvertor {
                                         hdrFragmentShader(originalWidth, originalHeight, resultWidth, resultHeight, false, hdrInfo, 8, rotationValue == 90 || rotationValue == 270),
                                         false
                                 );
-                            } else if (!isRound && Math.max(resultHeight, resultHeight) / (float) Math.max(originalHeight, originalWidth) < 0.9f) {
+                            } else if (!isRound && Math.max(resultWidth, resultHeight) / (float) Math.max(originalHeight, originalWidth) < 0.9f) {
                                 outputSurface.changeFragmentShader(
                                         createFragmentShader(originalWidth, originalHeight, resultWidth, resultHeight, true, 8, rotationValue == 90 || rotationValue == 270),
                                         createFragmentShader(originalWidth, originalHeight, resultWidth, resultHeight, false, 8, rotationValue == 90 || rotationValue == 270),
@@ -546,7 +524,6 @@ public class MediaCodecVideoConvertor {
                             ByteBuffer[] encoderOutputBuffers = null;
                             ByteBuffer[] encoderInputBuffers = null;
 
-                            int maxBufferSize = 0;
 
                             if (isWebm) {
                                 muxer = new Muxer(new MediaMuxer(cacheFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM));
@@ -560,9 +537,11 @@ public class MediaCodecVideoConvertor {
 
                             if (audioIndex >= 0) {
                                 MediaFormat audioFormat = extractor.getTrackFormat(audioIndex);
-                                copyAudioBuffer = Math.abs(volume - 1f) < 0.001f && (convertVideoParams.soundInfos.isEmpty() && audioFormat.getString(MediaFormat.KEY_MIME).equals(MediaController.AUDIO_MIME_TYPE) || audioFormat.getString(MediaFormat.KEY_MIME).equals("audio/mpeg"));
+                                String audioMime = audioFormat.getString(MediaFormat.KEY_MIME);
+                                copyAudioBuffer = Math.abs(volume - 1f) < 0.001f && convertVideoParams.soundInfos.isEmpty()
+                                        && (MediaController.AUDIO_MIME_TYPE.equals(audioMime) || "audio/mpeg".equals(audioMime));
 
-                                if (audioFormat.getString(MediaFormat.KEY_MIME).equals("audio/unknown")) {
+                                if ("audio/unknown".equals(audioMime)) {
                                     audioIndex = -1;
                                 }
 
@@ -570,15 +549,7 @@ public class MediaCodecVideoConvertor {
                                     if (copyAudioBuffer) {
                                         audioTrackIndex = muxer.addTrack(audioFormat, true);
                                         extractor.selectTrack(audioIndex);
-                                        try {
-                                            maxBufferSize = audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
-                                        } catch (Exception e) {
-                                            FileLog.e(e); //s20 ultra exception
-                                        }
-                                        if (maxBufferSize <= 0) {
-                                            maxBufferSize = 64 * 1024;
-                                        }
-                                        audioBuffer = ByteBuffer.allocateDirect(maxBufferSize);
+                                        audioBuffer = allocateSampleBuffer(sampleSizeHint(audioFormat));
 
                                         if (startTime > 0) {
                                             extractor.seekTo(startTime, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
@@ -619,90 +590,28 @@ public class MediaCodecVideoConvertor {
 
                             checkConversionCanceled();
 
-                            if (avatarStartTime < 0 && !legacyCodecSetup) {
-                                // Avatar looping (currently always reset above) seeks the extractor and flushes the decoder, so it would keep feeding on this thread.
-                                feeder = new DecoderFeeder(extractor, decoder, videoIndex, copyAudioBuffer ? audioIndex : -1, muxer, audioTrackIndex, startTime, endTime, durationS, audioBuffer, maxBufferSize);
-                                feeder.start();
-                            }
+                            boolean feedInBackground = avatarStartTime < 0 && !legacyCodecSetup;
+                            feeder = new DecoderFeeder(extractor, decoder, videoIndex, copyAudioBuffer ? audioIndex : -1,
+                                    muxer, audioTrackIndex, startTime, endTime, duration, audioBuffer);
+                            if (feedInBackground) feeder.start();
 
                             while (!outputDone || (!copyAudioBuffer && !audioEncoderDone)) {
                                 checkConversionCanceled();
-                                if (feeder != null && feeder.error != null) {
-                                    throw new RuntimeException(feeder.error);
-                                }
+                                feeder.checkError();
 
                                 if (audioRecoder != null) {
                                     audioEncoderDone = audioRecoder.step(muxer, audioTrackIndex);
                                 }
 
-                                // Queue every free decoder input buffer without waiting, so the decoder works ahead
-                                // while frames are drawn and encoded instead of idling between them.
-                                for (int feedCount = 0; feeder == null && feedCount < MAX_DECODER_INPUTS_PER_LOOP && !inputDone; feedCount++) {
-                                    boolean fed = false;
-                                    boolean eof = false;
-                                    int index = extractor.getSampleTrackIndex();
-                                    if (index == videoIndex) {
-                                        int inputBufIndex = decoder.dequeueInputBuffer(0);
-                                        if (inputBufIndex >= 0) {
-                                            fed = true;
-                                            ByteBuffer inputBuf;
-                                            inputBuf = decoder.getInputBuffer(inputBufIndex);
-                                            int chunkSize = extractor.readSampleData(inputBuf, 0);
-                                            if (chunkSize < 0) {
-                                                decoder.queueInputBuffer(inputBufIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                                inputDone = true;
-                                            } else {
-                                                decoder.queueInputBuffer(inputBufIndex, 0, chunkSize, extractor.getSampleTime(), 0);
-                                                extractor.advance();
-                                            }
-                                        }
-                                    } else if (copyAudioBuffer && audioIndex != -1 && index == audioIndex) {
-                                        fed = true;
-                                        if (Build.VERSION.SDK_INT >= 28) {
-                                            long size = extractor.getSampleSize();
-                                            if (size > maxBufferSize) {
-                                                maxBufferSize = (int) (size + 1024);
-                                                audioBuffer = ByteBuffer.allocateDirect(maxBufferSize);
-                                            }
-                                        }
-                                        info.size = extractor.readSampleData(audioBuffer, 0);
-                                        if (info.size >= 0) {
-                                            info.presentationTimeUs = extractor.getSampleTime();
-                                            extractor.advance();
-                                        } else {
-                                            info.size = 0;
-                                            inputDone = true;
-                                        }
-                                        if (info.size > 0 && (endTime < 0 || info.presentationTimeUs < endTime)) {
-                                            info.offset = 0;
-                                            info.flags = extractor.getSampleFlags();
-                                            long availableSize = muxer.writeSampleData(audioTrackIndex, audioBuffer, info, false);
-                                            if (availableSize != 0) {
-                                                if (callback != null) {
-                                                    if (info.presentationTimeUs - startTime > currentPts) {
-                                                        currentPts = info.presentationTimeUs - startTime;
-                                                    }
-                                                    callback.didWriteData(availableSize, (currentPts / 1000f) / durationS);
-                                                }
-                                            }
-                                        }
-                                    } else if (index == -1) {
-                                        eof = true;
-                                    }
-                                    if (eof) {
-                                        int inputBufIndex = decoder.dequeueInputBuffer(MEDIACODEC_TIMEOUT_DEFAULT);
-                                        if (inputBufIndex >= 0) {
-                                            decoder.queueInputBuffer(inputBufIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                            inputDone = true;
-                                        }
-                                    }
-                                    if (!fed) {
-                                        break;
+                                // The synchronous fallback must read identical samples and submit the same EOS.
+                                if (!feedInBackground) {
+                                    for (int i = 0; i < MAX_DECODER_INPUTS_PER_LOOP && feeder.feed(0); i++) {
+                                        checkConversionCanceled();
                                     }
                                 }
 
                                 boolean decoderOutputAvailable = !decoderDone;
-                                boolean encoderOutputAvailable = true;
+                                boolean encoderOutputAvailable = !outputDone;
                                 while (decoderOutputAvailable || encoderOutputAvailable) {
                                     checkConversionCanceled();
                                     // While the decoder still produces frames, the encoder is only polled: waiting here
@@ -739,17 +648,7 @@ public class MediaCodecVideoConvertor {
                                                     cutOfNalData(outputMimeType, encodedData, info);
                                                     firstEncode = false;
                                                 }
-                                                synchronized (muxer) {
-                                                    long availableSize = muxer.writeSampleData(videoTrackIndex, encodedData, info, true);
-                                                    if (availableSize != 0) {
-                                                        if (callback != null) {
-                                                            if (info.presentationTimeUs - startTime > currentPts) {
-                                                                currentPts = info.presentationTimeUs - startTime;
-                                                            }
-                                                            callback.didWriteData(availableSize, (currentPts / 1000f) / durationS);
-                                                        }
-                                                    }
-                                                }
+                                                muxer.writeAndNotify(videoTrackIndex, encodedData, info, true, callback, startTime, duration);
                                             } else if (videoTrackIndex == -5) {
                                                 byte[] csd = new byte[info.size];
                                                 encodedData.limit(info.offset + info.size);
@@ -780,6 +679,7 @@ public class MediaCodecVideoConvertor {
                                             }
                                         }
                                         outputDone = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                                        if (outputDone) encoderOutputAvailable = false;
                                         encoder.releaseOutputBuffer(encoderStatus, false);
                                     }
                                     if (encoderStatus != MediaCodec.INFO_TRY_AGAIN_LATER) {
@@ -804,10 +704,7 @@ public class MediaCodecVideoConvertor {
                                             boolean doRender = info.size != 0;
                                             long originalPresentationTime = info.presentationTimeUs;
                                             if (endTime > 0 && originalPresentationTime >= endTime) {
-                                                inputDone = true;
-                                                if (feeder != null) {
-                                                    feeder.stopFeeding = true;
-                                                }
+                                                feeder.stopFeeding = true;
                                                 decoderDone = true;
                                                 doRender = false;
                                                 info.flags |= MediaCodec.BUFFER_FLAG_END_OF_STREAM;
@@ -822,7 +719,7 @@ public class MediaCodecVideoConvertor {
                                                 additionalPresentationTime = minPresentationTime + frameDelta;
                                                 endTime = avatarStartTime;
                                                 avatarStartTime = -1;
-                                                inputDone = false;
+                                                feeder.resetAfterSeek(endTime);
                                                 decoderDone = false;
                                                 doRender = false;
                                                 info.flags &= ~MediaCodec.BUFFER_FLAG_END_OF_STREAM;
@@ -859,20 +756,13 @@ public class MediaCodecVideoConvertor {
                                                 if (avatarStartTime >= 0) {
                                                     minPresentationTime = Math.max(minPresentationTime, info.presentationTimeUs);
                                                 }
-                                                boolean errorWait = false;
-                                                try {
-                                                    outputSurface.awaitNewImage();
-                                                } catch (Exception e) {
-                                                    errorWait = true;
-                                                    FileLog.e(e);
-                                                }
-                                                if (!errorWait) {
-                                                    outputSurface.drawImage(info.presentationTimeUs * 1000);
-                                                    inputSurface.setPresentationTime(info.presentationTimeUs * 1000);
-                                                    inputSurface.swapBuffers();
-                                                }
+                                                outputSurface.awaitNewImage();
+                                                outputSurface.drawImage(info.presentationTimeUs * 1000);
+                                                inputSurface.setPresentationTime(info.presentationTimeUs * 1000);
+                                                if (!inputSurface.swapBuffers()) throw new IllegalStateException("Cannot submit video frame");
                                             }
                                             if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                                decoderDone = true;
                                                 decoderOutputAvailable = false;
                                                 if (BuildVars.LOGS_ENABLED) {
                                                     FileLog.d("decoder stream end");
@@ -895,30 +785,6 @@ public class MediaCodecVideoConvertor {
                             error = true;
                         }
 
-                        if (feeder != null) {
-                            feeder.finish();
-                        }
-                        extractor.unselectTrack(videoIndex);
-                        if (decoder != null) {
-                            decoder.stop();
-                            decoder.release();
-                        }
-                    }
-                    if (outputSurface != null) {
-                        outputSurface.release();
-                        outputSurface = null;
-                    }
-                    if (inputSurface != null) {
-                        inputSurface.release();
-                        inputSurface = null;
-                    }
-                    if (encoder != null) {
-                        encoder.stop();
-                        encoder.release();
-                        encoder = null;
-                    }
-                    if (audioRecoder != null) {
-                        audioRecoder.release();
                     }
                     checkConversionCanceled();
                 } else {
@@ -927,7 +793,7 @@ public class MediaCodecVideoConvertor {
                     movie.setRotation(0);
                     movie.setSize(resultWidth, resultHeight);
                     muxer = new Muxer(new MP4Builder().createMovie(movie, isSecret, false));
-                    readAndWriteTracks(extractor, muxer, info, startTime, endTime, duration, cacheFile, bitrate != -1 && !muted);
+                    readAndWriteTracks(extractor, muxer, info, startTime, endTime, duration, bitrate != -1 && !muted);
                 }
             }
         } catch (Throwable e) {
@@ -935,16 +801,27 @@ public class MediaCodecVideoConvertor {
             FileLog.e("bitrate: " + bitrate + " framerate: " + framerate + " size: " + resultHeight + "x" + resultWidth);
             FileLog.e(e);
         } finally {
-            if (extractor != null) {
-                extractor.release();
+            if (feeder != null) {
+                feeder.finish();
+                if (feeder.error != null) error = true;
             }
-            if (muxer != null) {
+            if (extractor != null) {
                 try {
-                    muxer.finishMovie();
-                    endPresentationTime = muxer.getLastFrameTimestamp(videoTrackIndex, info);
-                } catch (Throwable e) {
+                    extractor.release();
+                } catch (Exception e) {
                     FileLog.e(e);
                 }
+            }
+            if (audioRecoder != null) audioRecoder.release();
+            if (muxer != null) {
+                try {
+                    endPresentationTime = muxer.finishMovie(!error, info);
+                } catch (Throwable e) {
+                    finalizationFailed = error = true;
+                    FileLog.e(e);
+                }
+            } else {
+                error = true;
             }
             if (encoder != null) {
                 try {
@@ -976,25 +853,17 @@ public class MediaCodecVideoConvertor {
             }
         }
 
-        if (error && !legacyCodecSetup && (callback == null || !callback.checkConversionCanceled())) {
-            FileLog.e("conversion failed, retrying without codec speedups");
-            legacyCodecSetup = true;
-            return convertVideoInternal(convertVideoParams, increaseTimeout, triesCount + 1);
-        }
-
-        if (repeatWithIncreasedTimeout) {
-            return convertVideoInternal(convertVideoParams, true, triesCount + 1);
-        }
-
-        if (error && canBeBrokenEncoder && triesCount < 3) {
-            return convertVideoInternal(convertVideoParams, increaseTimeout, triesCount + 1);
+        if (error && canRetryConversion(muxer, finalizationFailed, triesCount, callback)) {
+            if (!legacyCodecSetup || repeatWithIncreasedTimeout || canBeBrokenEncoder) {
+                return convertVideoInternal(convertVideoParams, increaseTimeout || repeatWithIncreasedTimeout, triesCount + 1);
+            }
         }
 
         long timeLeft = System.currentTimeMillis() - time;
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("compression completed time=" + timeLeft + " needCompress=" + needCompress + " w=" + resultWidth + " h=" + resultHeight + " bitrate=" + bitrate + " file size=" + AndroidUtilities.formatFileSize(cacheFile.length()) + " encoder_name=" + selectedEncoderName);
         }
-        return error;
+        return error || cacheFile.length() <= 0;
     }
 
     private static void applyAudioInputs(ArrayList<MixedSoundInfo> soundInfos, ArrayList<AudioInput> audioInputs) throws IOException {
@@ -1092,9 +961,33 @@ public class MediaCodecVideoConvertor {
         return encoder.getName().equals("c2.mtk.avc.encoder");
     }
 
-    // Reads the source and feeds the decoder on its own thread: extractor reads and queueing input
-    // are blocking calls into the codec service, and on the converter thread they delayed every
-    // frame. Mirrors the in-loop feeding, which remains for the avatar loop mode.
+    // Published bytes may already be in flight. A fallback must never truncate that file.
+    private static boolean canRetryConversion(Muxer muxer, boolean finalizationFailed, int triesCount,
+                                              MediaController.VideoConvertorListener callback) {
+        return !finalizationFailed && triesCount < 3 && (muxer == null || !muxer.published)
+                && (callback == null || !callback.checkConversionCanceled());
+    }
+
+    private static ByteBuffer allocateSampleBuffer(int hint) {
+        // Container hints are untrusted. Grow on demand on devices with getSampleSize().
+        int limit = Build.VERSION.SDK_INT >= 28 ? 1024 * 1024 : MAX_SAMPLE_SIZE;
+        return ByteBuffer.allocateDirect(hint > 0 ? Math.min(hint, limit) : 64 * 1024);
+    }
+
+    private static ByteBuffer prepareSampleBuffer(MediaExtractor extractor, ByteBuffer buffer) throws IOException {
+        if (Build.VERSION.SDK_INT >= 28) {
+            long size = extractor.getSampleSize();
+            if (size > MAX_SAMPLE_SIZE) throw new IOException("Oversized media sample");
+            if (size > buffer.capacity()) {
+                return ByteBuffer.allocateDirect(Math.min(MAX_SAMPLE_SIZE, Math.max((int) size, buffer.capacity() * 2)));
+            }
+        }
+        buffer.clear();
+        return buffer;
+    }
+
+    // The worker and synchronous fallback share one extractor state machine. Only the
+    // worker touches its extractor until finish() returns. A seek uses the inline path.
     private class DecoderFeeder extends Thread {
         private final MediaExtractor extractor;
         private final MediaCodec decoder;
@@ -1103,14 +996,16 @@ public class MediaCodecVideoConvertor {
         private final Muxer muxer;
         private final int audioTrackIndex;
         private final long startTime;
-        private final long endTime;
-        private final float durationS;
+        private long endTime;
+        private final long duration;
+        private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         private ByteBuffer audioBuffer;
-        private int maxBufferSize;
+        private boolean eof;
         volatile boolean stopFeeding;
         volatile Throwable error;
 
-        DecoderFeeder(MediaExtractor extractor, MediaCodec decoder, int videoIndex, int audioIndex, Muxer muxer, int audioTrackIndex, long startTime, long endTime, float durationS, ByteBuffer audioBuffer, int maxBufferSize) {
+        DecoderFeeder(MediaExtractor extractor, MediaCodec decoder, int videoIndex, int audioIndex, Muxer muxer,
+                      int audioTrackIndex, long startTime, long endTime, long duration, ByteBuffer audioBuffer) {
             super("DecoderFeeder");
             this.extractor = extractor;
             this.decoder = decoder;
@@ -1120,83 +1015,77 @@ public class MediaCodecVideoConvertor {
             this.audioTrackIndex = audioTrackIndex;
             this.startTime = startTime;
             this.endTime = endTime;
-            this.durationS = durationS;
+            this.duration = duration;
             this.audioBuffer = audioBuffer;
-            this.maxBufferSize = maxBufferSize;
+        }
+
+        boolean feed(long timeoutUs) throws Exception {
+            if (stopFeeding) return false;
+            int index = eof ? -1 : extractor.getSampleTrackIndex();
+            if (index != -1 && index == audioIndex) {
+                audioBuffer = prepareSampleBuffer(extractor, audioBuffer);
+                int size = extractor.readSampleData(audioBuffer, 0);
+                if (size >= 0) {
+                    // Both flags and timestamp belong to the current sample, before advance().
+                    info.set(0, size, extractor.getSampleTime(), extractor.getSampleFlags());
+                    if (size > 0 && (endTime < 0 || info.presentationTimeUs < endTime)) {
+                        muxer.writeAndNotify(audioTrackIndex, audioBuffer, info, false, callback, startTime, duration);
+                    }
+                    extractor.advance();
+                    return true;
+                }
+                eof = true;
+            } else if (index != -1 && index != videoIndex) {
+                throw new IOException("Unexpected extractor track");
+            }
+
+            int slot = decoder.dequeueInputBuffer(timeoutUs);
+            if (slot < 0) return false;
+            if (!eof && index == videoIndex) {
+                ByteBuffer input = decoder.getInputBuffer(slot);
+                int size = extractor.readSampleData(input, 0);
+                if (size >= 0) {
+                    decoder.queueInputBuffer(slot, 0, size, extractor.getSampleTime(), 0);
+                    extractor.advance();
+                    return true;
+                }
+            }
+            decoder.queueInputBuffer(slot, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            stopFeeding = true;
+            return false;
+        }
+
+        void resetAfterSeek(long endTime) {
+            this.endTime = endTime;
+            eof = stopFeeding = false;
         }
 
         @Override
         public void run() {
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long currentPts = 0;
             try {
                 while (!stopFeeding && (callback == null || !callback.checkConversionCanceled())) {
-                    int index = extractor.getSampleTrackIndex();
-                    if (index == videoIndex) {
-                        int inputBufIndex = decoder.dequeueInputBuffer(MEDIACODEC_TIMEOUT_DEFAULT);
-                        if (inputBufIndex < 0) {
-                            continue;
-                        }
-                        ByteBuffer inputBuf = decoder.getInputBuffer(inputBufIndex);
-                        int chunkSize = extractor.readSampleData(inputBuf, 0);
-                        if (chunkSize < 0) {
-                            decoder.queueInputBuffer(inputBufIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                            break;
-                        }
-                        decoder.queueInputBuffer(inputBufIndex, 0, chunkSize, extractor.getSampleTime(), 0);
-                        extractor.advance();
-                    } else if (audioIndex != -1 && index == audioIndex) {
-                        if (Build.VERSION.SDK_INT >= 28) {
-                            long size = extractor.getSampleSize();
-                            if (size > maxBufferSize) {
-                                maxBufferSize = (int) (size + 1024);
-                                audioBuffer = ByteBuffer.allocateDirect(maxBufferSize);
-                            }
-                        }
-                        info.size = extractor.readSampleData(audioBuffer, 0);
-                        if (info.size < 0) {
-                            break;
-                        }
-                        info.presentationTimeUs = extractor.getSampleTime();
-                        extractor.advance();
-                        if (info.size > 0 && (endTime < 0 || info.presentationTimeUs < endTime)) {
-                            info.offset = 0;
-                            info.flags = extractor.getSampleFlags();
-                            synchronized (muxer) {
-                                long availableSize = muxer.writeSampleData(audioTrackIndex, audioBuffer, info, false);
-                                if (availableSize != 0 && callback != null) {
-                                    if (info.presentationTimeUs - startTime > currentPts) {
-                                        currentPts = info.presentationTimeUs - startTime;
-                                    }
-                                    callback.didWriteData(availableSize, (currentPts / 1000f) / durationS);
-                                }
-                            }
-                        }
-                    } else if (index == -1) {
-                        while (!stopFeeding) {
-                            int inputBufIndex = decoder.dequeueInputBuffer(MEDIACODEC_TIMEOUT_DEFAULT);
-                            if (inputBufIndex >= 0) {
-                                decoder.queueInputBuffer(inputBufIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                break;
-                            }
-                        }
-                        break;
-                    } else {
-                        break;
-                    }
+                    feed(MEDIACODEC_TIMEOUT_DEFAULT);
                 }
             } catch (Throwable e) {
                 error = e;
             }
         }
 
+        void checkError() {
+            if (error != null) throw new RuntimeException(error);
+        }
+
         void finish() {
             stopFeeding = true;
-            try {
-                join();
-            } catch (InterruptedException e) {
-                FileLog.e(e);
+            boolean interrupted = false;
+            while (isAlive()) {
+                try {
+                    join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
             }
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -1205,7 +1094,11 @@ public class MediaCodecVideoConvertor {
         public final MP4Builder mp4Builder;
         public final MediaMuxer mediaMuxer;
 
-        private boolean started = false;
+        private boolean started;
+        private int videoTrack = -1;
+        private boolean hasVideo;
+        private boolean published;
+        private float progress;
 
         public Muxer(MP4Builder mp4Builder) {
             this.mp4Builder = mp4Builder;
@@ -1216,206 +1109,122 @@ public class MediaCodecVideoConvertor {
             this.mediaMuxer = mediaMuxer;
         }
 
-        public int addTrack(MediaFormat format, boolean isAudio) {
-            if (mediaMuxer != null) {
-                return mediaMuxer.addTrack(format);
-            } else if (mp4Builder != null) {
-                return mp4Builder.addTrack(format, isAudio);
-            }
-            return 0;
+        public synchronized int addTrack(MediaFormat format, boolean isAudio) {
+            int index = mediaMuxer != null ? mediaMuxer.addTrack(format) : mp4Builder.addTrack(format, isAudio);
+            if (!isAudio) videoTrack = index;
+            return index;
         }
 
-        // Synchronized: video is written by the converter thread and copied audio by DecoderFeeder.
-        public synchronized long writeSampleData(int trackIndex, ByteBuffer byteBuf, MediaCodec.BufferInfo bufferInfo, boolean writeLength) throws Exception {
+        // AudioRecoder also writes here. Track creation and reporting byte offsets must
+        // use this same lock, so the uploader never observes out-of-order commits.
+        public synchronized long writeSampleData(int trackIndex, ByteBuffer byteBuf, MediaCodec.BufferInfo info, boolean writeLength) throws Exception {
+            if (trackIndex < 0) throw new IOException("Sample arrived before track format");
+            long available = 0;
             if (mediaMuxer != null) {
                 if (!started) {
                     mediaMuxer.start();
                     started = true;
                 }
-                mediaMuxer.writeSampleData(trackIndex, byteBuf, bufferInfo);
-                return 0;
-            } else if (mp4Builder != null) {
-                return mp4Builder.writeSampleData(trackIndex, byteBuf, bufferInfo, writeLength);
+                mediaMuxer.writeSampleData(trackIndex, byteBuf, info);
+            } else {
+                available = mp4Builder.writeSampleData(trackIndex, byteBuf, info, writeLength);
             }
-            return 0;
+            if (trackIndex == videoTrack && info.size > 0) hasVideo = true;
+            return available;
         }
 
-        public long getLastFrameTimestamp(int trackIndex, MediaCodec.BufferInfo bufferInfo) {
-            if (mediaMuxer != null) {
-                return bufferInfo.presentationTimeUs;
-            } else if (mp4Builder != null) {
-                return mp4Builder.getLastFrameTimestamp(trackIndex);
+        synchronized void writeAndNotify(int trackIndex, ByteBuffer data, MediaCodec.BufferInfo info, boolean writeLength,
+                                         MediaController.VideoConvertorListener callback, long startUs, float durationUs) throws Exception {
+            long available = writeSampleData(trackIndex, data, info, writeLength);
+            if (available <= 0 || callback == null) return;
+            if (durationUs > 0) {
+                long elapsed = info.presentationTimeUs - Math.max(0, startUs);
+                progress = Math.max(progress, Math.min(1f, elapsed / durationUs));
             }
-            return 0;
+            published = true;
+            callback.didWriteData(available, progress);
         }
 
-        public void start() {
+        synchronized long finishMovie(boolean success, MediaCodec.BufferInfo info) throws Exception {
+            boolean commit = success && hasVideo;
             if (mediaMuxer != null) {
-                mediaMuxer.start();
-            } else if (mp4Builder != null) {
-
-            }
-        }
-
-        public void finishMovie() throws Exception {
-            if (mediaMuxer != null) {
-                mediaMuxer.stop();
-                mediaMuxer.release();
-            } else if (mp4Builder != null) {
+                try {
+                    if (commit) mediaMuxer.stop();
+                } finally {
+                    mediaMuxer.release();
+                }
+            } else if (commit) {
                 mp4Builder.finishMovie();
+            } else {
+                mp4Builder.close();
             }
+            if (!success) return 0;
+            if (!hasVideo) throw new IOException("No video frames written");
+            return mp4Builder != null ? mp4Builder.getLastFrameTimestamp(videoTrack) : info.presentationTimeUs;
         }
 
     }
 
-    private long readAndWriteTracks(
-        MediaExtractor extractor, Muxer mediaMuxer,
-        MediaCodec.BufferInfo info, long start, long end, long duration, File file, boolean needAudio
-    ) throws Exception {
-        int videoTrackIndex = MediaController.findTrack(extractor, false);
-        int audioTrackIndex = needAudio ? MediaController.findTrack(extractor, true) : -1;
-        int muxerVideoTrackIndex = -1;
-        int muxerAudioTrackIndex = -1;
-        boolean inputDone = false;
-
-        long currentPts = 0;
-        float durationS = duration / 1000f;
-
-        int maxBufferSize = 0;
-        if (videoTrackIndex >= 0) {
-            extractor.selectTrack(videoTrackIndex);
-            MediaFormat trackFormat = extractor.getTrackFormat(videoTrackIndex);
-            muxerVideoTrackIndex = mediaMuxer.addTrack(trackFormat, false);
-            try {
-                maxBufferSize = trackFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
-            } catch (Exception e) {
-                FileLog.e(e); //s20 ultra exception
-            }
-
-            if (start > 0) {
-                extractor.seekTo(start, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-            } else {
-                extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-            }
+    // Extractor AVC samples use Annex B start codes. Direct buffers are not required
+    // to have an accessible backing array, and bytes beyond size may be stale.
+    private static void replaceNalStartCodes(ByteBuffer buffer, int size) throws IOException {
+        if (size < 4 || buffer.getInt(0) != 1) return;
+        int start = 0;
+        for (int i = 4; i <= size - 4; i++) {
+            if (buffer.getInt(i) != 1) continue;
+            if (i == start + 4) throw new IOException("Empty AVC unit");
+            buffer.putInt(start, i - start - 4);
+            start = i;
+            i += 3;
         }
-        if (audioTrackIndex >= 0) {
-            extractor.selectTrack(audioTrackIndex);
-            MediaFormat trackFormat = extractor.getTrackFormat(audioTrackIndex);
+        if (size == start + 4) throw new IOException("Missing AVC payload");
+        buffer.putInt(start, size - start - 4);
+    }
 
-            if (trackFormat.getString(MediaFormat.KEY_MIME).equals("audio/unknown")) {
-                audioTrackIndex = -1;
-            } else {
-                muxerAudioTrackIndex = mediaMuxer.addTrack(trackFormat, true);
-                try {
-                    maxBufferSize = Math.max(trackFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE), maxBufferSize);
-                } catch (Exception e) {
-                    FileLog.e(e); //s20 ultra exception
-                }
-                if (start > 0) {
-                    extractor.seekTo(start, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-                } else {
-                    extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-                }
+    private static int sampleSizeHint(MediaFormat format) {
+        try {
+            return format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private void readAndWriteTracks(MediaExtractor extractor, Muxer muxer, MediaCodec.BufferInfo info,
+                                    long start, long end, long duration, boolean needAudio) throws Exception {
+        int videoIndex = MediaController.findTrack(extractor, false);
+        int audioIndex = needAudio ? MediaController.findTrack(extractor, true) : -1;
+        if (videoIndex < 0) throw new IOException("Missing video track");
+        extractor.selectTrack(videoIndex);
+        MediaFormat format = extractor.getTrackFormat(videoIndex);
+        int videoTrack = muxer.addTrack(format, false);
+        int audioTrack = -1;
+        int hint = sampleSizeHint(format);
+        if (audioIndex >= 0) {
+            format = extractor.getTrackFormat(audioIndex);
+            if (!"audio/unknown".equals(format.getString(MediaFormat.KEY_MIME))) {
+                extractor.selectTrack(audioIndex);
+                audioTrack = muxer.addTrack(format, true);
+                hint = Math.max(hint, sampleSizeHint(format));
             }
         }
-        if (maxBufferSize <= 0) {
-            maxBufferSize = 64 * 1024;
-        }
-        ByteBuffer buffer = ByteBuffer.allocateDirect(maxBufferSize);
-        if (audioTrackIndex >= 0 || videoTrackIndex >= 0) {
-            long startTime = -1;
+        extractor.seekTo(Math.max(start, 0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        ByteBuffer buffer = allocateSampleBuffer(hint);
+        while (true) {
             checkConversionCanceled();
-            while (!inputDone) {
-                checkConversionCanceled();
-                boolean eof = false;
-                int muxerTrackIndex;
-                if (Build.VERSION.SDK_INT >= 28) {
-                    long size = extractor.getSampleSize();
-                    if (size > maxBufferSize) {
-                        maxBufferSize = (int) (size + 1024);
-                        buffer = ByteBuffer.allocateDirect(maxBufferSize);
-                    }
-                }
-                info.size = extractor.readSampleData(buffer, 0);
-                int index = extractor.getSampleTrackIndex();
-                if (index == videoTrackIndex) {
-                    muxerTrackIndex = muxerVideoTrackIndex;
-                } else if (index == audioTrackIndex) {
-                    muxerTrackIndex = muxerAudioTrackIndex;
-                } else {
-                    muxerTrackIndex = -1;
-                }
-                if (muxerTrackIndex != -1) {
-                    if (index != audioTrackIndex) {
-                        byte[] array = buffer.array();
-                        if (array != null) {
-                            int offset = buffer.arrayOffset();
-                            int len = offset + buffer.limit();
-                            int writeStart = -1;
-                            for (int a = offset; a <= len - 4; a++) {
-                                if (array[a] == 0 && array[a + 1] == 0 && array[a + 2] == 0 && array[a + 3] == 1 || a == len - 4) {
-                                    if (writeStart != -1) {
-                                        int l = a - writeStart - (a != len - 4 ? 4 : 0);
-                                        array[writeStart] = (byte) (l >> 24);
-                                        array[writeStart + 1] = (byte) (l >> 16);
-                                        array[writeStart + 2] = (byte) (l >> 8);
-                                        array[writeStart + 3] = (byte) l;
-                                        writeStart = a;
-                                    } else {
-                                        writeStart = a;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (info.size >= 0) {
-                        info.presentationTimeUs = extractor.getSampleTime();
-                    } else {
-                        info.size = 0;
-                        eof = true;
-                    }
-
-                    if (info.size > 0 && !eof) {
-                        if (index == videoTrackIndex && start > 0 && startTime == -1) {
-                            startTime = info.presentationTimeUs;
-                        }
-                        if (end < 0 || info.presentationTimeUs < end) {
-                            info.offset = 0;
-                            info.flags = extractor.getSampleFlags();
-                            long availableSize = mediaMuxer.writeSampleData(muxerTrackIndex, buffer, info, false);
-                            if (availableSize != 0) {
-                                if (callback != null) {
-                                    if (info.presentationTimeUs - startTime > currentPts) {
-                                        currentPts = info.presentationTimeUs - startTime;
-                                    }
-                                    callback.didWriteData(availableSize, (currentPts / 1000f) / durationS);
-                                }
-                            }
-                        } else {
-                            eof = true;
-                        }
-                    }
-                    if (!eof) {
-                        extractor.advance();
-                    }
-                } else if (index == -1) {
-                    eof = true;
-                } else {
-                    extractor.advance();
-                }
-                if (eof) {
-                    inputDone = true;
-                }
+            int index = extractor.getSampleTrackIndex();
+            if (index == -1) break;
+            long timestamp = extractor.getSampleTime();
+            if (end >= 0 && timestamp >= end) break;
+            buffer = prepareSampleBuffer(extractor, buffer);
+            int size = extractor.readSampleData(buffer, 0);
+            if (size < 0) break;
+            if (size > 0) {
+                info.set(0, size, timestamp, extractor.getSampleFlags());
+                if (index == videoIndex) replaceNalStartCodes(buffer, size);
+                muxer.writeAndNotify(index == videoIndex ? videoTrack : audioTrack, buffer, info, false, callback, start, duration);
             }
-            if (videoTrackIndex >= 0) {
-                extractor.unselectTrack(videoTrackIndex);
-            }
-            if (audioTrackIndex >= 0) {
-                extractor.unselectTrack(audioTrackIndex);
-            }
-            return startTime;
+            extractor.advance();
         }
-        return -1;
     }
 
     private void checkConversionCanceled() {

@@ -668,7 +668,12 @@ public class TableView extends TableLayout implements Theme.Colorable {
 
     private void updatePaintColors() {
         borderPaint.setColor(Theme.getColor(Theme.key_table_border, resourcesProvider));
-        backgroundPaint.setColor(Theme.getColor(isCherryRow ? Theme.key_windowBackgroundWhite : Theme.key_table_background, resourcesProvider));
+        int bg = Theme.getColor(isCherryRow ? Theme.key_windowBackgroundWhite : Theme.key_table_background, resourcesProvider);
+        int dialogBg = Theme.getColor(Theme.key_dialogBackground, resourcesProvider);
+        if (Theme.isCurrentThemeDark() && bg == 0xFF000000 && dialogBg != 0xFF000000) {
+            bg = androidx.core.graphics.ColorUtils.blendARGB(dialogBg, 0xFFFFFFFF, 0.05f);
+        }
+        backgroundPaint.setColor(bg);
     }
 
     private ArrayList<LinkSpanDrawable.LinksSimpleTextView> emojiStatusTextViews;

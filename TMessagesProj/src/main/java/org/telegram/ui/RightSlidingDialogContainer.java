@@ -8,10 +8,12 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.util.Log;
+import android.graphics.Rect;
+import android.os.Build;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -47,7 +49,6 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     public static long fragmentDialogId;
     boolean isPaused;
     public int fragmentViewPadding;
-    private boolean replaceAnimationInProgress;
     INavigationLayout navigationLayout;
 
     public RightSlidingDialogContainer(@NonNull Context context) {
@@ -58,6 +59,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         if (isPaused) {
             return;
         }
+        finishPendingTransitions();
         this.navigationLayout = navigationLayout;
         if (fragment.onFragmentCreate()) {
             fragment.setInPreviewMode(true);
@@ -65,8 +67,18 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             View view = fragment.performCreateView(getContext());
 
             fragment.onResume();
-            addView(currentFragmentView = view);
+            fragment.setPreviewDelegate(this::finishPreview);
             BaseFragment oldFragment = currentFragment;
+            View oldFullscreenView = currentFragmentFullscreenView;
+            if (oldFragment != null) {
+                oldFragment.setPreviewDelegate(null);
+                if (currentActionBarView != null) {
+                    currentActionBarView.listenToBackgroundUpdate(null);
+                }
+            }
+            currentActionBarView = null;
+            currentFragmentFullscreenView = null;
+            addView(currentFragmentView = view);
             if (fragment instanceof BaseFragmentWithFullscreen) {
                 currentFragmentFullscreenView = ((BaseFragmentWithFullscreen) fragment).getFullscreenView();
                 addView(currentFragmentFullscreenView);
@@ -84,7 +96,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
 
             if (oldFragment != null) {
-                animateReplace(oldFragment);
+                animateReplace(oldFragment, oldFullscreenView);
             } else if (!isOpenned) {
                 isOpenned = true;
                 if (!SharedConfig.animationsEnabled()) {
@@ -94,6 +106,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                     openedProgress = 1f;
                     updateOpenAnimationProgress();
                     openAnimationFinished(false);
+                    ViewCompat.requestApplyInsets(this);
                     return;
                 }
                 notificationsLocker.lock();
@@ -126,37 +139,49 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 openAnimator.start();
             }
 
-            fragment.setPreviewDelegate(() -> finishPreview());
             ViewCompat.requestApplyInsets(this);
         }
     }
 
-    SpringAnimation replaceAnimation;
-    float replaceProgress;
-    BaseFragment replacingFragment;
+    private SpringAnimation replaceAnimation;
 
-    private void animateReplace(BaseFragment oldFragment) {
+    // A previous end listener must finish against the views it actually owns.
+    private void finishPendingTransitions() {
+        if (openAnimator != null) {
+            openAnimator.end();
+        }
+        if (replaceAnimation != null) {
+            replaceAnimation.cancel();
+        }
+    }
+
+    private void removeReplacedFragment(BaseFragment oldFragment, View oldFullscreenView) {
+        View oldView = oldFragment.getFragmentView();
+        ActionBar oldBar = oldFragment.getActionBar();
+        oldFragment.onPause();
+        oldFragment.onFragmentDestroy();
+        if (oldView != null) {
+            removeView(oldView);
+        }
+        if (oldBar != null) {
+            removeView(oldBar);
+        }
+        if (oldFullscreenView != null) {
+            removeView(oldFullscreenView);
+        }
+    }
+
+    private void animateReplace(BaseFragment oldFragment, View oldFullscreenView) {
         BaseFragment currentFragment = this.currentFragment;
 
         if (!SharedConfig.animationsEnabled()) {
             currentFragment.onTransitionAnimationStart(true, false);
             currentFragment.onTransitionAnimationEnd(true, false);
             setReplaceProgress(oldFragment, currentFragment, 1f);
-            replaceAnimationInProgress = false;
-            replacingFragment = null;
-            oldFragment.onPause();
-            oldFragment.onFragmentDestroy();
-            removeView(oldFragment.getFragmentView());
-            removeView(oldFragment.getActionBar());
-            notificationsLocker.unlock();
+            removeReplacedFragment(oldFragment, oldFullscreenView);
             return;
         }
-        if (replaceAnimation != null) {
-            replaceAnimation.cancel();
-        }
         currentFragment.onTransitionAnimationStart(true, false);
-        replacingFragment = oldFragment;
-        replaceAnimationInProgress = true;
         notificationsLocker.lock();
         replaceAnimation = new SpringAnimation(new FloatValueHolder(0f));
         replaceAnimation.setSpring(new SpringForce(1000f)
@@ -164,10 +189,8 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 .setDampingRatio(1f));
 
         setReplaceProgress(oldFragment, currentFragment, 0f);
-        replaceAnimation.addUpdateListener((animation, value, velocity) -> {
-            replaceProgress = value / 1000f;
-            invalidate();
-        });
+        replaceAnimation.addUpdateListener((animation, value, velocity) ->
+                setReplaceProgress(oldFragment, currentFragment, value / 1000f));
         replaceAnimation.addEndListener((animation, canceled, value, velocity) -> {
             if (replaceAnimation == null) {
                 return;
@@ -175,46 +198,30 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
             replaceAnimation = null;
             currentFragment.onTransitionAnimationEnd(true, false);
             setReplaceProgress(oldFragment, currentFragment, 1f);
-            replaceAnimationInProgress = false;
-            replacingFragment = null;
-            oldFragment.onPause();
-            oldFragment.onFragmentDestroy();
-            removeView(oldFragment.getFragmentView());
-            removeView(oldFragment.getActionBar());
+            removeReplacedFragment(oldFragment, oldFullscreenView);
             notificationsLocker.unlock();
         });
         replaceAnimation.start();
     }
 
     private void setReplaceProgress(BaseFragment oldFragment, BaseFragment currentFragment, float p) {
-        if (oldFragment == null && currentFragment == null) {
-            return;
+        View oldView = oldFragment.getFragmentView();
+        View newView = currentFragment.getFragmentView();
+        int width = oldView != null ? oldView.getMeasuredWidth() : getMeasuredWidth();
+        if (oldView != null) {
+            oldView.setAlpha(1f - p);
+            oldView.setTranslationX(width * 0.6f * p);
         }
-        int width;
-        if (oldFragment != null) {
-            width = oldFragment.getFragmentView().getMeasuredWidth();
-        } else {
-            width = currentFragment.getFragmentView().getMeasuredWidth();
+        oldFragment.setPreviewOpenedProgress(1f - p);
+        if (newView != null) {
+            newView.setAlpha(1f);
+            newView.setTranslationX(width * (1f - p));
         }
-        if (oldFragment != null) {
-            if (oldFragment.getFragmentView() != null) {
-                oldFragment.getFragmentView().setAlpha(1f - p);
-                oldFragment.getFragmentView().setTranslationX(width * 0.6f * p);
-            }
-            oldFragment.setPreviewOpenedProgress(1f - p);
-        }
-
-        if (currentFragment != null) {
-            if (currentFragment.getFragmentView() != null) {
-                currentFragment.getFragmentView().setAlpha(1f);
-                currentFragment.getFragmentView().setTranslationX(width * (1f - p));
-            }
-            currentFragment.setPreviewReplaceProgress(p);
-        }
+        currentFragment.setPreviewReplaceProgress(p);
     }
 
     protected void updateOpenAnimationProgress() {
-        if (replaceAnimationInProgress || !hasFragment()) {
+        if (replaceAnimation != null || !hasFragment()) {
             return;
         }
         setOpenProgress(openedProgress);
@@ -264,8 +271,30 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         if (!isOpenned) {
             return;
         }
+        finishPendingTransitions();
         openAnimationStarted(false);
         finishPreviewInernal();
+    }
+
+    private void releaseCurrentFragment() {
+        if (currentFragment == null) {
+            return;
+        }
+        currentFragment.setPreviewDelegate(null);
+        if (currentActionBarView != null) {
+            currentActionBarView.listenToBackgroundUpdate(null);
+        }
+        if (currentFragment instanceof TopicsFragment && fragmentDialogId == -((TopicsFragment) currentFragment).chatId) {
+            fragmentDialogId = 0;
+        }
+        currentFragment.onPause();
+        currentFragment.onFragmentDestroy();
+        removeAllViews();
+        currentFragment = null;
+        currentFragmentView = null;
+        currentFragmentFullscreenView = null;
+        currentActionBarView = null;
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needCheckSystemBarColors);
     }
 
     public void finishPreviewInernal() {
@@ -273,14 +302,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         if (!SharedConfig.animationsEnabled()) {
             openedProgress = 0;
             updateOpenAnimationProgress();
-            if (currentFragment != null) {
-                currentFragment.onPause();
-                currentFragment.onFragmentDestroy();
-                removeAllViews();
-                currentFragment = null;
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needCheckSystemBarColors);
-            }
-
+            releaseCurrentFragment();
             openAnimationFinished(false);
 
             return;
@@ -301,14 +323,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 openedProgress = 0;
                 updateOpenAnimationProgress();
                 notificationsLocker.unlock();
-                if (currentFragment != null) {
-                    currentFragment.onPause();
-                    currentFragment.onFragmentDestroy();
-                    removeAllViews();
-                    currentFragment = null;
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needCheckSystemBarColors);
-                }
-
+                releaseCurrentFragment();
                 openAnimationFinished(false);
 
             }
@@ -341,7 +356,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         if (navigationLayout != null && navigationLayout.isInPreviewMode()) {
             return false;
         }
-        if (hasFragment() && enabled) {
+        if (isOpenned && hasFragment() && enabled) {
             if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN) {
                 startedTrackingPointerId = ev.getPointerId(0);
                 maybeStartTracking = true;
@@ -435,6 +450,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     }
 
     private void prepareForMoving(MotionEvent ev) {
+        finishPendingTransitions();
         maybeStartTracking = false;
         startedTracking = true;
         startedTrackingX = (int) ev.getX();
@@ -443,6 +459,9 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
     float currentTop;
     public void setCurrentTop(int top) {
+        if (currentTop != top && getOverlayAlpha() > 0f) {
+            invalidate();
+        }
         currentTop = top;
         if (currentFragmentView != null) {
             currentFragmentView.setTranslationY(top - currentFragmentView.getTop() + fragmentViewPadding);
@@ -494,22 +513,46 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
     private Paint actionModePaint;
 
+    private float getOverlayAlpha() {
+        if (currentActionBarView == null || openedProgress <= 0f) {
+            return 0f;
+        }
+        View actionMode = currentActionBarView.getActionMode();
+        return openedProgress * Math.max(actionMode == null ? 0f : actionMode.getAlpha(), currentActionBarView.searchFieldVisibleAlpha);
+    }
+
+    // The overlay is recorded in this container's display list. Refresh it when the bar
+    // changes (including its cursor and back drawable), without polling while idle.
+    @android.annotation.TargetApi(26)
+    @Override
+    public void onDescendantInvalidated(@NonNull View child, @NonNull View target) {
+        super.onDescendantInvalidated(child, target);
+        if (child == currentActionBarView && getOverlayAlpha() > 0f) {
+            invalidate();
+        }
+    }
+
+    @Override
+    public ViewParent invalidateChildInParent(int[] location, Rect dirty) {
+        if (Build.VERSION.SDK_INT < 26 && getOverlayAlpha() > 0f) {
+            invalidate();
+        }
+        return super.invalidateChildInParent(location, dirty);
+    }
+
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         if (child == currentActionBarView && currentActionBarView.getActionMode() != null && currentActionBarView.getActionMode().getAlpha() == 1f) {
-            return true;
+            // Returning true tells ViewGroup to schedule another animation frame.
+            return false;
         }
         return super.drawChild(canvas, child, drawingTime);
     }
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
-        if (replaceAnimationInProgress) {
-            setReplaceProgress(replacingFragment, currentFragment, replaceProgress);
-            invalidate();
-        }
         super.dispatchDraw(canvas);
-        float alpha = openedProgress * Math.max(currentActionBarView == null || currentActionBarView.getActionMode() == null ? 0 : currentActionBarView.getActionMode().getAlpha(), currentActionBarView == null ? 0 : currentActionBarView.searchFieldVisibleAlpha);
+        float alpha = getOverlayAlpha();
         if (currentFragment != null && currentActionBarView != null && alpha > 0) {
             if (actionModePaint == null) {
                 actionModePaint = new Paint();
@@ -524,10 +567,13 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
 
             canvas.translate(currentActionBarView.getX(), currentActionBarView.getY());
 
-            canvas.save();
-            canvas.translate(currentActionBarView.getBackButton().getX(),  currentActionBarView.getBackButton().getY());
-            currentActionBarView.getBackButton().draw(canvas);
-            canvas.restore();
+            View backButton = currentActionBarView.getBackButton();
+            if (backButton != null) {
+                canvas.save();
+                canvas.translate(backButton.getX(), backButton.getY());
+                backButton.draw(canvas);
+                canvas.restore();
+            }
 
             if (currentActionBarView.getActionMode() != null) {
                 if (alpha != openedProgress * currentActionBarView.getActionMode().getAlpha()) {
@@ -542,7 +588,6 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                 currentActionBarView.draw(canvas);
             }
             canvas.restore();
-            invalidate();
         }
     }
 

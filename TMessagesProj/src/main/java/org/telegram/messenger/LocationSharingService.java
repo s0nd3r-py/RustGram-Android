@@ -26,7 +26,6 @@ import org.telegram.ui.LaunchActivity;
 
 import java.util.ArrayList;
 
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 public class LocationSharingService extends Service implements NotificationCenter.NotificationCenterDelegate {
 
@@ -162,7 +161,6 @@ public class LocationSharingService extends Service implements NotificationCente
             }
             hidePausedNotification();
         } catch (Throwable e) {
-            FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
             FileLog.e(e);
         }
         return Service.START_NOT_STICKY;

@@ -331,7 +331,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
     private boolean imagePressed;
     private boolean giftButtonPressed;
     RadialProgressView progressView;
-    float progressToProgress;
+    private AnimatedFloat buttonProgress;
     StoriesUtilities.AvatarStoryParams avatarStoryParams = new StoriesUtilities.AvatarStoryParams(false);
     public boolean isAllChats;
     public boolean isForum;
@@ -654,7 +654,15 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         if (messageObject == null) return;
         if (currentMessageObject != messageObject && walletSlidingOffset != 0) setWalletSlidingOffset(0);
         // a recycled cell doesn't carry the previous message's loading border over to this one
-        if (currentMessageObject != messageObject) loadingDrawable = null;
+        if (currentMessageObject != messageObject) {
+            if (loadingDrawable != null) {
+                loadingDrawable.setCallback(null);
+                loadingDrawable = null;
+            }
+            if (buttonProgress != null) {
+                buttonProgress.force(false);
+            }
+        }
         final boolean walletStateChanged = messageObject.messageOwner != null
                 && messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
                 && walletSendState != messageObject.messageOwner.send_state;
@@ -3581,17 +3589,13 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                         invalidate();
                     }
                     canvas.restore();
-                } else {
-                    invalidate();
                 }
             }
 
-            if (messageObject.settingAvatar && progressToProgress != 1f) {
-                progressToProgress += 16 / 150f;
-            } else if (!messageObject.settingAvatar && progressToProgress != 0) {
-                progressToProgress -= 16 / 150f;
+            if (messageObject.settingAvatar && buttonProgress == null) {
+                buttonProgress = new AnimatedFloat(0f, this, 0, 150, null);
             }
-            progressToProgress = Utilities.clamp(progressToProgress, 1f, 0f);
+            final float progressToProgress = buttonProgress == null ? 0f : buttonProgress.set(messageObject.settingAvatar);
             if (progressToProgress != 0) {
                 if (progressView == null) {
                     progressView = new RadialProgressView(getContext());
@@ -3603,6 +3607,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                 progressView.setProgressColor(Theme.getColor(Theme.key_chat_serviceText));
                 progressView.draw(canvas, giftButtonRect.centerX(), giftButtonRect.centerY());
                 canvas.restore();
+                // The spinner draws into this canvas and has no View parent of its own.
+                if (messageObject.settingAvatar && progressToProgress == 1f) {
+                    invalidate();
+                }
             }
             if (progressToProgress != 1f && giftPremiumButtonLayout != null) {
                 canvas.save();
@@ -3638,7 +3646,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                 loadingDrawable.disappear();
                 loadingDrawable.draw(canvas);
                 if (loadingDrawable.isDisappeared()) {
-                    loadingDrawable.reset();
+                    loadingDrawable.setCallback(null);
+                    loadingDrawable = null;
                 }
             }
 

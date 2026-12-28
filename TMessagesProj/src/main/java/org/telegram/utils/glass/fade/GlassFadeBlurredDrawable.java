@@ -627,19 +627,53 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                         "uniform shader overlay;\n" +
                         "uniform float4 background_color_premultiplied;\n" +
                         "uniform float2 shader_offset;\n" +
+                        "uniform float2 node_size;\n" +
+                        "uniform float4 refract_params;\n" + // x = enabled(0/1), y = bevel, z = refractPx, w = dispersion
                         "half4 main(float2 coord) {\n" +
-                        "    half4 source = content.eval(coord);\n" +
+                        "    float2 shaderCoord = coord + shader_offset;\n" +
+                        "    half maskA = alphaMask.eval(shaderCoord).a;\n" +
+                        "    half4 source;\n" +
+                        "    float shine = 0.0;\n" +
+                        "    if (refract_params.x > 0.5 && maskA > 0.01 && node_size.y > 1.0) {\n" +
+                        "        float distFromEdge = max(node_size.y - shaderCoord.y, 0.0);\n" +
+                        "        float bevel = max(refract_params.y, 1.0);\n" +
+                        "        float t = clamp(distFromEdge / bevel, 0.0, 1.0);\n" +
+                        "        float k = 1.0 + 4.0 * t;\n" +
+                        "        float slope = clamp((1.0 / (k * k) - 0.04) / 0.96, 0.0, 1.0);\n" +
+                        "        float shiftY = slope * refract_params.z;\n" +
+                        "        float disp = refract_params.w * slope;\n" +
+                        "        float2 lo = max(-shader_offset, float2(0.0));\n" +
+                        "        float2 hi = max(node_size - shader_offset - 0.5, lo);\n" +
+                        "        if (disp > 0.002) {\n" +
+                        "            float2 cR = clamp(float2(coord.x, coord.y - shiftY * (1.0 - disp)), lo, hi);\n" +
+                        "            float2 cG = clamp(float2(coord.x, coord.y - shiftY), lo, hi);\n" +
+                        "            float2 cB = clamp(float2(coord.x, coord.y - shiftY * (1.0 + disp)), lo, hi);\n" +
+                        "            half4 sR = content.eval(cR);\n" +
+                        "            half4 sG = content.eval(cG);\n" +
+                        "            half4 sB = content.eval(cB);\n" +
+                        "            half a = max(sG.a, half(0.001));\n" +
+                        "            source = half4(sR.r * (a / max(sR.a, half(0.001))), sG.g, sB.b * (a / max(sB.a, half(0.001))), sG.a);\n" +
+                        "        } else {\n" +
+                        "            float2 cG = clamp(float2(coord.x, coord.y - shiftY), lo, hi);\n" +
+                        "            source = content.eval(cG);\n" +
+                        "        }\n" +
+                        "        shine = 0.0;\n" +
+                        "    } else {\n" +
+                        "        source = content.eval(coord);\n" +
+                        "    }\n" +
                         "    half4 background = half4(background_color_premultiplied);\n" +
                         "    half4 base = source + background * (1.0 - source.a);\n" +
-                        "    float2 shaderCoord = coord + shader_offset;\n" +
-                        "    base *= alphaMask.eval(shaderCoord).a;\n" +
+                        "    base *= maskA;\n" +
                         "    half4 top = overlay.eval(shaderCoord);\n" +
-                        "    return top + base * (1.0 - top.a);\n" +
+                        "    half4 outColor = top + base * (1.0 - top.a);\n" +
+                        "    outColor.rgb += (outColor.a - outColor.rgb) * half(shine);\n" +
+                        "    return outColor;\n" +
                         "}";
 
         private final RenderNode contentNode = new RenderNode("glass-fade-content");
         private final RuntimeShader runtimeShader = new RuntimeShader(AGSL_SOURCE);
         private int shaderWidth = -1, shaderHeight = -1, shaderDownsample;
+        private boolean shaderRefractEnabled;
         private RenderEffect[] effectPool;
         private float[] effectPoolOffsetX;
         private float[] effectPoolOffsetY;
@@ -675,10 +709,13 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                     (boundsRelativeRoot.right - originX) / downsample) + nodePadding;
             final int height = (int) Math.ceil(
                     (boundsRelativeRoot.bottom - originY) / downsample) + nodePadding;
+            final boolean refractEnabled = direction == GlassFadeDirection.TOP
+                    && getGlassSettings().isLiquidGlassEnabled;
             final boolean shaderChanged = shaderDirty
                     || shaderWidth != bounds.width()
                     || shaderHeight != bounds.height()
-                    || shaderDownsample != downsample;
+                    || shaderDownsample != downsample
+                    || shaderRefractEnabled != refractEnabled;
             if (shaderChanged) {
                 final float axisLength = direction == GlassFadeDirection.TOP || direction == GlassFadeDirection.BOTTOM
                         ? bounds.height() : bounds.width();
@@ -692,9 +729,17 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                         Color.green(overlayColor) / 255f,
                         Color.blue(overlayColor) / 255f,
                         1f);
+                final float nodeW = Math.max(1f, bounds.width() / (float) downsample);
+                final float nodeH = Math.max(1f, bounds.height() / (float) downsample);
+                runtimeShader.setFloatUniform("node_size", nodeW, nodeH);
+                final float bevel = Math.max(2f, Math.min(nodeH * 0.40f, 36f / downsample));
+                final float refractPx = Math.max(0f, Math.min(nodeH * 0.12f, 5f / downsample));
+                runtimeShader.setFloatUniform("refract_params",
+                        refractEnabled ? 1f : 0f, bevel, refractPx, 0.015f);
                 shaderWidth = bounds.width();
                 shaderHeight = bounds.height();
                 shaderDownsample = downsample;
+                shaderRefractEnabled = refractEnabled;
                 final int poolSize = downsample * downsample;
                 if (effectPool == null || effectPool.length != poolSize) {
                     effectPool = new RenderEffect[poolSize];

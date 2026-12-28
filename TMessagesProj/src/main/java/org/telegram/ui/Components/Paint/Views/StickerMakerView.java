@@ -58,10 +58,10 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
-import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
@@ -1224,12 +1224,7 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         actionTextView.setAlpha(0f);
         actionTextView.setScaleX(0.3f);
         actionTextView.setScaleY(0.3f);
-        if (stickerUploader != null) {
-            if (!stickerUploader.uploaded)
-                stickerUploader.destroy(true);
-            stickerUploader = null;
-        }
-        hideLoadingDialog();
+        cancelStickerUpload();
         isThanosInProgress = false;
     }
 
@@ -1239,12 +1234,12 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
 
     public void setCurrentAccount(int account) {
         if (currentAccount != account) {
+            cancelStickerUpload();
             if (currentAccount >= 0 && isAttachedToWindow()) {
                 NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
                 NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploadProgressChanged);
                 NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploadFailed);
                 NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.filePreparingFailed);
-                NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.filePreparingStarted);
                 NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileNewChunkAvailable);
             }
 
@@ -1255,7 +1250,6 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
                 NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileUploadProgressChanged);
                 NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileUploadFailed);
                 NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.filePreparingFailed);
-                NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.filePreparingStarted);
                 NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileNewChunkAvailable);
             }
         }
@@ -1264,12 +1258,12 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        cancelStickerUpload();
         if (currentAccount >= 0) {
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploadProgressChanged);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploadFailed);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.filePreparingFailed);
-            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.filePreparingStarted);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileNewChunkAvailable);
         }
     }
@@ -1277,134 +1271,151 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (currentAccount < 0) {
+            return;
+        }
 
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileUploaded);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileUploadProgressChanged);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileUploadFailed);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.filePreparingFailed);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.filePreparingStarted);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileNewChunkAvailable);
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.fileUploaded) {
-            final String location = (String) args[0];
-            final TLRPC.InputFile file = (TLRPC.InputFile) args[1];
-            if (stickerUploader != null && location.equalsIgnoreCase(stickerUploader.finalPath)) {
-                stickerUploader.file = file;
-                uploadMedia();
+        final StickerUploader upload = stickerUploader;
+        if (upload == null || upload.account != account) {
+            return;
+        }
+        if (id == NotificationCenter.filePreparingFailed || id == NotificationCenter.fileNewChunkAvailable) {
+            if (upload.messageObject == null || upload.messageObject != args[0]) {
+                return;
             }
-        } else if (id == NotificationCenter.fileUploadProgressChanged) {
-            String location = (String) args[0];
-            if (stickerUploader != null && location.equalsIgnoreCase(stickerUploader.finalPath)) {
-                final long uploadedSize = (long) args[1];
-                final long totalSize = (long) args[2];
-                if (totalSize > 0) {
-                    stickerUploader.uploadProgress = Utilities.clamp(uploadedSize / (float) totalSize, 1, stickerUploader.uploadProgress);
-                    if (loadingToast != null) {
-                        loadingToast.setProgress(stickerUploader.getProgress());
-                    }
-                }
+            if (id == NotificationCenter.filePreparingFailed) {
+                upload.messageObject = null;
+                cancelStickerUpload();
+                return;
             }
-        } else if (id == NotificationCenter.fileUploadFailed) {
-            String location = (String) args[0];
-            if (stickerUploader != null && location.equalsIgnoreCase(stickerUploader.finalPath)) {
-                hideLoadingDialog();
+            if (!TextUtils.equals(upload.finalPath, (String) args[1])) {
+                return;
             }
-        } else if (id == NotificationCenter.filePreparingStarted) {
-            if (stickerUploader == null) return;
-            if (args[0] == stickerUploader.messageObject) {
-                FileLoader.getInstance(UserConfig.selectedAccount).uploadFile(stickerUploader.finalPath, false, true, ConnectionsManager.FileTypeFile);
+            long finalSize = (long) args[3];
+            upload.convertingProgress = Utilities.clamp((float) args[4], 1, upload.convertingProgress);
+            // WebM patches its header at close and can retry at a lower bitrate.
+            if (finalSize > 0) {
+                upload.convertingProgress = 1;
+                upload.messageObject = null;
+                upload.startFileUpload();
             }
-        } else if (id == NotificationCenter.fileNewChunkAvailable) {
-            if (stickerUploader == null) return;
-            if (args[0] == stickerUploader.messageObject) {
-                String finalPath = (String) args[1];
-                long availableSize = (Long) args[2];
-                long finalSize = (Long) args[3];
-                float convertingProgress = (float) args[4];
-
-                stickerUploader.messageObject.videoEditedInfo.needUpdateProgress = true;
-                FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(finalPath, false, Math.max(1, availableSize), finalSize, convertingProgress);
-
-                stickerUploader.convertingProgress = Math.max(stickerUploader.convertingProgress, convertingProgress);
-                if (loadingToast != null) {
-                    loadingToast.setProgress(stickerUploader.getProgress());
-                }
+        } else if (!upload.uploadingFile || !TextUtils.equals(upload.finalPath, (String) args[0])) {
+            return;
+        } else if (id == NotificationCenter.fileUploaded && args[1] instanceof TLRPC.InputFile) {
+            upload.uploadingFile = false;
+            upload.file = (TLRPC.InputFile) args[1];
+            uploadMedia();
+            return;
+        } else if (id == NotificationCenter.fileUploadFailed && !((boolean) args[1])) {
+            upload.uploadingFile = false;
+            cancelStickerUpload();
+            return;
+        } else if (id == NotificationCenter.fileUploadProgressChanged && !((boolean) args[3])) {
+            final long totalSize = (long) args[2];
+            if (totalSize > 0) {
+                upload.uploadProgress = Utilities.clamp((long) args[1] / (float) totalSize, 1, upload.uploadProgress);
             }
-        } else if (id == NotificationCenter.filePreparingFailed) {
-            if (stickerUploader == null) return;
-            if (args[0] == stickerUploader.messageObject) {
-                hideLoadingDialog();
-            }
+        }
+        if (loadingToast != null) {
+            loadingToast.setProgress(upload.getProgress());
         }
     }
 
     public void uploadStickerFile(String path, VideoEditedInfo videoEditedInfo, String emoji, CharSequence stickerPackName, boolean addToFavorite, long dialogId, TLRPC.StickerSet stickerSet, TLRPC.Document replacedSticker, TLRPC.Document uploadedSticker, String thumbPath, Utilities.Callback<Boolean> whenDone, Utilities.Callback2<String, TLRPC.InputDocument> customStickerHandler) {
-        AndroidUtilities.runOnUIThread(() -> {
-            final boolean newStickerUploader = !(whenDone != null && stickerUploader != null && stickerUploader.uploaded);
-            if (newStickerUploader) {
-                if (stickerUploader != null) {
-                    stickerUploader.destroy(true);
-                }
-                stickerUploader = new StickerUploader();
+        final int account = currentAccount;
+        if (account < 0) {
+            if (whenDone != null) {
+                whenDone.run(false);
             }
-            stickerUploader.emoji = emoji;
-            stickerUploader.path = stickerUploader.finalPath = path;
-            stickerUploader.stickerPackName = stickerPackName;
-            stickerUploader.addToFavorite = addToFavorite;
-            stickerUploader.sendToDialogId = dialogId;
-            stickerUploader.stickerSet = stickerSet;
-            stickerUploader.replacedSticker = replacedSticker;
-            stickerUploader.uploadedSticker = uploadedSticker;
-            stickerUploader.videoEditedInfo = videoEditedInfo;
-            stickerUploader.thumbPath = thumbPath;
-            stickerUploader.whenDone = whenDone;
-            stickerUploader.customHandler = customStickerHandler;
-            stickerUploader.setupFiles();
-            if (!newStickerUploader) {
-                afterUploadingMedia();
-            } else if (uploadedSticker != null) {
-                stickerUploader.tlInputStickerSetItem = MediaDataController.getInputStickerSetItem(uploadedSticker, stickerUploader.emoji);
-                stickerUploader.mediaDocument = new TLRPC.TL_messageMediaDocument();
-                stickerUploader.mediaDocument.flags |= 1;
-                stickerUploader.mediaDocument.document = uploadedSticker;
-                afterUploadingMedia();
-            } else if (videoEditedInfo != null) {
-                TLRPC.TL_message message = new TLRPC.TL_message();
-                message.id = 1;
-                stickerUploader.finalPath = message.attachPath = StoryEntry.makeCacheFile(UserConfig.selectedAccount, "webm").getAbsolutePath();
-                stickerUploader.messageObject = new MessageObject(UserConfig.selectedAccount, message, (MessageObject) null, false, false);
-                stickerUploader.messageObject.videoEditedInfo = videoEditedInfo;
-                MediaController.getInstance().scheduleVideoConvert(stickerUploader.messageObject, false, false, false);
-            } else {
-                FileLoader.getInstance(currentAccount).uploadFile(path, false, true, ConnectionsManager.FileTypeFile);
+            return;
+        }
+        final StickerUploader upload = new StickerUploader(account);
+        final StickerUploader previous = stickerUploader;
+        if (whenDone != null && previous != null && previous.canRetry && previous.account == account &&
+                TextUtils.equals(path, previous.path) && TextUtils.equals(emoji, previous.emoji)) {
+            upload.mediaDocument = previous.mediaDocument;
+            upload.tlInputStickerSetItem = previous.tlInputStickerSetItem;
+            upload.finalPath = previous.finalPath;
+        } else {
+            upload.finalPath = path;
+        }
+        upload.path = path;
+        upload.emoji = emoji;
+        upload.stickerPackName = stickerPackName;
+        upload.addToFavorite = addToFavorite;
+        upload.sendToDialogId = dialogId;
+        upload.stickerSet = stickerSet;
+        upload.replacedSticker = replacedSticker;
+        upload.uploadedSticker = uploadedSticker;
+        upload.videoEditedInfo = videoEditedInfo;
+        upload.thumbPath = thumbPath;
+        upload.whenDone = whenDone;
+        upload.customHandler = customStickerHandler;
+        stickerUploader = upload;
+        if (previous != null) {
+            hideLoadingDialog();
+            previous.cancel();
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (stickerUploader != upload) {
+                return;
             }
             if (whenDone == null) {
                 showLoadingDialog();
             }
+            if (upload.mediaDocument != null) {
+                afterUploadingMedia();
+            } else if (uploadedSticker != null) {
+                upload.tlInputStickerSetItem = MediaDataController.getInputStickerSetItem(uploadedSticker, upload.emoji);
+                upload.mediaDocument = new TLRPC.TL_messageMediaDocument();
+                upload.mediaDocument.flags |= 1;
+                upload.mediaDocument.document = uploadedSticker;
+                afterUploadingMedia();
+            } else if (videoEditedInfo != null) {
+                TLRPC.TL_message message = new TLRPC.TL_message();
+                message.id = 0;
+                upload.finalPath = message.attachPath = StoryEntry.makeCacheFile(account, "webm").getAbsolutePath();
+                upload.ownsVideo = true;
+                upload.messageObject = new MessageObject(account, message, (MessageObject) null, false, false);
+                videoEditedInfo.needUpdateProgress = true;
+                upload.messageObject.videoEditedInfo = videoEditedInfo;
+                if (!MediaController.getInstance().scheduleVideoConvert(upload.messageObject, false, false, false)) {
+                    upload.messageObject = null;
+                    cancelStickerUpload();
+                }
+            } else {
+                upload.startFileUpload();
+            }
         }, 300);
+    }
+
+    private void cancelStickerUpload() {
+        final StickerUploader upload = stickerUploader;
+        stickerUploader = null;
+        hideLoadingDialog();
+        if (upload != null) {
+            upload.cancel();
+        }
     }
 
     private void showLoadingDialog() {
         if (loadingToast == null) {
             loadingToast = new DownloadButton.PreparingVideoToast(getContext(), getString(R.string.PreparingSticker));
         }
+        final StickerUploader upload = stickerUploader;
         loadingToast.setOnCancelListener(() -> {
-            if (stickerUploader != null) {
-                if (stickerUploader.messageObject != null) {
-                    MediaController.getInstance().cancelVideoConvert(stickerUploader.messageObject);
-                    FileLoader.getInstance(currentAccount).cancelFileUpload(stickerUploader.finalPath, false);
-                    if (stickerUploader.reqId != 0) {
-                        ConnectionsManager.getInstance(currentAccount).cancelRequest(stickerUploader.reqId, true);
-                    }
-                }
-                stickerUploader.destroy(true);
-                stickerUploader = null;
+            if (upload == stickerUploader) {
+                cancelStickerUpload();
             }
-            loadingToast.hide();
-            loadingToast = null;
         });
         if (loadingToast.getParent() == null) {
             addView(loadingToast, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
@@ -1436,15 +1447,19 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         attr.alt = stickerUploader.emoji;
         attr.stickerset = new TLRPC.TL_inputStickerSetEmpty();
         req.media.attributes.add(attr);
-        ConnectionsManager.getInstance(UserConfig.selectedAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.TL_messageMediaDocument) {
+        stickerUploader.reqId = ConnectionsManager.getInstance(stickerUploader.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (this.stickerUploader != stickerUploader) {
+                return;
+            }
+            stickerUploader.reqId = 0;
+            if (response instanceof TLRPC.TL_messageMediaDocument && ((TLRPC.TL_messageMediaDocument) response).document != null) {
                 TLRPC.TL_messageMediaDocument mediaDocument = (TLRPC.TL_messageMediaDocument) response;
                 stickerUploader.tlInputStickerSetItem = MediaDataController.getInputStickerSetItem(mediaDocument.document, stickerUploader.emoji);
                 stickerUploader.mediaDocument = mediaDocument;
                 afterUploadingMedia();
             } else {
-                hideLoadingDialog();
                 showError(error);
+                cancelStickerUpload();
             }
         }), ConnectionsManager.RequestFlagFailOnServerErrors);
     }
@@ -1463,79 +1478,30 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         if (stickerUploader == null) {
             return;
         }
-        final int currentAccount = UserConfig.selectedAccount;
-        stickerUploader.uploaded = true;
+        final int currentAccount = stickerUploader.account;
         if (stickerUploader.customHandler != null) {
             hideLoadingDialog();
             stickerUploader.customHandler.run(stickerUploader.finalPath, stickerUploader.tlInputStickerSetItem.document);
-            AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated), 250);
+            AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(currentAccount).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated), 250);
             return;
         }
         if (stickerUploader.replacedSticker != null) {
             TLRPC.TL_stickers_replaceSticker req = new TLRPC.TL_stickers_replaceSticker();
             req.sticker = MediaDataController.getInputStickerSetItem(stickerUploader.replacedSticker, stickerUploader.emoji).document;
             req.new_sticker = stickerUploader.tlInputStickerSetItem;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                boolean success = false;
-                if (response instanceof TLRPC.TL_messages_stickerSet) {
-                    TLRPC.TL_messages_stickerSet set = (TLRPC.TL_messages_stickerSet) response;
-                    MediaDataController.getInstance(currentAccount).putStickerSet(set);
-                    if (!MediaDataController.getInstance(currentAccount).isStickerPackInstalled(set.set.id)) {
-                        MediaDataController.getInstance(currentAccount).toggleStickerSet(null, response, 2, null, false, false);
-                    }
-                    if (loadingToast != null) {
-                        loadingToast.setProgress(1f);
-                    }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated, false, response, stickerUploader.mediaDocument.document, stickerUploader.thumbPath, true);
-                        hideLoadingDialog();
-                    }, 450);
-                    success = true;
-                } else {
-                    showError(error);
-                    hideLoadingDialog();
-                }
-                if (stickerUploader.whenDone != null) {
-                    stickerUploader.whenDone.run(success);
-                    stickerUploader.whenDone = null;
-                }
-            }));
+            submitStickerSet(stickerUploader, req);
         } else if (stickerUploader.stickerPackName != null) {
             TLRPC.TL_stickers_createStickerSet req = new TLRPC.TL_stickers_createStickerSet();
             req.user_id = new TLRPC.TL_inputUserSelf();
             req.title = stickerUploader.stickerPackName.toString();
             req.short_name = "";
             req.stickers.add(stickerUploader.tlInputStickerSetItem);
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                boolean success = false;
-                if (response instanceof TLRPC.TL_messages_stickerSet) {
-                    TLRPC.TL_messages_stickerSet set = (TLRPC.TL_messages_stickerSet) response;
-                    MediaDataController.getInstance(currentAccount).putStickerSet(set);
-                    MediaDataController.getInstance(currentAccount).toggleStickerSet(null, response, 2, null, false, false);
-                    if (loadingToast != null) {
-                        loadingToast.setProgress(1f);
-                    }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated, false, response, stickerUploader.mediaDocument.document, stickerUploader.thumbPath, false);
-                        hideLoadingDialog();
-                    }, 250);
-                    success = true;
-                } else {
-                    showError(error);
-                    hideLoadingDialog();
-                }
-                if (stickerUploader.whenDone != null) {
-                    stickerUploader.whenDone.run(success);
-                    stickerUploader.whenDone = null;
-                }
-            }));
+            submitStickerSet(stickerUploader, req);
         } else if (stickerUploader.addToFavorite) {
             hideLoadingDialog();
             NotificationCenter.getInstance(currentAccount).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated, false);
-            AndroidUtilities.runOnUIThread(() -> MediaDataController.getInstance(UserConfig.selectedAccount).addRecentSticker(MediaDataController.TYPE_FAVE, null, stickerUploader.mediaDocument.document, (int) (System.currentTimeMillis() / 1000), false), 350);
-            if (stickerUploader.whenDone != null) {
-                stickerUploader.whenDone.run(true);
-            }
+            AndroidUtilities.runOnUIThread(() -> MediaDataController.getInstance(currentAccount).addRecentSticker(MediaDataController.TYPE_FAVE, null, stickerUploader.mediaDocument.document, (int) (System.currentTimeMillis() / 1000), false), 350);
+            stickerUploader.finish(true);
         } else if (stickerUploader.sendToDialogId != 0) {
             SendMessagesHelper.getInstance(currentAccount).sendSticker(
                 stickerUploader.mediaDocument.document,
@@ -1551,45 +1517,64 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
             }
             AndroidUtilities.runOnUIThread(() -> {
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.customStickerCreated, false);
-                hideLoadingDialog();
+                if (this.stickerUploader == stickerUploader) {
+                    hideLoadingDialog();
+                }
             }, 450);
-            if (stickerUploader.whenDone != null) {
-                stickerUploader.whenDone.run(true);
-                stickerUploader.whenDone = null;
-            }
+            stickerUploader.finish(true);
         } else if (stickerUploader.stickerSet != null) {
             TLRPC.TL_stickers_addStickerToSet req = new TLRPC.TL_stickers_addStickerToSet();
             req.stickerset = MediaDataController.getInputStickerSet(stickerUploader.stickerSet);
             req.sticker = stickerUploader.tlInputStickerSetItem;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                boolean success = false;
-                if (response instanceof TLRPC.TL_messages_stickerSet) {
-                    TLRPC.TL_messages_stickerSet set = (TLRPC.TL_messages_stickerSet) response;
-                    MediaDataController.getInstance(currentAccount).putStickerSet(set);
-                    if (!MediaDataController.getInstance(currentAccount).isStickerPackInstalled(set.set.id)) {
-                        MediaDataController.getInstance(currentAccount).toggleStickerSet(null, response, 2, null, false, false);
-                    }
-                    if (loadingToast != null) {
-                        loadingToast.setProgress(1f);
-                    }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated, false, response, stickerUploader.mediaDocument.document, stickerUploader.thumbPath, false);
-                        hideLoadingDialog();
-                    }, 450);
-                    success = true;
-                } else {
-                    showError(error);
-                    hideLoadingDialog();
-                }
-                if (stickerUploader.whenDone != null) {
-                    stickerUploader.whenDone.run(success);
-                    stickerUploader.whenDone = null;
-                }
-            }));
+            submitStickerSet(stickerUploader, req);
         }
     }
 
+    private void submitStickerSet(StickerUploader upload, TLObject request) {
+        final int account = upload.account;
+        final boolean creating = request instanceof TLRPC.TL_stickers_createStickerSet;
+        final boolean replacing = request instanceof TLRPC.TL_stickers_replaceSticker;
+        upload.reqId = ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (stickerUploader != upload) {
+                return;
+            }
+            upload.reqId = 0;
+            if (!(response instanceof TLRPC.TL_messages_stickerSet) || ((TLRPC.TL_messages_stickerSet) response).set == null) {
+                upload.canRetry = creating;
+                showError(error);
+                hideLoadingDialog();
+                upload.finish(false);
+                return;
+            }
+            TLRPC.TL_messages_stickerSet set = (TLRPC.TL_messages_stickerSet) response;
+            MediaDataController controller = MediaDataController.getInstance(account);
+            controller.putStickerSet(set);
+            if (creating || !controller.isStickerPackInstalled(set.set.id)) {
+                controller.toggleStickerSet(null, set, 2, null, false, false);
+            }
+            if (loadingToast != null) {
+                loadingToast.setProgress(1f);
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                NotificationCenter.getInstance(account).postNotificationNameOnUIThread(NotificationCenter.customStickerCreated, false, set, upload.mediaDocument.document, upload.thumbPath, replacing);
+                if (stickerUploader == upload) {
+                    hideLoadingDialog();
+                }
+            }, creating ? 250 : 450);
+            upload.finish(true);
+        }));
+    }
+
     public static class StickerUploader {
+        private final int account;
+        private boolean uploadingFile;
+        private boolean ownsVideo;
+        private boolean canRetry;
+
+        private StickerUploader(int account) {
+            this.account = account;
+        }
+
         public String path;
         public String finalPath;
         public String emoji;
@@ -1605,10 +1590,6 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         public String thumbPath;
         public Utilities.Callback2<String, TLRPC.InputDocument> customHandler;
         public Utilities.Callback<Boolean> whenDone;
-        public boolean uploaded;
-
-        public ArrayList<File> finalFiles = new ArrayList<File>();
-        public ArrayList<File> files = new ArrayList<File>();
 
         public MessageObject messageObject;
         public VideoEditedInfo videoEditedInfo;
@@ -1623,37 +1604,38 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
             return maxPercent * (.5f * convertingProgress + .5f * uploadProgress);
         }
 
-        public void setupFiles() {
-            if (!TextUtils.isEmpty(finalPath)) {
-                finalFiles.add(new File(finalPath));
-            }
-            if (!TextUtils.isEmpty(path) && !TextUtils.equals(path, finalPath)) {
-                files.add(new File(path));
-            }
-            if (!TextUtils.isEmpty(thumbPath)) {
-                files.add(new File(thumbPath));
+        private void startFileUpload() {
+            uploadingFile = true;
+            FileLoader.getInstance(account).uploadFile(finalPath, false, true, ConnectionsManager.FileTypeFile);
+        }
+
+        private void finish(boolean success) {
+            Utilities.Callback<Boolean> callback = whenDone;
+            whenDone = null;
+            if (callback != null) {
+                callback.run(success);
             }
         }
 
-        public void destroy(boolean all) {
-            if (all) {
-                for (File file : finalFiles) {
-                    try {
-                        file.delete();
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                }
+        private void cancel() {
+            if (messageObject != null) {
+                MediaController.getInstance().cancelVideoConvert(messageObject);
             }
-            finalFiles.clear();
-            for (File file : files) {
+            if (uploadingFile) {
+                FileLoader.getInstance(account).cancelFileUpload(finalPath, false);
+            }
+            if (reqId != 0) {
+                ConnectionsManager.getInstance(account).cancelRequest(reqId, true);
+            }
+            // The source and thumbnail still belong to the editor and can be retried.
+            if (ownsVideo && mediaDocument == null) {
                 try {
-                    file.delete();
+                    new File(finalPath).delete();
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
             }
-            files.clear();
+            finish(false);
         }
     }
 

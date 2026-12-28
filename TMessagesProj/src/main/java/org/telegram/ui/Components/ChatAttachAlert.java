@@ -4056,10 +4056,19 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         textPaint.setTypeface(AndroidUtilities.bold());
 
         selectedCountView = new View(context) {
+            private int lastCount = -1;
+            private String lastCountText;
+            private int lastCountTextSize;
             @Override
             protected void onDraw(Canvas canvas) {
-                String text = String.format("%d", Math.max(1, currentAttachLayout.getSelectedItemsCount()));
-                int textSize = (int) Math.ceil(textPaint.measureText(text));
+                int count = Math.max(1, currentAttachLayout.getSelectedItemsCount());
+                if (count != lastCount || lastCountText == null) {
+                    lastCount = count;
+                    lastCountText = Integer.toString(count);
+                    lastCountTextSize = (int) Math.ceil(textPaint.measureText(lastCountText));
+                }
+                String text = lastCountText;
+                int textSize = lastCountTextSize;
                 int size = Math.max(dp(16) + textSize, dp(24));
                 int cx = getMeasuredWidth() / 2;
 

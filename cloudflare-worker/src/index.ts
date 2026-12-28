@@ -27,6 +27,16 @@ interface BannerPayload {
   updated_at: number;
 }
 
+interface CosmeticsPayload {
+  uid: string;
+  font: string;
+  color: string;
+  color2: string;
+  avatar_shape: string;
+  banner_effect: string;
+  updated_at: number;
+}
+
 interface PresencePayload {
   kind: "voice" | "game" | "music";
   title: string;
@@ -49,6 +59,33 @@ const DO_SHARDS = 16n;
 const PRESENCE_TTL_SEC = 120;
 const MAX_BANNER_BYTES = 3 * 1024 * 1024;
 const BANNER_CHUNK_BYTES = 512 * 1024;
+const COSMETICS_FONTS = new Set([
+  "default", "geologica", "comfortaa", "console", "google_sans",
+  "unbounded", "minecraft", "lora", "handwriting", "gg_sans", "syne",
+]);
+const COSMETICS_SHAPES = new Set([
+  "circle", "rounded", "squircle", "hexagon", "diamond", "cookie",
+  "clover", "flower", "burst", "wave", "heart", "arch",
+]);
+const COSMETICS_EFFECTS = new Set(["none", "snow", "sparks", "stars", "ash", "petals"]);
+const COSMETICS_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+
+function normalizeCosmeticsColor(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const candidate = trimmed.length === 6 && /^[0-9A-Fa-f]{6}$/.test(trimmed) ? `#${trimmed}` : trimmed;
+  return COSMETICS_HEX_RE.test(candidate) ? candidate.toUpperCase() : "";
+}
+
+function sanitizeCosmetics(uid: string, raw: Record<string, unknown>, nowSec: number): CosmeticsPayload {
+  const font = typeof raw.font === "string" && COSMETICS_FONTS.has(raw.font) ? raw.font : "default";
+  const color = normalizeCosmeticsColor(raw.color);
+  const color2 = color ? normalizeCosmeticsColor(raw.color2) : "";
+  const avatar_shape = typeof raw.avatar_shape === "string" && COSMETICS_SHAPES.has(raw.avatar_shape) ? raw.avatar_shape : "circle";
+  const banner_effect = typeof raw.banner_effect === "string" && COSMETICS_EFFECTS.has(raw.banner_effect) ? raw.banner_effect : "none";
+  return { uid, font, color, color2, avatar_shape, banner_effect, updated_at: nowSec };
+}
 const presenceWriteMemo = new Map<string, CachedPresenceRecord>();
 const encoder = new TextEncoder();
 
@@ -215,6 +252,11 @@ export class UserStateDO extends DurableObject<Env> {
         ref TEXT NOT NULL DEFAULT '',
         granted_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS user_cosmetics (
+        user_id TEXT PRIMARY KEY,
+        cosmetics_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
     this.initialized = true;
   }
@@ -238,13 +280,32 @@ export class UserStateDO extends DurableObject<Env> {
     };
   }
 
+  private readCosmetics(userId: string): CosmeticsPayload | null {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec<{ cosmetics_json: string; updated_at: number }>(
+        "SELECT cosmetics_json, updated_at FROM user_cosmetics WHERE user_id = ? LIMIT 1",
+        userId
+      )
+      .toArray();
+    if (rows.length === 0) return null;
+    try {
+      const parsed = JSON.parse(rows[0].cosmetics_json) as Record<string, unknown>;
+      return sanitizeCosmetics(userId, parsed, Number(rows[0].updated_at ?? parsed.updated_at ?? 0));
+    } catch {
+      return null;
+    }
+  }
+
   private readProfile(userId: string, nowSec: number): {
     banner: BannerPayload | null;
     presence: PresencePayload | null;
     badge: SupporterBadgePayload | null;
+    cosmetics: CosmeticsPayload | null;
   } {
     this.ensureSchema();
     const badge = this.readBadge(userId);
+    const cosmetics = this.readCosmetics(userId);
     const rows = this.ctx.storage.sql
       .exec<{ banner_json: string | null; presence_json: string | null; presence_expires_at: number }>(
         "SELECT banner_json, presence_json, presence_expires_at FROM user_profiles WHERE user_id = ? LIMIT 1",
@@ -252,7 +313,7 @@ export class UserStateDO extends DurableObject<Env> {
       )
       .toArray();
     if (rows.length === 0) {
-      return { banner: null, presence: null, badge };
+      return { banner: null, presence: null, badge, cosmetics };
     }
     const row = rows[0];
     let banner: BannerPayload | null = null;
@@ -274,7 +335,7 @@ export class UserStateDO extends DurableObject<Env> {
         presence = null;
       }
     }
-    return { banner, presence, badge };
+    return { banner, presence, badge, cosmetics };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -285,7 +346,65 @@ export class UserStateDO extends DurableObject<Env> {
     if (request.method === "GET" && url.pathname.startsWith("/profile/")) {
       const uid = url.pathname.slice("/profile/".length);
       const data = this.readProfile(uid, nowSec);
-      return jsonResponse({ ok: true, user_id: uid, banner: data.banner, presence: data.presence, badge: data.badge });
+      return jsonResponse({
+        ok: true,
+        user_id: uid,
+        banner: data.banner,
+        presence: data.presence,
+        badge: data.badge,
+        cosmetics: data.cosmetics,
+      });
+    }
+
+    if (request.method === "GET" && url.pathname.startsWith("/cosmetics/")) {
+      const uid = url.pathname.slice("/cosmetics/".length);
+      return jsonResponse({ ok: true, uid, cosmetics: this.readCosmetics(uid) });
+    }
+
+    if ((request.method === "POST" || request.method === "PUT") && url.pathname.startsWith("/cosmetics/")) {
+      const uid = url.pathname.slice("/cosmetics/".length);
+      let raw: Record<string, unknown>;
+      try {
+        raw = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+      }
+      const cosmetics = sanitizeCosmetics(uid, raw, nowSec);
+      this.ctx.storage.sql.exec(
+        `INSERT INTO user_cosmetics (user_id, cosmetics_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           cosmetics_json = excluded.cosmetics_json,
+           updated_at = excluded.updated_at`,
+        uid,
+        JSON.stringify(cosmetics),
+        nowSec
+      );
+      return jsonResponse({ ok: true, uid, cosmetics });
+    }
+
+    if (request.method === "POST" && url.pathname === "/cosmetics-batch") {
+      const body = (await request.json()) as { user_ids?: string[] };
+      const ids = Array.isArray(body.user_ids) ? body.user_ids : [];
+      const items: Record<string, CosmeticsPayload> = {};
+      if (ids.length > 0) {
+        const placeholders = ids.map(() => "?").join(",");
+        const rows = this.ctx.storage.sql
+          .exec<{ user_id: string; cosmetics_json: string; updated_at: number }>(
+            `SELECT user_id, cosmetics_json, updated_at FROM user_cosmetics WHERE user_id IN (${placeholders})`,
+            ...ids
+          )
+          .toArray();
+        for (const row of rows) {
+          try {
+            const parsed = JSON.parse(row.cosmetics_json) as Record<string, unknown>;
+            items[row.user_id] = sanitizeCosmetics(row.user_id, parsed, Number(row.updated_at ?? parsed.updated_at ?? 0));
+          } catch {
+            // ignore corrupted entry
+          }
+        }
+      }
+      return jsonResponse({ ok: true, items });
     }
 
     if (request.method === "POST" && url.pathname.startsWith("/badge/")) {
@@ -678,7 +797,7 @@ export default {
         status: 204,
         headers: {
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gradient-1, X-Gradient-2, X-Scale, X-Offset-X, X-Offset-Y",
         },
       });
@@ -850,6 +969,89 @@ export default {
       );
       presenceWriteMemo.set(uid, { hash: contentHash, payload, expiresAtSec });
       return jsonResponse({ ok: true, coalesced: false, ttl: PRESENCE_TTL_SEC });
+    }
+
+    if (request.method === "GET" && path === "/v1/cosmetics/me") {
+      const uid = await verifySessionToken(request, env.JWT_SECRET);
+      if (!uid) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const stub = shardStubForUser(env, uid);
+      const res = await stub.fetch(new Request(`https://user-state.internal/cosmetics/${uid}`, { method: "GET" }));
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "no-store");
+      return new Response(res.body, { status: res.status, headers });
+    }
+
+    if ((request.method === "PUT" || request.method === "POST") && path === "/v1/cosmetics/me") {
+      const uid = await verifySessionToken(request, env.JWT_SECRET);
+      if (!uid) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const body = await request.text();
+      if (body.length > 4096) {
+        return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+      }
+      const stub = shardStubForUser(env, uid);
+      return stub.fetch(
+        new Request(`https://user-state.internal/cosmetics/${uid}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body,
+        })
+      );
+    }
+
+    if (request.method === "POST" && path === "/v1/cosmetics/batch") {
+      let body: { user_ids?: Array<string | number> };
+      try {
+        body = (await request.json()) as { user_ids?: Array<string | number> };
+      } catch {
+        return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+      }
+      const rawIds = Array.isArray(body.user_ids) ? body.user_ids : [];
+      const uniqueIds: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of rawIds) {
+        const s = String(raw).trim();
+        if (isValidUserId(s) && !seen.has(s)) {
+          seen.add(s);
+          uniqueIds.push(s);
+          if (uniqueIds.length >= 100) break;
+        }
+      }
+      const byShard = new Map<bigint, string[]>();
+      for (const id of uniqueIds) {
+        let shard = 0n;
+        try {
+          shard = BigInt(id) % DO_SHARDS;
+        } catch {
+          shard = 0n;
+        }
+        const list = byShard.get(shard);
+        if (list) list.push(id);
+        else byShard.set(shard, [id]);
+      }
+      const items: Record<string, CosmeticsPayload> = {};
+      await Promise.all(
+        Array.from(byShard.entries()).map(async ([shard, ids]) => {
+          const stub = env.USER_STATE.get(env.USER_STATE.idFromName(`dir-${shard.toString()}`), { locationHint: "eeur" });
+          const res = await stub.fetch(
+            new Request("https://user-state.internal/cosmetics-batch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user_ids: ids }),
+            })
+          );
+          if (res.ok) {
+            const parsed = (await res.json()) as { items?: Record<string, CosmeticsPayload> };
+            if (parsed.items) {
+              Object.assign(items, parsed.items);
+            }
+          }
+        })
+      );
+      return jsonResponse({ ok: true, items }, 200, { "Cache-Control": "no-store" });
     }
 
     if (request.method === "GET" && path.startsWith("/v1/profile/")) {

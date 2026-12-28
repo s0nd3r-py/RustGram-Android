@@ -2,6 +2,8 @@ package me.s0nd3r.rustgram.features
 
 import android.app.Activity
 import android.content.SharedPreferences
+import me.s0nd3r.rustgram.presence.RustPresenceManager
+import me.s0nd3r.rustgram.presence.RustPresenceSync
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.ApplicationLoader
@@ -17,7 +19,6 @@ import uz.unnarsx.cherrygram.preferences.boolean
 import uz.unnarsx.cherrygram.preferences.int
 import uz.unnarsx.cherrygram.preferences.long
 import uz.unnarsx.cherrygram.preferences.string
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Central state manager for RustGram Vanilla Mode, 1-tap Presets, Per-Chat Overrides,
@@ -30,8 +31,17 @@ object RustControlCenterConfig {
     private val overridePrefs: SharedPreferences =
         ApplicationLoader.applicationContext.getSharedPreferences("rustgram_chat_overrides", Activity.MODE_PRIVATE)
 
+    // Accessed from background avatar rendering as well as the UI thread.
+    private const val VANILLA_KEY = "RG_VanillaMode_v1"
     @JvmStatic
-    var vanillaModeEnabled by mainPrefs.boolean("RG_VanillaMode_v1", false)
+    @Volatile
+    var vanillaModeEnabled = mainPrefs.getBoolean(VANILLA_KEY, false)
+        set(value) {
+            if (field == value) return
+            field = value
+            mainPrefs.edit().putBoolean(VANILLA_KEY, value).apply()
+            if (value) stopSharing()
+        }
 
     // Compose, Privacy & Guard Toggles (Section 4.4 - 4.8)
     @JvmStatic
@@ -186,77 +196,87 @@ object RustControlCenterConfig {
         }
     }
 
-    private val chatOverrideCache = ConcurrentHashMap<Long, ChatOverride>()
+    private val defaultOverride = ChatOverride()
+    // Keep only explicit overrides. Visiting a chat or starting to type must not grow the map.
+    @Volatile private var overrides: Map<Long, ChatOverride>? = null
+
+    private fun overridesSnapshot(): Map<Long, ChatOverride> = overrides ?: synchronized(overridePrefs) {
+        overrides ?: buildMap<Long, ChatOverride> {
+            for ((key, raw) in overridePrefs.all) {
+                if (!key.startsWith("dlg_") || raw !is String) continue
+                val id = key.substring(4).toLongOrNull() ?: continue
+                if (id == 0L) continue
+                try {
+                    val value = ChatOverride.fromJson(JSONObject(raw))
+                    if (!value.isDefault()) put(id, value)
+                } catch (_: org.json.JSONException) {
+                    // A damaged entry must not hide overrides for other chats.
+                }
+            }
+        }.also { overrides = it }
+    }
 
     @JvmStatic
-    fun getChatOverride(dialogId: Long): ChatOverride {
-        if (dialogId == 0L) return ChatOverride()
-        return chatOverrideCache.getOrPut(dialogId) {
-            val raw = overridePrefs.getString("dlg_$dialogId", null)
-            if (raw.isNullOrEmpty()) ChatOverride()
-            else try {
-                ChatOverride.fromJson(JSONObject(raw))
-            } catch (_: Throwable) {
-                ChatOverride()
-            }
-        }
-    }
+    fun getChatOverride(dialogId: Long): ChatOverride =
+        if (dialogId == 0L) defaultOverride else overridesSnapshot()[dialogId] ?: defaultOverride
 
     @JvmStatic
     fun setChatOverride(dialogId: Long, value: ChatOverride) {
         if (dialogId == 0L) return
-        chatOverrideCache[dialogId] = value
-        overridePrefs.edit().apply {
-            if (value.isDefault()) remove("dlg_$dialogId")
-            else putString("dlg_$dialogId", value.toJson().toString())
-        }.apply()
+        synchronized(overridePrefs) {
+            val current = overridesSnapshot()
+            if ((current[dialogId] ?: defaultOverride) == value) return
+            overrides = if (value.isDefault()) current - dialogId else current + (dialogId to value)
+            overridePrefs.edit().apply {
+                if (value.isDefault()) remove("dlg_$dialogId")
+                else putString("dlg_$dialogId", value.toJson().toString())
+            }.apply()
+        }
         recordChange("chat_$dialogId", "Chat override ($dialogId)", "", if (value.isDefault()) "default" else "custom")
     }
 
     @JvmStatic
-    fun listOverriddenDialogIds(): List<Long> {
-        return overridePrefs.all.keys
-            .filter { it.startsWith("dlg_") }
-            .mapNotNull { it.removePrefix("dlg_").toLongOrNull() }
-    }
+    fun listOverriddenDialogIds(): List<Long> = overridesSnapshot().keys.toList()
+
+    @JvmStatic
+    fun overrideCount(): Int = overridesSnapshot().size
 
     // ---- Text Macros & Snippets ----
 
-    @JvmStatic
-    fun expandTextMacroIfMatched(input: String): String? {
-        if (!enableTextMacros || vanillaModeEnabled || input.isEmpty()) return null
-        return try {
-            val obj = JSONObject(textMacrosJson)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                if (k.isNotEmpty() && input.endsWith(k)) {
-                    val beforeIdx = input.length - k.length
-                    if (beforeIdx == 0 || input[beforeIdx - 1].isWhitespace()) {
-                        return input.substring(0, beforeIdx) + obj.optString(k, "")
-                    }
-                }
-            }
-            null
-        } catch (_: Throwable) {
-            null
+    class Macro(val trigger: String, val replacement: String)
+    private class MacroSnapshot(val raw: String, val entries: Array<Macro>)
+    @Volatile private var cachedMacros: MacroSnapshot? = null
+
+    private fun macros(): Array<Macro> {
+        val raw = textMacrosJson
+        cachedMacros?.let { if (it.raw == raw) return it.entries }
+        val entries = try {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().filter { it.isNotBlank() }.map { Macro(it, obj.optString(it, "")) }.toList().toTypedArray()
+        } catch (_: org.json.JSONException) {
+            emptyArray<Macro>()
         }
+        cachedMacros = MacroSnapshot(raw, entries)
+        return entries
     }
 
     @JvmStatic
-    fun getMacrosMap(): LinkedHashMap<String, String> {
-        val out = LinkedHashMap<String, String>()
-        try {
-            val obj = JSONObject(textMacrosJson)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                out[k] = obj.optString(k, "")
-            }
-        } catch (_: Throwable) {
+    fun findTextMacro(input: CharSequence): Macro? {
+        if (input.isEmpty() || vanillaModeEnabled || !enableTextMacros) return null
+        for (macro in macros()) {
+            val start = input.length - macro.trigger.length
+            if (start < 0 || (start > 0 && !input[start - 1].isWhitespace())) continue
+            if (input.endsWith(macro.trigger)) return macro.takeIf { it.trigger != it.replacement }
         }
-        return out
+        return null
     }
+
+    @JvmStatic
+    fun getMacrosMap(): LinkedHashMap<String, String> =
+        macros().associateTo(LinkedHashMap()) { it.trigger to it.replacement }
+
+    @JvmStatic
+    fun macroCount(): Int = macros().size
 
     @JvmStatic
     fun saveMacrosMap(map: Map<String, String>) {
@@ -292,19 +312,23 @@ object RustControlCenterConfig {
     const val PRESET_ECO = "eco"
     const val PRESET_CUSTOM = "custom"
 
+    private fun stopSharing() {
+        CherrygramAppearanceConfig.revokePublishingApprovals()
+        RustPresenceSync.disconnectPetRoom()
+        RustPresenceManager.detectAndSyncNow()
+    }
+
     @JvmStatic
-    fun applyPreset(presetId: String) {
+    fun applyPreset(presetId: String): Boolean {
         val prevPreset = activePresetId
         when (presetId) {
             PRESET_STOCK -> {
-                vanillaModeEnabled = true
+                if (vanillaModeEnabled) stopSharing() else vanillaModeEnabled = true
                 minimalistNoNoiseMode = false
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
                 CherrygramChatsConfig.drawSnowInChat = false
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_OFF
-                CherrygramAppearanceConfig.sharePresenceEnabled = false
                 CherrygramMessagesConfig.blurBehindMessage = false
-                CherrygramPrivacyConfig.setGhostModeEnabled(false)
             }
             PRESET_GHOST -> {
                 vanillaModeEnabled = false
@@ -314,7 +338,7 @@ object RustControlCenterConfig {
                 CherrygramPrivacyConfig.stripUrlTrackers = true
                 CherrygramCoreConfig.urlSafetyGuard = true
                 CherrygramPrivacyConfig.hideProxySponsor = true
-                CherrygramAppearanceConfig.sharePresenceEnabled = false
+                stopSharing()
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
                 CherrygramChatsConfig.drawSnowInChat = false
                 streamerPrivacyMode = true
@@ -322,20 +346,12 @@ object RustControlCenterConfig {
             PRESET_MAX -> {
                 vanillaModeEnabled = false
                 minimalistNoNoiseMode = false
-                CherrygramPrivacyConfig.setGhostModeEnabled(false)
-                streamerPrivacyMode = false
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE
-                CherrygramAppearanceConfig.petRealtimeSync = true
                 CherrygramAppearanceConfig.petIdleOpacityPct = 100
                 CherrygramAppearanceConfig.drawSnowInActionBar = true
                 CherrygramChatsConfig.drawSnowInChat = true
                 CherrygramMessagesConfig.blurBehindMessage = true
                 CherrygramMessagesConfig.msgMenuNativeBlur = true
-                CherrygramAppearanceConfig.sharePresenceEnabled = true
-                CherrygramAppearanceConfig.presenceShareVoice = true
-                CherrygramAppearanceConfig.presenceShareGames = true
-                CherrygramAppearanceConfig.presenceShareMusic = true
-                CherrygramAppearanceConfig.showOtherBannersEnabled = true
                 CherrygramCoreConfig.rustPerformanceBoost = true
                 CherrygramCoreConfig.highRefreshRateUnlock = true
                 CherrygramMessagesConfig.disablePremStickAnim = false
@@ -345,7 +361,7 @@ object RustControlCenterConfig {
                 vanillaModeEnabled = false
                 minimalistNoNoiseMode = true
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_OFF
-                CherrygramAppearanceConfig.sharePresenceEnabled = false
+                stopSharing()
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
                 CherrygramChatsConfig.drawSnowInChat = false
                 CherrygramMessagesConfig.blurBehindMessage = false
@@ -355,13 +371,13 @@ object RustControlCenterConfig {
                 CherrygramMessagesConfig.disableReactionAnim = true
                 CherrygramCoreConfig.scrollThrottleBackground = true
             }
-            PRESET_CUSTOM -> {
-                restoreCustomPresetSnapshot()
-            }
+            PRESET_CUSTOM -> if (!restoreCustomPresetSnapshot()) return false
+            else -> return false
         }
         activePresetId = presetId
         recordChange("preset", "Preset", prevPreset, presetId)
         notifyUiChanged(reloadTheme = true)
+        return true
     }
 
     @JvmStatic
@@ -377,57 +393,72 @@ object RustControlCenterConfig {
         val raw = customPresetSnapshotJson
         if (raw.isBlank()) return false
         return try {
-            importCoreConfigJson(JSONObject(raw))
-            true
-        } catch (_: Throwable) {
+            importCoreConfigJson(JSONObject(raw), notify = false) > 0
+        } catch (_: org.json.JSONException) {
             false
         }
     }
 
     // ---- Config Export / Import / Selective Reset ----
 
+    // Presets and exported JSON share this boundary, including imports created by older builds.
+    // Never copy a session, a per-account preference or the previous snapshot into a new one.
+    private fun isPortableCoreSetting(key: String): Boolean {
+        if (key.length <= 3 || key[2] != '_') return false
+        val scope = key.lastIndexOf("_u")
+        if (scope >= 0 && key.substring(scope + 2).toLongOrNull() != null) return false
+        return when (key.substring(0, 2)) {
+            "CP" -> !key.startsWith("CP_Gemini") && key != "CP_VoiceTranscriptionProvider" &&
+                key != "CP_CustomChatIDSM" && key != "CP_CustomChatForSavedMessages"
+            "CG" -> key != "CG_GitLab_Api_Key"
+            "SP" -> key == "SP_NoProxySponsor"
+            "AP", "EP" -> true
+            "RG" -> !key.startsWith("RG_Worker") && !key.startsWith("RG_Banner") &&
+                !key.startsWith("RG_PetRealtime") && !key.startsWith("RG_ClawdPetMode") &&
+                !key.startsWith("RG_ClawdCompanion") &&
+                !key.startsWith("RG_Quiet") && !key.startsWith("RG_FocusMode") &&
+                !key.startsWith("RG_AutoEco") && !key.startsWith("RG_PausePresence") &&
+                !key.startsWith("RG_Ghost") && !key.startsWith("RG_StreamerPrivacy") &&
+                !key.startsWith("RG_NightSendGuard") && !key.startsWith("RG_Confirm") &&
+                !key.startsWith("RG_TextMacrosJson") &&
+                !key.startsWith("RG_Presence") && !key.startsWith("RG_SharePresence") &&
+                !key.startsWith("RG_ShowOtherBanners") && !key.startsWith("RG_AcctScopedMigrated") &&
+                !key.startsWith("RG_LegacyBannerOwnerUid") && !key.startsWith("RG_CustomPresetSnapshot") &&
+                !key.startsWith("RG_ChangelogJson") && !key.startsWith("RG_NickFont") &&
+                !key.startsWith("RG_NickColor") && !key.startsWith("RG_MyAvatarShape")
+            else -> false
+        }
+    }
+
     @JvmStatic
     fun exportCoreConfigJson(): JSONObject {
         val obj = JSONObject()
         val all = mainPrefs.all
         for ((k, v) in all) {
-            if (k.startsWith("RG_") || k.startsWith("CP_") || k.startsWith("AP_") || k.startsWith("CG_") || k.startsWith("SP_") || k.startsWith("EP_")) {
-                if (k == "RG_ChangelogJson_v1" || k == "RG_WorkerToken_v1" || k == "RG_WorkerTokUid_v1") continue
-                when (v) {
-                    is Boolean, is Int, is Long, is Float, is Double, is String -> obj.put(k, v)
-                }
+            if (!isPortableCoreSetting(k)) continue
+            when (v) {
+                is Boolean, is Int, is Long, is Float, is Double, is String -> obj.put(k, v)
             }
         }
-        val overrides = JSONObject()
-        for ((k, v) in overridePrefs.all) {
-            if (v is String) overrides.put(k, v)
-        }
-        obj.put("_chatOverrides", overrides)
+        // Dialog identifiers, notes and per-chat privacy choices stay on the device.
         return obj
     }
 
     @JvmStatic
-    fun importCoreConfigJson(obj: JSONObject): Int {
+    fun importCoreConfigJson(obj: JSONObject): Int = importCoreConfigJson(obj, notify = true)
+
+    private fun importCoreConfigJson(obj: JSONObject, notify: Boolean): Int {
         var applied = 0
         val editor = mainPrefs.edit()
         val keys = obj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            if (k == "_chatOverrides") {
-                val ov = obj.optJSONObject(k)
-                if (ov != null) {
-                    val oe = overridePrefs.edit().clear()
-                    val oKeys = ov.keys()
-                    while (oKeys.hasNext()) {
-                        val ok = oKeys.next()
-                        oe.putString(ok, ov.optString(ok))
-                    }
-                    oe.apply()
-                    chatOverrideCache.clear()
-                }
-                continue
-            }
-            if (!(k.startsWith("RG_") || k.startsWith("CP_") || k.startsWith("AP_") || k.startsWith("CG_") || k.startsWith("SP_") || k.startsWith("EP_"))) {
+            // Older exports may contain _chatOverrides. Never replace local locks and notes.
+            if (!isPortableCoreSetting(k)) continue
+            if (k == VANILLA_KEY) {
+                val enabled = obj.opt(k) as? Boolean ?: continue
+                vanillaModeEnabled = enabled
+                applied++
                 continue
             }
             when (val v = obj.opt(k)) {
@@ -439,7 +470,7 @@ object RustControlCenterConfig {
             }
         }
         editor.apply()
-        notifyUiChanged()
+        if (notify && applied > 0) notifyUiChanged()
         return applied
     }
 
@@ -454,32 +485,18 @@ object RustControlCenterConfig {
                 minimalistNoNoiseMode = false
             }
             "privacy" -> {
-                CherrygramPrivacyConfig.setGhostModeEnabled(false)
                 CherrygramPrivacyConfig.stripUrlTrackers = true
                 CherrygramCoreConfig.urlSafetyGuard = true
-                streamerPrivacyMode = false
-                confirmSendLargeChat = false
-                nightSendGuard = false
             }
             "pets_presence" -> {
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE
-                CherrygramAppearanceConfig.petRealtimeSync = true
                 CherrygramAppearanceConfig.petIdleOpacityPct = 100
-                CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_AUTO
-                CherrygramAppearanceConfig.sharePresenceEnabled = true
-                CherrygramAppearanceConfig.presenceExcludedGames = ""
-                CherrygramAppearanceConfig.presenceExcludedMusic = ""
             }
             "all" -> {
                 resetCategory("visuals")
                 resetCategory("privacy")
                 resetCategory("pets_presence")
-                overridePrefs.edit().clear().apply()
-                chatOverrideCache.clear()
-                focusModeUntilMs = 0L
-                autoEcoOnLowBattery = false
-                pausePresenceOnCellular = false
-                quietScheduleEnabled = false
+                // Preserve per-chat restrictions, automation windows and personal notes.
             }
         }
         recordChange("reset_$category", "Reset: $category", "", "done")

@@ -673,16 +673,19 @@ public class StoriesUtilities {
             canvas.drawRoundRect(forumRect, dp(18), dp(18), paint);
             return;
         }
-        final int avatarShape = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getAvatarShape();
+        final int avatarShape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(params.dialogId, UserConfig.selectedAccount);
         if (avatarShape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE) {
             forumRect.set(rectTmp);
-            final Path shapePath = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainPath(
-                avatarShape, forumRect.left, forumRect.top, forumRect.width(), forumRect.height()
-            );
+            forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
+                avatarShape, forumRect.width(), forumRect.height()
+            ));
+            forumRoundRectMatrix.reset();
+            forumRoundRectMatrix.postTranslate(forumRect.left, forumRect.top);
+            forumRoundRectPath.transform(forumRoundRectMatrix);
             if (params.progressToArc == 0) {
-                canvas.drawPath(shapePath, paint);
+                canvas.drawPath(forumRoundRectPath, paint);
             } else {
-                forumRoundRectPathMeasure.setPath(shapePath, false);
+                forumRoundRectPathMeasure.setPath(forumRoundRectPath, false);
                 final float length = forumRoundRectPathMeasure.getLength();
                 final float gapFrac = Math.min(0.45f, Math.max(0f, params.progressToArc / 360f));
                 final float startLen = length * (gapFrac * 0.5f);
@@ -707,7 +710,8 @@ public class StoriesUtilities {
     private static final Path forumSegmentPath = new Path();
 
     private static void drawSegment(Canvas canvas, RectF rectTmp, Paint paint, float startAngle, float endAngle, AvatarStoryParams params, boolean isForum) {
-        final int avatarShape = isForum ? me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE : uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getAvatarShape();
+        final int avatarShape = isForum ? me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE
+                : me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(params.dialogId, UserConfig.selectedAccount);
         if (isForum || avatarShape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE) {
             float rotateAngle = (((int)(startAngle)) / 90) * 90 + 90;
             float pathAngleStart = -199 + rotateAngle;
@@ -717,15 +721,18 @@ public class StoriesUtilities {
                 float r = rectTmp.height() * 0.32f;
                 forumRoundRectPath.rewind();
                 forumRoundRectPath.addRoundRect(rectTmp, r, r, Path.Direction.CW);
+                forumRoundRectMatrix.reset();
+                forumRoundRectMatrix.postRotate(rotateAngle, rectTmp.centerX(), rectTmp.centerY());
+                forumRoundRectPath.transform(forumRoundRectMatrix);
             } else {
-                forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainPath(
-                    avatarShape, rectTmp.left, rectTmp.top, rectTmp.width(), rectTmp.height()
+                forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
+                    avatarShape, rectTmp.width(), rectTmp.height()
                 ));
+                forumRoundRectMatrix.reset();
+                forumRoundRectMatrix.postTranslate(rectTmp.left, rectTmp.top);
+                forumRoundRectMatrix.postRotate(rotateAngle, rectTmp.centerX(), rectTmp.centerY());
+                forumRoundRectPath.transform(forumRoundRectMatrix);
             }
-
-            forumRoundRectMatrix.reset();
-            forumRoundRectMatrix.postRotate(rotateAngle, rectTmp.centerX(), rectTmp.centerY());
-            forumRoundRectPath.transform(forumRoundRectMatrix);
 
             forumRoundRectPathMeasure.setPath(forumRoundRectPath, false);
             float length = forumRoundRectPathMeasure.getLength();

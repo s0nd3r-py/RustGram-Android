@@ -265,7 +265,7 @@ public class LegendSignatureView extends FrameLayout {
         float num_ = v;
         int count = 0;
         if (v < 10_000) {
-            return String.format("%d", v);
+            return Long.toString(v);
         }
         while (num_ >= 1_000 && count < AndroidUtilities.numbersSignatureArray.length - 1) {
             num_ /= 1000;

@@ -219,6 +219,7 @@
 -renamesourcefileattribute SourceFile
 -dontoptimize
 
+-keep class me.s0nd3r.rustgram.plugins.PluginRuntimeService { native <methods>; }
 -keep class me.s0nd3r.rustgram.core.** { *; }
 -keep class me.s0nd3r.rustgram.web.** { *; }
 -keep class me.s0nd3r.rustgram.botstudio.contract.** { *; }

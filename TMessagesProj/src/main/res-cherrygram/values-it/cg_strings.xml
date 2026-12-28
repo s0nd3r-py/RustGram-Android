@@ -87,10 +87,6 @@
     <!--Search filter-->
     <!--Chats screen-->
     <!--Misc-->
-    <string name="CG_SafeStars_buy">Acquista tramite SafeStars</string>
-    <string name="CG_SafeStars_Desc">Multi-chain &amp; No KYC</string>
-    <string name="CG_SafeStars_BuyPremiumButton">Verifica sul sito web</string>
-    <string name="CG_SafeStars_buy_Telegram">Acquista Stelle via Telegram</string>
     <string name="CG_Stars_TOS">Se procedi, confermi automaticamente di accettare i **Termini e condizioni di Telegram** e i **Termini di servizio di RustGram**.</string>
     <string name="CG_SafeSurf_TOS">Procedendo, accetti automaticamente i **Termini di servizio di RustGram**.</string>
     <string name="CG_SortByDate">Ordina per data del messaggio</string>

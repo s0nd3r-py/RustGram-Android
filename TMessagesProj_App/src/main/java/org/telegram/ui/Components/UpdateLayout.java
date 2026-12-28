@@ -189,7 +189,7 @@ public class UpdateLayout extends IUpdateLayout implements UpdateHelper.Download
         if (SharedConfig.pendingAppUpdate == null || TextUtils.isEmpty(SharedConfig.pendingAppUpdate.url)) {
             return;
         }
-        if (SharedConfig.pendingAppUpdate.url.endsWith(".apk")) {
+        if (SharedConfig.pendingAppUpdate.url.toLowerCase(java.util.Locale.US).contains(".apk")) {
             UpdateHelper.getInstance().downloadUpdateApk(SharedConfig.pendingAppUpdate);
         } else {
             org.telegram.messenger.browser.Browser.openUrl(activity, SharedConfig.pendingAppUpdate.url);

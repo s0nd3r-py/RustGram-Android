@@ -62,6 +62,7 @@ import androidx.core.graphics.ColorUtils;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+import me.s0nd3r.rustgram.design.MiuixTokens;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -377,7 +378,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         backgroundPaddings = new Rect();
         if (progressStyle != ALERT_TYPE_SPINNER || blurredBackground) {
             shadowDrawable = context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
-            blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.80f : 0.985f);
+            blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.90f : 0.985f);
             shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
             shadowDrawable.getPadding(backgroundPaddings);
         }
@@ -861,14 +862,15 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     private Drawable actionBackground(int color, boolean positive) {
         // Explicit tints, including destructive actions, keep their own text and ripple color.
+        final int radius = dp(miuixActions ? MiuixTokens.CARD : 20);
         if (useFilledAction(positive) && color == getThemedColor(actionLabelKey(positive))) {
             int fill = getThemedColor(actionFillKey(positive));
-            return Theme.createSimpleSelectorRoundRectDrawable(dp(20), fill, ColorUtils.setAlphaComponent(color, 32), fill);
+            return Theme.createSimpleSelectorRoundRectDrawable(radius, fill, ColorUtils.setAlphaComponent(color, 32), fill);
         }
         if (modernRadius != 0 && InterfaceStyle.isMaterial()) {
             return Theme.createSimpleSelectorRoundRectDrawable(dp(20), 0, ColorUtils.setAlphaComponent(color, 36), color);
         }
-        return Theme.getRoundRectSelectorDrawable(dp(20), color);
+        return Theme.getRoundRectSelectorDrawable(radius, color);
     }
 
     protected View inflateContent(boolean setContent) {
@@ -974,14 +976,24 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 }
                 topImageView.playAnimation();
             }
+            if (topAnimationId != 0 && topAnimationLayerColors == null) {
+                int composited = androidx.core.graphics.ColorUtils.compositeColors(topBackgroundColor, getThemedColor(Theme.key_dialogBackground));
+                double whiteContrast = androidx.core.graphics.ColorUtils.calculateContrast(0xFFFFFFFF, composited);
+                int darkInk = getThemedColor(Theme.key_dialogTextBlack);
+                double darkContrast = androidx.core.graphics.ColorUtils.calculateContrast(darkInk, composited);
+                if (whiteContrast < 4.5 && darkContrast > whiteContrast) {
+                    topImageView.setColorFilter(new PorterDuffColorFilter(darkInk, PorterDuff.Mode.SRC_IN));
+                }
+            }
             topImageView.setScaleType(ImageView.ScaleType.CENTER);
+            int topCornerDp = me.s0nd3r.rustgram.design.InterfaceStyle.isModern() ? 18 : 14;
             if (topAnimationIsNew) {
                 topImageView.setBackground(new TopBackgroundDrawable(topImageView, topBackgroundColor, topAnimationSize + dp(52), topBackgroundColorKey, topBackgroundResourcesProvider));
                 topHeight = 92;
             } else if (topBackgroundColorKey >= 0) {
-                ThemeBind.fillBackground(topImageView, Theme.createRoundRectDrawable(dp(10), 0, topBackgroundColor), ThemeBind.of(topBackgroundColorKey), topBackgroundResourcesProvider);
+                ThemeBind.fillBackground(topImageView, Theme.createRoundRectDrawable(dp(topCornerDp), 0, topBackgroundColor), ThemeBind.of(topBackgroundColorKey), topBackgroundResourcesProvider);
             } else {
-                topImageView.setBackground(Theme.createRoundRectDrawable(dp(10), 0, topBackgroundColor));
+                topImageView.setBackground(Theme.createRoundRectDrawable(dp(topCornerDp), 0, topBackgroundColor));
             }
             if (topAnimationIsNew) {
                 topImageView.setTranslationY(dp(16));

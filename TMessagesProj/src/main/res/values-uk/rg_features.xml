@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_Category_CORE_UI">Інтерфейс</string>
+    <string name="RG_Category_PETS">Улюбленець Clawd</string>
+    <string name="RG_Category_PRESENCE">Профіль і активність</string>
+    <string name="RG_Category_PRIVACY">Приватність</string>
+    <string name="RG_Category_CHATS">Чати й повідомлення</string>
+    <string name="RG_Category_MEDIA">Медіа й пам’ять</string>
+    <string name="RG_Category_PERFORMANCE">Продуктивність</string>
+    <string name="RG_Category_POWER">Інструменти</string>
+</resources>

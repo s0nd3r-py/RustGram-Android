@@ -1592,9 +1592,11 @@ public class VoiceFieldOverlay extends View {
     /** the language pill's content as a view (a menu morphing out of it draws it) */
     public View createLanguagePillContent() {
         return new View(getContext()) {
+            private final RectF contentRect = new RectF();
             @Override
             protected void onDraw(@NonNull Canvas c) {
-                drawLangContent(c, new RectF(0, 0, getWidth(), getHeight()), 1f);
+                contentRect.set(0, 0, getWidth(), getHeight());
+                drawLangContent(c, contentRect, 1f);
             }
         };
     }

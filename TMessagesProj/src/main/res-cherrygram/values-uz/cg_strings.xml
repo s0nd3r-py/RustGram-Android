@@ -117,10 +117,6 @@
 
     <!--Misc-->
     <string name="CG_Edify_Desc">Reels uchun videoni avtomatik montaj qilish</string>
-    <string name="CG_SafeStars_buy">SafeStars orqali sotib olish</string>
-    <string name="CG_SafeStars_Desc">Multichain, KYC talab qilinmaydi</string>
-    <string name="CG_SafeStars_BuyPremiumButton">Saytda tekshirish</string>
-    <string name="CG_SafeStars_buy_Telegram">Telegram orqali yulduzlar sotib olish</string>
     <string name="CG_Stars_TOS">Davom etish orqali siz avtomatik ravishda **Telegram xarid shartlari** va **RustGram foydalanuvchi kelishuvi**ni qabul qilasiz.</string>
     <string name="CG_SafeSurf_TOS">Davom etish orqali siz avtomatik ravishda **RustGram foydalanuvchi kelishuvi**ni qabul qilasiz.</string>
 

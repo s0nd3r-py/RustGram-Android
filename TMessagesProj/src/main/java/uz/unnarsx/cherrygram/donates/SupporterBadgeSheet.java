@@ -66,70 +66,116 @@ public class SupporterBadgeSheet {
         int bgColor = Theme.getColor(Theme.key_dialogBackground, rp);
         int textColor = Theme.getColor(Theme.key_dialogTextBlack, rp);
         int subColor = Theme.getColor(Theme.key_dialogTextGray2, rp);
-        int accent = BadgeHelper.getEmojiStatusColor(user.id, Theme.getColor(Theme.key_featuredStickers_addButton, rp), false);
+        final boolean isTester = BadgeHelper.isTester(user);
+        int verifiedAccent = Theme.getColor(Theme.key_chats_verifiedBackground, rp);
+        int accent = isTester
+                ? verifiedAccent
+                : BadgeHelper.getEmojiStatusColor(user.id, Theme.getColor(Theme.key_featuredStickers_addButton, rp), false);
+        int readableAccent = ColorUtils.calculateContrast(accent, bgColor) >= 3.0
+                ? accent
+                : ColorUtils.blendARGB(accent, textColor, 0.25f);
+        boolean isDark = ColorUtils.calculateLuminance(bgColor) < 0.45;
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(14), dp(20), dp(16));
+        root.setPadding(dp(20), dp(10), dp(20), dp(18));
 
-        int surfaceTint = ColorUtils.setAlphaComponent(textColor, Theme.isCurrentThemeDark() ? 16 : 9);
-        final boolean isTester = BadgeHelper.isTester(user);
+        // Centered drag handle pill.
+        View handle = new View(context);
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setShape(GradientDrawable.RECTANGLE);
+        handleBg.setCornerRadius(dp(2));
+        handleBg.setColor(ColorUtils.setAlphaComponent(textColor, isDark ? 56 : 42));
+        handle.setBackground(handleBg);
+        root.addView(handle, LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 20));
+
         String userName = UserObject.getUserName(user);
 
-        // Compact native header: emblem + aligned title & role.
+        // Double-ring emblem: soft translucent halo + subtle gradient disc + crisp glyph.
+        android.widget.FrameLayout emblem = new android.widget.FrameLayout(context);
+        GradientDrawable haloBg = new GradientDrawable();
+        haloBg.setShape(GradientDrawable.OVAL);
+        haloBg.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 34 : 26));
+        haloBg.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, isDark ? 72 : 54));
+        emblem.setBackground(haloBg);
+
         ImageView iconView = new ImageView(context);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(ColorUtils.setAlphaComponent(accent, Theme.isCurrentThemeDark() ? 38 : 24));
-        iconView.setBackground(badgeBg);
-        Drawable icon = ContextCompat.getDrawable(context, R.drawable.rg_supporter_badge);
+        GradientDrawable discBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{
+                        ColorUtils.blendARGB(accent, Color.WHITE, isDark ? 0.08f : 0.12f),
+                        ColorUtils.blendARGB(accent, Color.BLACK, 0.12f)
+                }
+        );
+        discBg.setShape(GradientDrawable.OVAL);
+        iconView.setBackground(discBg);
+        Drawable icon = ContextCompat.getDrawable(context, isTester ? R.drawable.menu_verification : R.drawable.rg_supporter_badge);
         if (icon != null) {
             icon = icon.mutate();
-            icon.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
+            icon.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
             iconView.setImageDrawable(icon);
         }
         iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        iconView.setPadding(dp(14), dp(14), dp(14), dp(14));
-        root.addView(iconView, LayoutHelper.createLinear(56, 56, Gravity.CENTER_HORIZONTAL, 0, 2, 0, 12));
+        iconView.setPadding(dp(isTester ? 13 : 14), dp(isTester ? 13 : 14), dp(isTester ? 13 : 14), dp(isTester ? 13 : 14));
+        emblem.addView(iconView, LayoutHelper.createFrame(56, 56, Gravity.CENTER));
+        root.addView(emblem, LayoutHelper.createLinear(80, 80, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 14));
 
+        // Display name.
         TextView titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         titleView.setTypeface(org.telegram.messenger.AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER_HORIZONTAL);
         titleView.setTextColor(textColor);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setText(TextUtils.isEmpty(userName)
-                ? (isTester ? "Тестер RustGram" : getString(R.string.RG_Badge_Sheet_Title))
+                ? (isTester ? getString(R.string.RG_Badge_Tester_Title) : getString(R.string.RG_Badge_Sheet_Title))
                 : userName);
-        root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+        root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 4, 0, 4, 8));
 
+        // Compact tinted role pill.
         TextView roleView = new TextView(context);
-        roleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+        roleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
         roleView.setTypeface(org.telegram.messenger.AndroidUtilities.bold());
-        roleView.setGravity(Gravity.CENTER_HORIZONTAL);
-        roleView.setTextColor(accent);
-        roleView.setText(isTester ? "Официальный тестер RustGram" : getTierLabel(badge));
-        root.addView(roleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
+        roleView.setGravity(Gravity.CENTER);
+        roleView.setTextColor(readableAccent);
+        roleView.setPadding(dp(12), dp(5), dp(12), dp(5));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setShape(GradientDrawable.RECTANGLE);
+        pillBg.setCornerRadius(dp(999));
+        pillBg.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 36 : 24));
+        pillBg.setStroke(dp(0.75f), ColorUtils.setAlphaComponent(accent, isDark ? 68 : 44));
+        roleView.setBackground(pillBg);
+        roleView.setText(isTester ? getString(R.string.RG_Badge_Tester_Role) : getTierLabel(badge));
+        root.addView(roleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 16));
 
-        // Clean compact info card instead of stacked centered labels.
-        LinearLayout infoCard = new LinearLayout(context);
-        infoCard.setOrientation(LinearLayout.VERTICAL);
-        infoCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        infoCard.setBackground(Theme.createRoundRectDrawable(dp(14), surfaceTint));
+        // Calm grouped card for description and optional metadata.
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setShape(GradientDrawable.RECTANGLE);
+        cardBg.setCornerRadius(dp(14));
+        cardBg.setColor(ColorUtils.setAlphaComponent(textColor, isDark ? 16 : 10));
+        cardBg.setStroke(dp(0.75f), ColorUtils.setAlphaComponent(textColor, isDark ? 20 : 14));
+        card.setBackground(cardBg);
 
         TextView reasonView = new TextView(context);
         reasonView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        reasonView.setTextColor(textColor);
-        reasonView.setLineSpacing(dp(2), 1.0f);
-        reasonView.setText(isTester
-                ? "Участник закрытого тестирования и проверки сборок RustGram."
-                : getReasonText(badge));
-        infoCard.addView(reasonView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        reasonView.setGravity(Gravity.CENTER_HORIZONTAL);
+        reasonView.setTextColor(ColorUtils.blendARGB(subColor, textColor, isDark ? 0.2f : 0.15f));
+        reasonView.setLineSpacing(dp(3), 1.0f);
+        reasonView.setText(isTester ? getString(R.string.RG_Badge_Tester_Desc) : getReasonText(badge));
+        card.addView(reasonView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         if (badge != null && badge.getGrantedAtSec() > 0L) {
+            View divider = new View(context);
+            divider.setBackgroundColor(ColorUtils.setAlphaComponent(textColor, isDark ? 22 : 16));
+            card.addView(divider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 12, 0, 10));
+
             TextView dateView = new TextView(context);
             dateView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+            dateView.setGravity(Gravity.CENTER_HORIZONTAL);
             dateView.setTextColor(subColor);
             String dateStr = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
                     .format(new Date(badge.getGrantedAtSec() * 1000L));
@@ -138,49 +184,60 @@ public class SupporterBadgeSheet {
                 meta = meta + " · " + badge.getNote();
             }
             dateView.setText(meta);
-            infoCard.addView(dateView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
+            card.addView(dateView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
 
-        root.addView(infoCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
+        root.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 16));
 
         if (badge != null && isCollectibleRef(badge.getRef())) {
             TextView nftBtn = new TextView(context);
-            nftBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            nftBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
             nftBtn.setTypeface(org.telegram.messenger.AndroidUtilities.bold());
             nftBtn.setGravity(Gravity.CENTER);
-            nftBtn.setTextColor(accent);
+            nftBtn.setTextColor(readableAccent);
             nftBtn.setText(getString(R.string.RG_Badge_Open_Nft));
             nftBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
-                    dp(12),
-                    ColorUtils.setAlphaComponent(accent, 22),
-                    ColorUtils.setAlphaComponent(accent, 44)
+                    dp(14),
+                    ColorUtils.setAlphaComponent(accent, isDark ? 32 : 22),
+                    ColorUtils.setAlphaComponent(accent, isDark ? 56 : 42)
             ));
             nftBtn.setOnClickListener(v -> {
                 sheet.dismiss();
                 Browser.openUrl(context, normalizeRefUrl(badge.getRef()));
             });
-            root.addView(nftBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 0, 0, 10));
+            root.addView(nftBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0, 0, 0, 10));
         }
 
+        // Calm tonal button for tester dismissal; clear rounded accent CTA for supporter sheet.
         TextView ctaBtn = new TextView(context);
-        ctaBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        ctaBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
         ctaBtn.setTypeface(org.telegram.messenger.AndroidUtilities.bold());
         ctaBtn.setGravity(Gravity.CENTER);
-        ctaBtn.setTextColor(Color.WHITE);
-        ctaBtn.setText(isTester ? getString(R.string.OK) : getString(R.string.RG_Badge_Support_Action));
-        int btnBg = Theme.getColor(Theme.key_featuredStickers_addButton, rp);
-        ctaBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
-                dp(12),
-                btnBg,
-                ColorUtils.blendARGB(btnBg, Color.BLACK, 0.14f)
-        ));
+        if (isTester) {
+            ctaBtn.setTextColor(textColor);
+            ctaBtn.setText(getString(R.string.OK));
+            ctaBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                    dp(14),
+                    ColorUtils.setAlphaComponent(textColor, isDark ? 26 : 16),
+                    ColorUtils.setAlphaComponent(textColor, isDark ? 44 : 30)
+            ));
+        } else {
+            int btnBg = Theme.getColor(Theme.key_featuredStickers_addButton, rp);
+            ctaBtn.setTextColor(Color.WHITE);
+            ctaBtn.setText(getString(R.string.RG_Badge_Support_Action));
+            ctaBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                    dp(14),
+                    btnBg,
+                    ColorUtils.blendARGB(btnBg, Color.BLACK, 0.14f)
+            ));
+        }
         ctaBtn.setOnClickListener(v -> {
             sheet.dismiss();
             if (!isTester) {
                 CherrygramPreferencesNavigator.INSTANCE.createDonate(fragment, true);
             }
         });
-        root.addView(ctaBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46));
+        root.addView(ctaBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
 
         sheet.setCustomView(root);
         sheet.setBackgroundColor(bgColor);
@@ -188,16 +245,16 @@ public class SupporterBadgeSheet {
     }
 
     private static String getTierLabel(RemoteBadgeInfo badge) {
-        if (badge == null) return "SUPPORTER";
+        if (badge == null) return getString(R.string.RG_Badge_Role_Supporter);
         switch (badge.getTier()) {
             case "nft":
-                return "COLLECTIBLE NFT";
+                return getString(R.string.RG_Badge_Role_Nft);
             case "stars":
-                return "TELEGRAM STARS";
+                return getString(R.string.RG_Badge_Role_Stars);
             case "gift":
-                return "TELEGRAM GIFT";
+                return getString(R.string.RG_Badge_Role_Gift);
             default:
-                return "SUPPORTER";
+                return getString(R.string.RG_Badge_Role_Supporter);
         }
     }
 

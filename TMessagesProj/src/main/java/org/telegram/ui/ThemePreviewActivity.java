@@ -224,6 +224,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     private long watchForKeyboardEndTime;
     private ViewTreeObserver.OnGlobalLayoutListener onGlobalLayoutListener;
 
+    org.telegram.ui.ActionBar.MessageDrawable msgInDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, false, false);
+    org.telegram.ui.ActionBar.MessageDrawable msgInDrawableSelected = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, false, true);
+    org.telegram.ui.ActionBar.MessageDrawable msgInMediaDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_MEDIA, false, false);
+    org.telegram.ui.ActionBar.MessageDrawable msgInMediaDrawableSelected = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_MEDIA, false, true);
     org.telegram.ui.ActionBar.MessageDrawable msgOutDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, true, false);
     org.telegram.ui.ActionBar.MessageDrawable msgOutDrawableSelected = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, true, true);
     org.telegram.ui.ActionBar.MessageDrawable msgOutMediaDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_MEDIA, true, false);
@@ -242,6 +246,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     private View dotsContainer;
     private FrameLayout saveButtonsContainer;
     private TextView doneButton;
+    private boolean installingTheme;
     private TextView cancelButton;
 
     private Theme.ThemeInfo applyingTheme;
@@ -336,6 +341,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     private TLRPC.PhotoSize loadingSize = null;
 
     private Object currentWallpaper;
+    private int wallpaperPreviewGeneration;
     private Bitmap currentWallpaperBitmap;
     private boolean rotatePreview;
 
@@ -547,6 +553,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 }
             }
         }
+        msgInDrawable.themePreview = true;
+        msgInMediaDrawable.themePreview = true;
+        msgInDrawableSelected.themePreview = true;
+        msgInMediaDrawableSelected.themePreview = true;
         msgOutDrawable.themePreview = true;
         msgOutMediaDrawable.themePreview = true;
         msgOutDrawableSelected.themePreview = true;
@@ -601,6 +611,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             Theme.applyThemeTemporary(applyingTheme, true);
         }
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.goingToPreviewTheme);
+        msgInDrawable.themePreview = true;
+        msgInMediaDrawable.themePreview = true;
+        msgInDrawableSelected.themePreview = true;
+        msgInMediaDrawableSelected.themePreview = true;
         msgOutDrawable.themePreview = true;
         msgOutMediaDrawable.themePreview = true;
         msgOutDrawableSelected.themePreview = true;
@@ -616,6 +630,11 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     @SuppressLint("Recycle")
     @Override
     public View createView(Context context) {
+        Theme.createChatResources(context, false);
+        msgInDrawable.setResourceProvider(getResourceProvider());
+        msgInDrawableSelected.setResourceProvider(getResourceProvider());
+        msgInMediaDrawable.setResourceProvider(getResourceProvider());
+        msgInMediaDrawableSelected.setResourceProvider(getResourceProvider());
         msgOutDrawable.setResourceProvider(getResourceProvider());
         msgOutDrawableSelected.setResourceProvider(getResourceProvider());
         msgOutMediaDrawable.setResourceProvider(getResourceProvider());
@@ -712,7 +731,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 return result;
             }
         };
-        ThemeBind.backgroundColor(page1, Theme.key_windowBackgroundWhite, getResourceProvider());
+        ThemeBind.backgroundColor(page1, Theme.key_chats_listBackground, getResourceProvider());
         page1.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         listView = new RecyclerListView(context);
@@ -2329,35 +2348,34 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             saveButtonsContainer.addView(doneButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.RIGHT));
             doneButton.setOnClickListener(v -> {
                 Theme.ThemeInfo previousTheme = Theme.getPreviousTheme();
-                if (previousTheme == null) {
-                    return;
-                }
-                Theme.ThemeAccent previousAccent;
-                if (previousTheme != null && previousTheme.prevAccentId >= 0) {
-                    previousAccent = previousTheme.themeAccentsMap.get(previousTheme.prevAccentId);
-                } else {
-                    previousAccent = previousTheme.getAccent(false);
-                }
+                if (previousTheme == null || installingTheme) return;
+                Theme.ThemeAccent previousAccent = previousTheme.prevAccentId >= 0 && previousTheme.themeAccentsMap != null
+                        ? previousTheme.themeAccentsMap.get(previousTheme.prevAccentId) : previousTheme.getAccent(false);
                 if (accent != null) {
                     saveAccentWallpaper();
                     Theme.saveThemeAccents(applyingTheme, true, false, false, false);
                     Theme.clearPreviousTheme();
+                    me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
                     Theme.applyTheme(applyingTheme, nightTheme);
-                    parentLayout.rebuildAllFragmentViews(false, false);
-                } else {
-                    parentLayout.rebuildAllFragmentViews(false, false);
-                    Theme.applyThemeFile(new File(applyingTheme.pathToFile), applyingTheme.name, applyingTheme.info, false);
-                    MessagesController.getInstance(applyingTheme.account).saveTheme(applyingTheme, null, false, false);
-                    SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
-                    editor.putString("lastDayTheme", applyingTheme.getKey());
-                    editor.apply();
+                    finishThemeApply(previousTheme, previousAccent);
+                    return;
                 }
-                BaseFragment lastFragment = getParentLayout().getFragmentStack().get(Math.max(0, getParentLayout().getFragmentStack().size() - 2));
-                finishFragment();
-                if (screenType == SCREEN_TYPE_PREVIEW) {
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didApplyNewTheme, previousTheme, previousAccent, deleteOnCancel);
-                }
-                Theme.turnOffAutoNight(lastFragment);
+                installingTheme = true;
+                doneButton.setEnabled(false);
+                Theme.installThemePreview(applyingTheme, installed -> {
+                    installingTheme = false;
+                    if (isFinished || parentLayout == null) return;
+                    if (installed == null) {
+                        doneButton.setEnabled(true);
+                        if (Theme.getActiveTheme() == applyingTheme && getParentActivity() != null) {
+                            showDialog(AlertsCreator.createSimpleAlert(getParentActivity(), LocaleController.getString(R.string.IncorrectTheme)).create());
+                        }
+                        return;
+                    }
+                    ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit()
+                            .putString(installed.isDark() ? "lastDarkTheme" : "lastDayTheme", installed.getKey()).apply();
+                    finishThemeApply(previousTheme, previousAccent);
+                });
             });
         }
 
@@ -3230,8 +3248,21 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         return super.onFragmentCreate();
     }
 
+    private void finishThemeApply(Theme.ThemeInfo previousTheme, Theme.ThemeAccent previousAccent) {
+        if (parentLayout == null || parentLayout.getFragmentStack().isEmpty()) return;
+        BaseFragment lastFragment = parentLayout.getFragmentStack().get(Math.max(0, parentLayout.getFragmentStack().size() - 2));
+        parentLayout.rebuildAllFragmentViews(false, false);
+        finishFragment();
+        if (screenType == SCREEN_TYPE_PREVIEW) {
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didApplyNewTheme, previousTheme, previousAccent, deleteOnCancel);
+        }
+        Theme.turnOffAutoNight(lastFragment);
+    }
+
     @Override
     public void onFragmentDestroy() {
+        // Replacing the navigation stack (for example on account switch) bypasses Back.
+        if (screenType == SCREEN_TYPE_PREVIEW) restorePreview();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.invalidateMotionBackground);
@@ -3472,11 +3503,13 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
     @Override
     public boolean onBackPressed(boolean invoked) {
-        if (!checkDiscard(invoked)) {
-            return false;
-        }
+        if (!super.onBackPressed(invoked)) return false;
+        // ActionBarLayout probes with false before a predictive gesture. A successful
+        // slide then destroys the screen directly, bypassing the preview's rollback.
+        if (!invoked) return isSwipeBackEnabled(null);
+        if (!checkDiscard(true)) return false;
         cancelThemeApply(true);
-        return super.onBackPressed(invoked);
+        return true;
     }
 
     @SuppressWarnings("unchecked")
@@ -3616,6 +3649,17 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         }
     }
 
+    private void restorePreview() {
+        if (Theme.getPreviousTheme() == null || Theme.getActiveTheme() != applyingTheme) return;
+        Theme.applyPreviousTheme();
+        if (accent != null) {
+            Theme.saveThemeAccents(applyingTheme, false, deleteOnCancel, false, false);
+        }
+        if (deleteOnCancel && applyingTheme.pathToFile != null && !Theme.isThemeInstalled(applyingTheme)) {
+            new File(applyingTheme.pathToFile).delete();
+        }
+    }
+
     private void cancelThemeApply(boolean back) {
         if (screenType == SCREEN_TYPE_CHANGE_BACKGROUND) {
             if (!back) {
@@ -3623,9 +3667,9 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             }
             return;
         }
-        Theme.applyPreviousTheme();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewWallpapper);
         if (screenType == SCREEN_TYPE_ACCENT_COLOR) {
+            Theme.applyPreviousTheme();
             if (editingTheme) {
                 accent.accentColor = backupAccentColor;
                 accent.accentColor2 = backupAccentColor2;
@@ -3644,13 +3688,8 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             }
             Theme.saveThemeAccents(applyingTheme, false, true, false, false);
         } else {
-            if (accent != null) {
-                Theme.saveThemeAccents(applyingTheme, false, deleteOnCancel, false, false);
-            }
+            restorePreview();
             parentLayout.rebuildAllFragmentViews(false, false);
-            if (deleteOnCancel && applyingTheme.pathToFile != null && !Theme.isThemeInstalled(applyingTheme)) {
-                new File(applyingTheme.pathToFile).delete();
-            }
         }
         if (!back) {
             finishFragment();
@@ -3887,7 +3926,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 backgroundButtonsContainer.setAlpha(fileExists ? 1.0f : 0.5f);
             }
             if (screenType == SCREEN_TYPE_PREVIEW) {
-                doneButton.setEnabled(fileExists);
+                doneButton.setEnabled(fileExists && !installingTheme);
                 doneButton.setAlpha(fileExists ? 1.0f : 0.5f);
             } else if (screenType == SCREEN_TYPE_CHANGE_BACKGROUND) {
                 bottomOverlayChat.setEnabled(fileExists);
@@ -4366,7 +4405,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             }
             Drawable currentBackground = backgroundImage.getBackground();
             MotionBackgroundDrawable motionBackgroundDrawable;
-            if (currentBackground instanceof MotionBackgroundDrawable) {
+            if (currentBackground instanceof MotionBackgroundDrawable && ((MotionBackgroundDrawable) currentBackground).hasParentView(backgroundImage)) {
                 motionBackgroundDrawable = (MotionBackgroundDrawable) currentBackground;
             } else {
                 motionBackgroundDrawable = new MotionBackgroundDrawable();
@@ -4436,6 +4475,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     }
 
     private void setCurrentImage(boolean setThumb) {
+        final int generation = ++wallpaperPreviewGeneration;
         if (screenType == SCREEN_TYPE_PREVIEW && accent == null) {
             backgroundImage.setBackground(Theme.getCachedWallpaper());
         } else if (screenType == SCREEN_TYPE_CHANGE_BACKGROUND) {
@@ -4479,7 +4519,14 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                     } else if (wallPaper.path != null) {
                         backgroundImage.setImage(wallPaper.path.getAbsolutePath(), imageFilter, null);
                     } else if (Theme.THEME_BACKGROUND_SLUG.equals(wallPaper.slug)) {
-                        backgroundImage.setImageDrawable(Theme.getThemedWallpaper(false, backgroundImage));
+                        final BackgroundView target = backgroundImage;
+                        target.setImageDrawable(null);
+                        Theme.loadThemedWallpaper(false, drawable -> {
+                            if (isFinished || generation != wallpaperPreviewGeneration || target != backgroundImage ||
+                                    currentWallpaper != wallPaper || drawable == null) return;
+                            target.setImageDrawable(drawable);
+                            invalidateBlur();
+                        });
                     } else if (wallPaper.resId != 0) {
                         backgroundImage.setImageResource(wallPaper.resId);
                     }
@@ -4543,7 +4590,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 if (color2 != 0) {
                     Drawable currentBackground = backgroundImage.getBackground();
                     MotionBackgroundDrawable motionBackgroundDrawable;
-                    if (currentBackground instanceof MotionBackgroundDrawable) {
+                    if (currentBackground instanceof MotionBackgroundDrawable && ((MotionBackgroundDrawable) currentBackground).hasParentView(backgroundImage)) {
                         motionBackgroundDrawable = (MotionBackgroundDrawable) currentBackground;
                     } else {
                         motionBackgroundDrawable = new MotionBackgroundDrawable();
@@ -4579,9 +4626,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             } else {
                 Drawable backgroundDrawable = Theme.getCachedWallpaperNonBlocking();
                 if (backgroundDrawable != null) {
-                    if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-                        ((MotionBackgroundDrawable) backgroundDrawable).setParentView(backgroundImage);
-                    }
+                    // View.setBackground installs a callback. Leave the cached drawable owned by its chat.
                     backgroundImage.setBackground(backgroundDrawable);
                 }
             }
@@ -5272,6 +5317,18 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
                     @Override
                     public Drawable getDrawable(String drawableKey) {
+                        if (drawableKey.equals(Theme.key_drawable_msgIn)) {
+                            return msgInDrawable;
+                        }
+                        if (drawableKey.equals(Theme.key_drawable_msgInSelected)) {
+                            return msgInDrawableSelected;
+                        }
+                        if (drawableKey.equals(Theme.key_drawable_msgInMedia)) {
+                            return msgInMediaDrawable;
+                        }
+                        if (drawableKey.equals(Theme.key_drawable_msgInMediaSelected)) {
+                            return msgInMediaDrawableSelected;
+                        }
                         if (drawableKey.equals(Theme.key_drawable_msgOut)) {
                             return msgOutDrawable;
                         }
@@ -5589,6 +5646,9 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
 
 
+            items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient1));
+            items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient2));
+            items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient3));
             items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient1));
             items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient2));
             items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient3));

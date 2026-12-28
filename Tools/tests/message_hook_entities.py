@@ -10,9 +10,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java").read_text()
-start = source.index("        String message = sendMessageParams.message;", source.index("public void sendMessage(SendMessageParams sendMessageParams)"))
-end = source.index("        String caption = sendMessageParams.caption;", start)
-prefix = source[start:end]
+start = source.index("        final String message = sendMessageParams.message;", source.index("public void sendMessage(SendMessageParams sendMessageParams)"))
+end = source.index("        final SendMessageChatArguments sendMessageChatArguments =", start)
+prefix = source[start:end].replace("private void sendAfterPlugins(SendMessageParams", "private static void sendAfterPlugins(Params")
 
 STUBS = {
     "me/s0nd3r/rustgram/core/RustPluginHookOutcome.java": """
@@ -23,24 +23,33 @@ public record RustPluginHookOutcome(boolean cancelled, boolean modified, String 
  public String getText(){return text;}
 }
 """,
-    "me/s0nd3r/rustgram/core/RustPluginController.java": """
-package me.s0nd3r.rustgram.core;
-public class RustPluginController {
+    "me/s0nd3r/rustgram/plugins/PluginHost.java": """
+package me.s0nd3r.rustgram.plugins;
+import me.s0nd3r.rustgram.core.*;
+public class PluginHost {
  public static RustPluginHookOutcome outcome;
  public static int calls;
  public static String input;
- public static RustPluginHookOutcome onSendMessageHook(String text){calls++;input=text;return outcome;}
+ public static java.util.function.Consumer<RustPluginHookOutcome> pending;
+ public static boolean send(int a,long p,String text,java.util.function.Consumer<RustPluginHookOutcome> cb){
+  calls++;input=text;pending=cb;return true;
+ }
 }
 """,
     "MessageHookTest.java": r'''
 import java.util.*;
+import me.s0nd3r.rustgram.plugins.PluginHost;
 import me.s0nd3r.rustgram.core.*;
 public class MessageHookTest {
  static class Entity {
   final String type; final int offset, length; final long documentId;
   Entity(String t,int o,int l,long d){type=t;offset=o;length=l;documentId=d;}
  }
+ static int currentAccount = 1;
+ static class DialogObject {static boolean isEncryptedDialog(long d){return d==99;}}
  static class Params {
+  long peer=42, payStars, stars, dice_stake;
+  Object caption,document,photo,game,invoice,replyMarkup,retryMessageObject,richMessage;
   String message; ArrayList<Entity> entities;
   Params(String m,ArrayList<Entity> e){message=m;entities=e;}
  }
@@ -49,17 +58,19 @@ public class MessageHookTest {
  static ArrayList<Entity> wireEntities;
  static void send(Params sendMessageParams) {
 ''' + prefix + r'''
-  sent++; wireText=message; wireEntities=sendMessageParams.entities;
+  sent++; wireText=sendMessageParams.message; wireEntities=sendMessageParams.entities;
  }
  static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);}
  static void run(String text,ArrayList<Entity> entities,RustPluginHookOutcome outcome,String expected,boolean cancelled) {
   Params p=new Params(text,entities);
   Entity[] original=entities==null?null:entities.toArray(new Entity[0]);
-  RustPluginController.outcome=outcome; RustPluginController.calls=0; sent=0;
+  PluginHost.outcome=outcome; PluginHost.calls=0; sent=0;
+  PluginHost.pending=null;
   send(p); cases++;
+  if(PluginHost.pending!=null){check(sent==0,"did not wait for result");PluginHost.pending.accept(outcome);}
   check(sent==(cancelled?0:1),"send/cancellation: "+text);
-  check(RustPluginController.calls==((text==null||text.isEmpty())?0:1),"hook invocation");
-  if(text!=null&&!text.isEmpty())check(Objects.equals(RustPluginController.input,text),"original hook input");
+  check(PluginHost.calls==((text==null||text.isEmpty())?0:1),"hook invocation");
+  if(text!=null&&!text.isEmpty())check(Objects.equals(PluginHost.input,text),"original hook input");
   check(Objects.equals(p.message,expected),"params text: "+text);
   check(p.entities==entities,"params entity list identity");
   if(!cancelled){check(Objects.equals(wireText,expected),"local continuation text");check(wireEntities==entities,"wire entity list identity");}
@@ -93,6 +104,13 @@ public class MessageHookTest {
   }
   run("",null,new RustPluginHookOutcome(true,true,"changed"),"",false);
   run(null,null,new RustPluginHookOutcome(true,true,"changed"),null,false);
+  for(int i=0;i<6;i++) {
+   Params p=new Params("private",null);
+   switch(i){case 0->p.peer=99;case 1->p.invoice="invoice";case 2->p.retryMessageObject="retry";
+    case 3->p.stars=1;case 4->p.richMessage="html";case 5->p.document="secret";}
+   PluginHost.calls=sent=0;send(p);cases++;
+   check(PluginHost.calls==0&&sent==1&&wireText.equals("private"),"protected message reached plugin");
+  }
   System.out.println("PASS message hook: "+cases+" cases; original source prefix compiled; rich text, UTF16, document/list identity, plain edits and cancellation");
  }
 }

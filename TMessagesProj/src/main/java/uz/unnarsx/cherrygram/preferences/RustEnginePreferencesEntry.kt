@@ -12,13 +12,13 @@ import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import org.telegram.messenger.Utilities
 import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
-import kotlin.math.roundToInt
 
 class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
 
@@ -29,6 +29,11 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     private val deletedVaultRow = 5
     private val miniAppEngineRow = 6
     private val geckoModuleRow = 7
+    private val rustPerfBoostRow = 8
+    private val scrollThrottleBgRow = 9
+    private val ftsIndexingRow = 10
+    private val rustCryptoAccelRow = 11
+    private val rustFlushCacheRow = 12
 
     private var dcPingSummary = getString(R.string.RG_Engine_PingStart)
     private var lastGeckoProgressStep = -1
@@ -76,30 +81,61 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     override fun getKey(): String = "rg_engine"
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        val vault = RustEventDispatcher.getVaultStats(UserConfig.selectedAccount)
-        val vaultText = if (vault != null) {
-            formatString(R.string.RG_Engine_VaultValue, vault.deletedCount.toString(), vault.editsCount.toString())
-        } else "0"
+        val vaultText = getVaultSummaryText(UserConfig.selectedAccount)
 
         items.add(UItem.asHeader(getString(R.string.RG_Engine_Exclusive)))
         items.add(
             SettingsHelper.asSwitchCG(highRefreshRow, getString(R.string.RG_HighRefreshUnlock))
                 .setChecked(CherrygramCoreConfig.highRefreshRateUnlock)
+                .slug("highRefresh")
         )
         items.add(
             UItem.asButton(voiceStudioRow, getString(R.string.RG_VoiceStudio), getVoiceProfileName())
+                .slug("voiceStudio")
         )
         items.add(
             SettingsHelper.asSwitchCG(urlShieldRow, getString(R.string.RG_UrlShield_Title))
                 .setChecked(CherrygramCoreConfig.urlSafetyGuard)
+                .slug("urlShield")
         )
-        items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary))
-        items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText))
+        items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary)
+            .slug("pingDc"))
+        items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText)
+            .slug("openVault"))
+        items.add(UItem.asShadow(null))
+
+        items.add(UItem.asHeader(getString(R.string.RG_RustOptimizations)))
+        items.add(
+            SettingsHelper.asSwitchCG(rustPerfBoostRow, getString(R.string.RG_RustPerfBoost))
+                .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
+                .slug("rustPerfBoost")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(scrollThrottleBgRow, getString(R.string.RG_ScrollThrottleBg))
+                .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
+                .slug("scrollThrottleBg")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(ftsIndexingRow, getString(R.string.RG_FtsIndexing))
+                .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
+                .slug("ftsIndexing")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(rustCryptoAccelRow, getString(R.string.RG_RustCryptoAccel))
+                .setChecked(CherrygramCoreConfig.rustCryptoAccel)
+                .slug("rustCryptoAccel")
+        )
+        items.add(
+            UItem.asButton(rustFlushCacheRow, R.drawable.msg2_data, getString(R.string.RG_RustFlushCache), getRustStatsSummary())
+                .slug("rustFlushCache")
+        )
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.RG_MiniAppEngine)))
-        items.add(UItem.asButton(miniAppEngineRow, getString(R.string.RG_MiniAppEngine), getMiniAppEngineName()))
-        items.add(UItem.asButton(geckoModuleRow, getString(R.string.RG_GeckoModule_Title), getGeckoModuleStatus()))
+        items.add(UItem.asButton(miniAppEngineRow, getString(R.string.RG_MiniAppEngine), getMiniAppEngineName())
+            .slug("miniAppEngine"))
+        items.add(UItem.asButton(geckoModuleRow, getString(R.string.RG_GeckoModule_Title), getGeckoModuleStatus())
+            .slug("geckoModule"))
         items.add(UItem.asShadow(null))
     }
 
@@ -149,8 +185,41 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
             }
             geckoModuleRow -> handleGeckoModuleClick()
             pingDcRow -> runDcLatencyProbe(view)
-            deletedVaultRow -> showVaultViewer()
+            deletedVaultRow -> showVaultViewer(this)
+            rustPerfBoostRow -> {
+                val next = !CherrygramCoreConfig.rustPerformanceBoost
+                CherrygramCoreConfig.rustPerformanceBoost = next
+                SettingsHelper.updateCheckState(view, next)
+            }
+            scrollThrottleBgRow -> {
+                val next = !CherrygramCoreConfig.scrollThrottleBackground
+                CherrygramCoreConfig.scrollThrottleBackground = next
+                SettingsHelper.updateCheckState(view, next)
+                if (!next) {
+                    RustEventDispatcher.setScrolling(false)
+                }
+            }
+            ftsIndexingRow -> {
+                val next = !CherrygramCoreConfig.ftsSearchIndexing
+                CherrygramCoreConfig.ftsSearchIndexing = next
+                SettingsHelper.updateCheckState(view, next)
+            }
+            rustCryptoAccelRow -> {
+                val next = !CherrygramCoreConfig.rustCryptoAccel
+                CherrygramCoreConfig.rustCryptoAccel = next
+                SettingsHelper.updateCheckState(view, next)
+            }
+            rustFlushCacheRow -> {
+                RustEventDispatcher.flushStorage(UserConfig.selectedAccount)
+                SettingsHelper.updateButtonValue(view, getRustStatsSummary())
+                BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_RustCacheFlushed)).show()
+            }
         }
+    }
+
+    private fun getRustStatsSummary(): String {
+        val stats = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount) ?: return "OK"
+        return "${stats.cachedDialogs}d / L1:${stats.l1Hits}"
     }
 
     private fun handleGeckoModuleClick() {
@@ -236,30 +305,45 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
         }
     }
 
-    private fun showVaultViewer() {
-        val act = parentActivity ?: return
-        val deleted = RustEventDispatcher.getDeletedMessages(UserConfig.selectedAccount, 0L, 40)
-        val body = if (deleted.isEmpty()) {
-            getString(R.string.RG_Vault_Empty)
-        } else {
-            deleted.joinToString("\n\n") { m ->
-                val txt = if (m.text.isNotEmpty()) m.text else "[${m.mediaKind}]"
-                "#${m.msgId} (chat ${m.dialogId}): $txt"
-            }
-        }
-        AlertDialog.Builder(act)
-            .setTitle(getString(R.string.RG_Vault_Title))
-            .setMessage(body)
-            .setPositiveButton(getString(R.string.OK), null)
-            .show()
-    }
-
     private fun getVoiceProfileName(): String {
         return when (CherrygramCoreConfig.voiceEnhanceProfile) {
             1 -> getString(R.string.RG_VoiceStudio_Studio)
             2 -> getString(R.string.RG_VoiceStudio_Gate)
             3 -> getString(R.string.RG_VoiceStudio_Podcast)
             else -> getString(R.string.AutoDownloadOff)
+        }
+    }
+
+    companion object {
+        @JvmStatic
+        fun getVaultTotalCount(account: Int): Int {
+            val vault = RustEventDispatcher.getVaultStats(account) ?: return 0
+            return (vault.deletedCount + vault.editsCount).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+        }
+
+        @JvmStatic
+        fun getVaultSummaryText(account: Int): String {
+            val vault = RustEventDispatcher.getVaultStats(account) ?: return "0"
+            return formatString(R.string.RG_Engine_VaultValue, vault.deletedCount.toString(), vault.editsCount.toString())
+        }
+
+        @JvmStatic
+        fun showVaultViewer(fragment: BaseFragment) {
+            val act = fragment.parentActivity ?: return
+            val deleted = RustEventDispatcher.getDeletedMessages(UserConfig.selectedAccount, 0L, 40)
+            val body = if (deleted.isEmpty()) {
+                getString(R.string.RG_Vault_Empty)
+            } else {
+                deleted.joinToString("\n\n") { m ->
+                    val txt = if (m.text.isNotEmpty()) m.text else "[${m.mediaKind}]"
+                    "#${m.msgId} (chat ${m.dialogId}): $txt"
+                }
+            }
+            AlertDialog.Builder(act)
+                .setTitle(getString(R.string.RG_Vault_Title))
+                .setMessage(body)
+                .setPositiveButton(getString(R.string.OK), null)
+                .show()
         }
     }
 }

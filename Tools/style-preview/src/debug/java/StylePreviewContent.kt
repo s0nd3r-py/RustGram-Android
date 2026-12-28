@@ -121,7 +121,8 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
             }
             val tab = tabScreens.indexOf(screen)
             if (tab >= 0 && !keyboard) {
-                if (style == 1) Box(Modifier.fillMaxWidth().height(MiuixTokens.NAVIGATION_HOST.dp)) {
+                if (style == 1) Box(Modifier.fillMaxWidth().padding(horizontal = MiuixTokens.GLASS_BAR_GUTTER.dp)
+                    .padding(bottom = MiuixTokens.GLASS_BAR_BOTTOM.dp)) {
                     MiuixDestinationBar(tabs, tab, mapOf(0 to "5"), { navigate(tabScreens[it]) }, {})
                 } else Box(Modifier.fillMaxWidth().height(72.dp).padding(6.dp)) {
                     MaterialDestinationBar(tabs, tab, mapOf(0 to "5"), emptyList(), true) { navigate(tabScreens[it]) }

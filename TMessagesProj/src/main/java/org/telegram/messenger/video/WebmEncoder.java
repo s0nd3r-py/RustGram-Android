@@ -53,78 +53,76 @@ public class WebmEncoder {
     private static native boolean writeFrame(
         long ptr,
         ByteBuffer argbPixels,
-        int width, int height
+        int width, int height, int stride
     );
-    public static native void stop(long ptr);
-
+    private static native boolean finishEncoder(long ptr, boolean commit);
 
     public static boolean convert(MediaCodecVideoConvertor.ConvertVideoParams params, int triesLeft) {
-        final int W = params.resultWidth;
-        final int H = params.resultHeight;
-
         final long maxFileSize = 255 * 1024;
-
-        final long ptr = createEncoder(params.cacheFile.getAbsolutePath(), W, H, params.framerate, params.bitrate);
-        if (ptr == 0) {
+        final double frames = Math.ceil(params.framerate * (params.duration / 1000.0));
+        if (params.resultWidth <= 0 || params.resultHeight <= 0 || params.framerate <= 0 ||
+                frames < 1 || frames > Integer.MAX_VALUE) {
             return true;
         }
-
-        boolean error = false;
-        Bitmap bitmap = null;
+        int bitrate = params.bitrate;
         try {
-
-            bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-            ByteBuffer buffer = ByteBuffer.allocateDirect(bitmap.getByteCount());
-
-            Canvas canvas = new Canvas(bitmap);
-            FrameDrawer frameDrawer = new FrameDrawer(params);
-
-            final int framesCount = (int) Math.ceil(params.framerate * (params.duration / 1000.0));
-            for (int frame = 0; frame < framesCount; ++frame) {
-                frameDrawer.draw(canvas, frame);
-
-                bitmap.copyPixelsToBuffer(buffer);
-                buffer.flip();
-
-                if (!writeFrame(ptr, buffer, W, H)) {
-                    FileLog.d("webm writeFile error at " + frame + "/" + framesCount);
-                    return true;
+            while (!isCanceled(params)) {
+                if (!encodeAttempt(params, bitrate, (int) frames) || isCanceled(params)) return true;
+                long size = params.cacheFile.length();
+                if (size <= 0) return true;
+                if (triesLeft > 0 && size > maxFileSize && bitrate > 1) {
+                    bitrate = Math.max(1, (int) (bitrate * (maxFileSize * .9 / size)));
+                    triesLeft--;
+                    continue;
                 }
-
-                if (params.callback != null) {
-                    params.callback.didWriteData(Math.min(maxFileSize, params.cacheFile.length()), (float) frame / framesCount);
-                }
-
-                if (frame % 3 == 0 && params.callback != null) {
-                    params.callback.checkConversionCanceled();
-                }
+                if (params.callback != null) params.callback.didWriteData(size, 1f);
+                return false;
             }
         } catch (Exception e) {
             FileLog.e(e);
-            error = true;
+        }
+        return true;
+    }
+
+    private static boolean isCanceled(MediaCodecVideoConvertor.ConvertVideoParams params) {
+        return params.callback != null && params.callback.checkConversionCanceled();
+    }
+
+    private static boolean encodeAttempt(MediaCodecVideoConvertor.ConvertVideoParams params, int bitrate, int frames) {
+        int width = params.resultWidth, height = params.resultHeight;
+        long ptr = createEncoder(params.cacheFile.getAbsolutePath(), width, height, params.framerate, bitrate);
+        if (ptr == 0) return false;
+        Bitmap bitmap = null;
+        FrameDrawer drawer = null;
+        boolean complete = false;
+        boolean closed;
+        try {
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            ByteBuffer buffer = ByteBuffer.allocateDirect(bitmap.getByteCount());
+            Canvas canvas = new Canvas(bitmap);
+            drawer = new FrameDrawer(params);
+            for (int frame = 0; frame < frames; ++frame) {
+                if (isCanceled(params)) return false;
+                drawer.draw(canvas, frame);
+                buffer.clear();
+                bitmap.copyPixelsToBuffer(buffer);
+                buffer.flip();
+                if (!writeFrame(ptr, buffer, width, height, bitmap.getRowBytes())) return false;
+                // The muxer can rewrite the header on close and a retry replaces the whole file.
+                if (params.callback != null && frame + 1 < frames) {
+                    params.callback.didWriteData(0L, (frame + 1f) / frames);
+                }
+            }
+            complete = !isCanceled(params);
         } finally {
-            stop(ptr);
-            if (bitmap != null) {
-                bitmap.recycle();
+            try {
+                closed = finishEncoder(ptr, complete);
+            } finally {
+                if (bitmap != null) bitmap.recycle();
+                if (drawer != null) drawer.release();
             }
         }
-
-        long fileSize = params.cacheFile.length();
-        if (triesLeft > 0 && fileSize > maxFileSize) {
-            int oldBitrate = params.bitrate;
-            params.bitrate *= ((float) maxFileSize / fileSize) * .9f;
-            params.cacheFile.delete();
-            FileLog.d("webm encoded too much, got " + fileSize + ", old bitrate = " + oldBitrate + " new bitrate = " + params.bitrate);
-            return convert(params, triesLeft - 1);
-        }
-
-        if (params.callback != null) {
-            params.callback.didWriteData(fileSize, 1f);
-        }
-
-        FileLog.d("webm encoded to " + params.cacheFile + " with size=" + fileSize + " triesLeft=" + triesLeft);
-
-        return error;
+        return complete && closed;
     }
 
     public static class FrameDrawer {
@@ -149,23 +147,75 @@ public class WebmEncoder {
             RectF bounds = new RectF(0, 0, W, H);
             clipPath.addRoundRect(bounds, W * .125f, H * .125f, Path.Direction.CW);
 
-            photo = BitmapFactory.decodeFile(params.videoPath);
+            photo = params.videoPath == null ? null : BitmapFactory.decodeFile(params.videoPath);
+            boolean initialized = false;
+            try {
+                clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+                if (params.mediaEntities != null) {
+                    for (VideoEditedInfo.MediaEntity source : params.mediaEntities) {
+                        if (source == null) continue;
+                        VideoEditedInfo.MediaEntity entity = copyForRendering(source);
+                        mediaEntities.add(entity);
+                        if (entity.type == VideoEditedInfo.MediaEntity.TYPE_TEXT) {
+                            initTextEntity(entity);
+                        } else if (entity.type == VideoEditedInfo.MediaEntity.TYPE_STICKER ||
+                                entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO ||
+                                entity.type == VideoEditedInfo.MediaEntity.TYPE_ROUND) {
+                            initStickerEntity(entity);
+                        } else if (source.bitmap != null && source.matrix != null) {
+                            entity.bitmap = source.bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                            entity.matrix = new Matrix(source.matrix);
+                        }
+                    }
+                }
+                initialized = true;
+            } finally {
+                if (!initialized) release();
+            }
+        }
 
-            mediaEntities.addAll(params.mediaEntities);
-            for (int a = 0, N = mediaEntities.size(); a < N; a++) {
-                VideoEditedInfo.MediaEntity entity = mediaEntities.get(a);
-                if (
-                    entity.type == VideoEditedInfo.MediaEntity.TYPE_STICKER ||
-                    entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO ||
-                    entity.type == VideoEditedInfo.MediaEntity.TYPE_ROUND
-                ) {
-                    initStickerEntity(entity);
-                } else if (entity.type == VideoEditedInfo.MediaEntity.TYPE_TEXT) {
-                    initTextEntity(entity);
+        // MediaEntity.copy() normally shares native renderers and emoji spans with the editor.
+        private static VideoEditedInfo.MediaEntity copyForRendering(VideoEditedInfo.MediaEntity source) {
+            VideoEditedInfo.MediaEntity copy = source.copy();
+            copy.segmentedPath = source.segmentedPath;
+            copy.currentFrame = 0;
+            copy.bitmap = null;
+            copy.animatedFileDrawable = null;
+            copy.lottieNative = null;
+            copy.roundRadiusCanvas = null;
+            copy.entities.clear();
+            if (source.entities != null) {
+                for (VideoEditedInfo.EmojiEntity span : source.entities) {
+                    if (span == null || span.documentAbsolutePath == null) continue;
+                    VideoEditedInfo.EmojiEntity emoji = new VideoEditedInfo.EmojiEntity();
+                    emoji.offset = span.offset;
+                    emoji.length = span.length;
+                    emoji.subType = span.subType;
+                    emoji.documentAbsolutePath = span.documentAbsolutePath;
+                    copy.entities.add(emoji);
                 }
             }
+            return copy;
+        }
 
-            clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        private void release() {
+            if (photo != null) photo.recycle();
+            for (VideoEditedInfo.MediaEntity entity : mediaEntities) releaseEntity(entity);
+            mediaEntities.clear();
+        }
+
+        private static void releaseEntity(VideoEditedInfo.MediaEntity entity) {
+            for (VideoEditedInfo.EmojiEntity emoji : entity.entities) {
+                if (emoji.entity != null) releaseEntity(emoji.entity);
+            }
+            try {
+                if (entity.lottieNative != null) entity.lottieNative.recycle();
+                if (entity.animatedFileDrawable != null) entity.animatedFileDrawable.recycle();
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                if (entity.bitmap != null) entity.bitmap.recycle();
+            }
         }
 
         public void draw(Canvas canvas, int frame) {
@@ -199,10 +249,9 @@ public class WebmEncoder {
                 }
             } else if (entity.animatedFileDrawable != null) {
                 int lastFrame = (int) entity.currentFrame;
-                float scale = 1f;
                 entity.currentFrame += entity.framesPerDraw;
                 int currentFrame = (int) entity.currentFrame;
-                while (lastFrame != currentFrame) {
+                while (currentFrame > lastFrame) {
                     entity.animatedFileDrawable.getNextFrame(true);
                     currentFrame--;
                 }
@@ -211,7 +260,9 @@ public class WebmEncoder {
                     canvas.drawBitmap(frameBitmap, entity.matrix, bitmapPaint);
                 }
             } else {
-                canvas.drawBitmap(entity.bitmap, entity.matrix, bitmapPaint);
+                if (entity.bitmap != null && entity.matrix != null) {
+                    canvas.drawBitmap(entity.bitmap, entity.matrix, bitmapPaint);
+                }
                 if (entity.entities != null && !entity.entities.isEmpty()) {
                     for (int i = 0; i < entity.entities.size(); ++i) {
                         VideoEditedInfo.EmojiEntity e = entity.entities.get(i);
@@ -271,7 +322,7 @@ public class WebmEncoder {
                         e.entity.y = tcy - e.entity.height / 2f;
                         e.entity.rotation = entity.rotation;
 
-                        if (e.entity.bitmap == null)
+                        if (e.entity.bitmap == null && e.entity.animatedFileDrawable == null)
                             initStickerEntity(e.entity);
                     }
                 };
@@ -378,7 +429,7 @@ public class WebmEncoder {
             } else if ((entity.subType & 4) != 0) {
                 entity.looped = false;
                 entity.animatedFileDrawable = new AnimatedFileDrawable(new File(entity.text), true, 0, 0, null, null, null, 0, UserConfig.selectedAccount, true, 512, 512, null);
-                entity.framesPerDraw = (float) entity.animatedFileDrawable.getFps() / fps;
+                entity.framesPerDraw = Math.max(0, Math.min(240f, (float) entity.animatedFileDrawable.getFps())) / (float) fps;
                 entity.currentFrame = 1;
                 entity.animatedFileDrawable.getNextFrame(true);
                 if (entity.type == VideoEditedInfo.MediaEntity.TYPE_ROUND) {

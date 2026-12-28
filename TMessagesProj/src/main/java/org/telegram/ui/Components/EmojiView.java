@@ -1484,7 +1484,8 @@ public class EmojiView extends FrameLayout implements
         private boolean isRecent;
         private AnimatedEmojiSpan span;
         private EmojiPack pack;
-        private ImageReceiver.BackgroundThreadDrawHolder[] backgroundThreadDrawHolder = new ImageReceiver.BackgroundThreadDrawHolder[DrawingInBackgroundThreadDrawable.THREAD_COUNT];
+        private long pressedAt;
+        private float pressedFrom;
         float pressedProgress;
         ValueAnimator backAnimator;
 
@@ -1500,6 +1501,10 @@ public class EmojiView extends FrameLayout implements
         }
 
         public void setSpan(AnimatedEmojiSpan span) {
+            if (this.span != span) {
+                imageReceiver = null;
+                drawable = null;
+            }
             this.span = span;
         }
 
@@ -1522,18 +1527,21 @@ public class EmojiView extends FrameLayout implements
         public void setPressed(boolean pressed) {
             if (isPressed() != pressed) {
                 super.setPressed(pressed);
-                invalidate();
+                invalidateEmoji();
                 if (pressed) {
                     if (backAnimator != null) {
                         backAnimator.removeAllListeners();
                         backAnimator.cancel();
+                        backAnimator = null;
                     }
+                    pressedFrom = pressedProgress;
+                    pressedAt = SystemClock.uptimeMillis();
                 }
                 if (!pressed && pressedProgress != 0) {
                     backAnimator = ValueAnimator.ofFloat(pressedProgress, 0);
                     backAnimator.addUpdateListener(animation -> {
                         pressedProgress = (float) animation.getAnimatedValue();
-                        invalidate();
+                        invalidateEmoji();
                     });
                     backAnimator.addListener(new AnimatorListenerAdapter() {
                         @Override
@@ -1549,12 +1557,29 @@ public class EmojiView extends FrameLayout implements
             }
         }
 
+        private void invalidateEmoji() {
+            invalidate();
+            // Custom emoji are drawn by the grid after its children.
+            if (span != null && getParent() instanceof View) {
+                ((View) getParent()).invalidate();
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (backAnimator != null) {
+                backAnimator.cancel();
+                backAnimator = null;
+            }
+            pressedProgress = 0;
+            super.onDetachedFromWindow();
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             if (isPressed() && pressedProgress != 1f) {
-                pressedProgress += (float) Math.min(40, 1000f / AndroidUtilities.screenRefreshRate) / 100f;
-                pressedProgress = Utilities.clamp(pressedProgress, 1f, 0);
-                invalidate();
+                pressedProgress = Utilities.clamp(pressedFrom + Math.max(0L, getDrawingTime() - pressedAt) / 100f, 1f, 0f);
+                invalidateEmoji();
             }
             float s = 0.8f + 0.2f * (1f - pressedProgress);
             canvas.save();
@@ -3141,113 +3166,28 @@ public class EmojiView extends FrameLayout implements
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
             glassEngine.invalidate();
-
-            if (lastChildCount != getChildCount()) {
-                updateEmojiDrawables();
-                lastChildCount = getChildCount();
-            }
-//            drawDashedOutlines(canvas);
-
-            for (int i = 0; i < viewsGroupedByLines.size(); i++) {
-                ArrayList<ImageViewEmoji> arrayList = viewsGroupedByLines.valueAt(i);
-                arrayList.clear();
-                unusedArrays.add(arrayList);
-            }
-            viewsGroupedByLines.clear();
-            final boolean animatedExpandIn = animateExpandStartTime > 0 && (SystemClock.elapsedRealtime() - animateExpandStartTime) < animateExpandDuration();
-            final boolean drawButton = animatedExpandIn && animateExpandFromButton != null && animateExpandFromPosition >= 0;
-            if (animatedEmojiDrawables != null && emojiGridView != null) {
-                for (int i = 0; i < emojiGridView.getChildCount(); ++i) {
-                    View child = emojiGridView.getChildAt(i);
-                    if (child instanceof ImageViewEmoji) {
-                        int top = child.getTop() + (int) child.getTranslationY();
-                        ArrayList<ImageViewEmoji> arrayList = viewsGroupedByLines.get(top);
-                        if (arrayList == null) {
-                            if (!unusedArrays.isEmpty()) {
-                                arrayList = unusedArrays.remove(unusedArrays.size() - 1);
-                            } else {
-                                arrayList = new ArrayList<>();
-                            }
-                            viewsGroupedByLines.put(top, arrayList);
-                        }
-                        arrayList.add((ImageViewEmoji) child);
-                    }
-                    if (drawButton && child != null) {
-                        int position = getChildAdapterPosition(child);
-                        if (position == animateExpandFromPosition - 1) {
-                            float t = CubicBezierInterpolator.EASE_OUT.getInterpolation(MathUtils.clamp((SystemClock.elapsedRealtime() - animateExpandStartTime) / 140f, 0, 1));
-                            if (t < 1) {
-                                canvas.saveLayerAlpha(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(), (int) (255 * (1f - t)), Canvas.ALL_SAVE_FLAG);
-                                canvas.translate(child.getLeft(), child.getTop());
-                                final float scale = .5f + .5f * (1f - t);
-                                canvas.scale(scale, scale, child.getWidth() / 2f, child.getHeight() / 2f);
-                                animateExpandFromButton.draw(canvas);
-                                canvas.restore();
-                            }
-                        }
-                    }
-                }
-            }
-
-            lineDrawablesTmp.clear();
-            lineDrawablesTmp.addAll(lineDrawables);
-            lineDrawables.clear();
-
-            long time = System.currentTimeMillis();
-            for (int i = 0; i < viewsGroupedByLines.size(); i++) {
-                ArrayList<ImageViewEmoji> arrayList = viewsGroupedByLines.valueAt(i);
-                ImageViewEmoji firstView = arrayList.get(0);
-                int position = firstView.position;
-                DrawingInBackgroundLine drawable = null;
-                for (int k = 0; k < lineDrawablesTmp.size(); k++) {
-                    if (lineDrawablesTmp.get(k).position == position) {
-                        drawable = lineDrawablesTmp.get(k);
-                        lineDrawablesTmp.remove(k);
-                        break;
-                    }
-                }
-                if (drawable == null) {
-                    if (!unusedLineDrawables.isEmpty()) {
-                        drawable = unusedLineDrawables.remove(unusedLineDrawables.size() - 1);
-                    } else {
-                        drawable = new DrawingInBackgroundLine();
-                    }
-                    drawable.position = position;
-                    drawable.onAttachToWindow();
-                }
-                lineDrawables.add(drawable);
-                drawable.imageViewEmojis = arrayList;
-                canvas.save();
-                canvas.translate(firstView.getLeft(), firstView.getY() + firstView.getPaddingTop());
-                drawable.startOffset = firstView.getLeft();
-                int w = getMeasuredWidth() - firstView.getLeft() * 2;
-                int h = firstView.getMeasuredHeight() - firstView.getPaddingBottom();
-                if (w > 0 && h > 0) {
-                    drawable.draw(canvas, time, w, h, 1f);
-                }
-                canvas.restore();
-                invalidate();
-            }
-
-            for (int i = 0; i < lineDrawablesTmp.size(); i++) {
-                if (unusedLineDrawables.size() < 3) {
-                    unusedLineDrawables.add(lineDrawablesTmp.get(i));
-                    lineDrawablesTmp.get(i).imageViewEmojis = null;
-                    lineDrawablesTmp.get(i).reset();
-                } else {
-                    lineDrawablesTmp.get(i).onDetachFromWindow();
-                }
-            }
-            lineDrawablesTmp.clear();
+            drawEmojiLines(canvas, false);
         }
 
         @Override
         protected void captureChildren(Canvas canvas, RectF positionRect, long drawingTime) {
             super.captureChildren(canvas, positionRect, drawingTime);
-
             canvas.save();
             canvas.clipRect(positionRect);
+            drawEmojiLines(canvas, true);
+            canvas.restore();
+        }
 
+        private boolean hasCustomEmoji(ArrayList<ImageViewEmoji> row) {
+            for (int i = 0; i < row.size(); i++) {
+                if (row.get(i).getSpan() != null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void drawEmojiLines(Canvas canvas, boolean capture) {
             if (lastChildCount != getChildCount()) {
                 updateEmojiDrawables();
                 lastChildCount = getChildCount();
@@ -3261,10 +3201,10 @@ public class EmojiView extends FrameLayout implements
             viewsGroupedByLines.clear();
             final boolean animatedExpandIn = animateExpandStartTime > 0 && (SystemClock.elapsedRealtime() - animateExpandStartTime) < animateExpandDuration();
             final boolean drawButton = animatedExpandIn && animateExpandFromButton != null && animateExpandFromPosition >= 0;
-            if (animatedEmojiDrawables != null && emojiGridView != null) {
-                for (int i = 0; i < emojiGridView.getChildCount(); ++i) {
-                    View child = emojiGridView.getChildAt(i);
-                    if (child instanceof ImageViewEmoji) {
+            if (drawButton || (animatedEmojiDrawables != null && animatedEmojiDrawables.size() > 0)) {
+                for (int i = 0; i < getChildCount(); ++i) {
+                    View child = getChildAt(i);
+                    if (child instanceof ImageViewEmoji && animatedEmojiDrawables != null) {
                         int top = child.getTop() + (int) child.getTranslationY();
                         ArrayList<ImageViewEmoji> arrayList = viewsGroupedByLines.get(top);
                         if (arrayList == null) {
@@ -3282,7 +3222,7 @@ public class EmojiView extends FrameLayout implements
                         if (position == animateExpandFromPosition - 1) {
                             float t = CubicBezierInterpolator.EASE_OUT.getInterpolation(MathUtils.clamp((SystemClock.elapsedRealtime() - animateExpandStartTime) / 140f, 0, 1));
                             if (t < 1) {
-                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !canvas.quickReject(child.getLeft(), child.getTop(), child.getRight(), child.getBottom())) {
+                                if (!capture || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !canvas.quickReject(child.getLeft(), child.getTop(), child.getRight(), child.getBottom())) {
                                     canvas.saveLayerAlpha(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(), (int) (255 * (1f - t)), Canvas.ALL_SAVE_FLAG);
                                     canvas.translate(child.getLeft(), child.getTop());
                                     final float scale = .5f + .5f * (1f - t);
@@ -3303,6 +3243,10 @@ public class EmojiView extends FrameLayout implements
             long time = System.currentTimeMillis();
             for (int i = 0; i < viewsGroupedByLines.size(); i++) {
                 ArrayList<ImageViewEmoji> arrayList = viewsGroupedByLines.valueAt(i);
+                // Keep the first cell as the origin for mixed rows, including recent emoji.
+                if (!hasCustomEmoji(arrayList)) {
+                    continue;
+                }
                 ImageViewEmoji firstView = arrayList.get(0);
                 int position = firstView.position;
                 DrawingInBackgroundLine drawable = null;
@@ -3330,26 +3274,27 @@ public class EmojiView extends FrameLayout implements
                 int w = getMeasuredWidth() - firstView.getLeft() * 2;
                 int h = firstView.getMeasuredHeight() - firstView.getPaddingBottom();
                 if (w > 0 && h > 0) {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !canvas.quickReject(0, 0, w, h)) {
+                    if (!capture || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !canvas.quickReject(0, 0, w, h)) {
                         drawable.draw(canvas, time, w, h, 1f);
                     }
                 }
                 canvas.restore();
-                invalidate();
             }
 
             for (int i = 0; i < lineDrawablesTmp.size(); i++) {
+                lineDrawablesTmp.get(i).imageViewEmojis = null;
                 if (unusedLineDrawables.size() < 3) {
                     unusedLineDrawables.add(lineDrawablesTmp.get(i));
-                    lineDrawablesTmp.get(i).imageViewEmojis = null;
                     lineDrawablesTmp.get(i).reset();
                 } else {
                     lineDrawablesTmp.get(i).onDetachFromWindow();
                 }
             }
             lineDrawablesTmp.clear();
-
-            canvas.restore();
+            // Background rows publish onFrameReady, and UI drawables subscribe via AnimatedEmojiSpan.
+            if (!capture && animatedExpandIn) {
+                postInvalidateOnAnimation();
+            }
         }
 
         @Override
@@ -3362,7 +3307,9 @@ public class EmojiView extends FrameLayout implements
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             AnimatedEmojiSpan.release(this, animatedEmojiDrawables);
+            viewsGroupedByLines.clear();
             for (int i = 0; i < lineDrawables.size(); i++) {
+                lineDrawables.get(i).imageViewEmojis = null;
                 lineDrawables.get(i).onDetachFromWindow();
             }
             for (int i = 0; i < unusedLineDrawables.size(); i++) {
@@ -3433,7 +3380,17 @@ public class EmojiView extends FrameLayout implements
             public int position;
             public int startOffset;
             ArrayList<ImageViewEmoji> imageViewEmojis;
-            ArrayList<ImageViewEmoji> drawInBackgroundViews = new ArrayList<>();
+            // RecyclerView can rebind a child or draw it on the UI thread before this frame finishes.
+            // Only this line owns the snapshots until onFrameReady releases them.
+            private final class FrameItem {
+                ImageReceiver receiver;
+                ImageReceiver.BackgroundThreadDrawHolder holder;
+            }
+
+            private final ArrayList<FrameItem> frameItems = new ArrayList<>();
+            private int frameCount;
+            private boolean drawingOnUi;
+            private long drawTime;
 
             @Override
             public void draw(Canvas canvas, long time, int w, int h, float alpha) {
@@ -3445,14 +3402,15 @@ public class EmojiView extends FrameLayout implements
                     boolean animatedExpandIn = animateExpandStartTime > 0 && (SystemClock.elapsedRealtime() - animateExpandStartTime) < animateExpandDuration();
                     for (int i = 0; i < imageViewEmojis.size(); i++) {
                         ImageViewEmoji img = imageViewEmojis.get(i);
-                        if (img.pressedProgress != 0 || img.backAnimator != null || (img.position > animateExpandFromPosition && img.position < animateExpandToPosition && animatedExpandIn)) {
+                        if (img.pressedProgress != 0 || img.backAnimator != null || (img.position >= animateExpandFromPosition && img.position < animateExpandToPosition && animatedExpandIn)) {
                             drawInUi = true;
                             break;
                         }
                     }
                 }
+                drawTime = time;
+                drawingOnUi = drawInUi;
                 if (drawInUi) {
-                    prepareDraw(System.currentTimeMillis());
                     drawInUiThread(canvas, alpha);
                     reset();
                 } else {
@@ -3462,7 +3420,7 @@ public class EmojiView extends FrameLayout implements
 
             @Override
             public void prepareDraw(long time) {
-                drawInBackgroundViews.clear();
+                frameCount = 0;
                 for (int i = 0; i < imageViewEmojis.size(); i++) {
                     ImageViewEmoji imageView = imageViewEmojis.get(i);
                     AnimatedEmojiSpan span = imageView.getSpan();
@@ -3475,27 +3433,28 @@ public class EmojiView extends FrameLayout implements
                     }
 
                     drawable.update(time);
-                    imageView.backgroundThreadDrawHolder[threadIndex] = drawable.getImageReceiver().setDrawInBackgroundThread(imageView.backgroundThreadDrawHolder[threadIndex], threadIndex);
-                    imageView.backgroundThreadDrawHolder[threadIndex].time = time;
-                    imageView.backgroundThreadDrawHolder[threadIndex].overrideAlpha = 1f;
-                    drawable.setAlpha(255);
+                    if (frameCount == frameItems.size()) {
+                        frameItems.add(new FrameItem());
+                    }
+                    FrameItem item = frameItems.get(frameCount++);
+                    item.receiver = drawable.getImageReceiver();
+                    item.holder = item.receiver.setDrawInBackgroundThread(item.holder, threadIndex);
+                    item.holder.time = time;
+                    item.holder.overrideAlpha = 1f;
                     int topOffset = (int) (imageView.getHeight() * .03f);
                     AndroidUtilities.rectTmp2.set(imageView.getLeft() + imageView.getPaddingLeft() - startOffset, topOffset, imageView.getRight() - imageView.getPaddingRight() - startOffset, topOffset + imageView.getMeasuredHeight() - imageView.getPaddingTop() - imageView.getPaddingBottom());
-                    imageView.backgroundThreadDrawHolder[threadIndex].setBounds(AndroidUtilities.rectTmp2);
+                    item.holder.setBounds(AndroidUtilities.rectTmp2);
+                    item.holder.colorFilter = drawable.canOverrideColor() ? animatedEmojiTextColorFilter : null;
                     imageView.drawable = drawable;
-                    imageView.imageReceiver = drawable.getImageReceiver();
-                    imageView.backgroundThreadDrawHolder[threadIndex].colorFilter = drawable.canOverrideColor() ? animatedEmojiTextColorFilter : null;
-                    drawInBackgroundViews.add(imageView);
+                    imageView.imageReceiver = item.receiver;
                 }
             }
 
             @Override
             public void drawInBackground(Canvas canvas) {
-                for (int i = 0; i < drawInBackgroundViews.size(); i++) {
-                    ImageViewEmoji imageView = drawInBackgroundViews.get(i);
-                    if (imageView.drawable != null) {
-                        imageView.drawable.draw(canvas, imageView.backgroundThreadDrawHolder[threadIndex], false);
-                    }
+                for (int i = 0; i < frameCount; i++) {
+                    FrameItem item = frameItems.get(i);
+                    item.receiver.draw(canvas, item.holder);
                 }
             }
 
@@ -3517,6 +3476,12 @@ public class EmojiView extends FrameLayout implements
                             continue;
                         }
 
+                        if (drawingOnUi) {
+                            drawable.update(drawTime);
+                            imageView.drawable = drawable;
+                            imageView.imageReceiver = drawable.getImageReceiver();
+                        }
+                        float itemAlpha = alpha;
                         int topOffset = (int) (imageView.getHeight() * .03f);
                         AndroidUtilities.rectTmp2.set(imageView.getLeft() + imageView.getPaddingLeft(), topOffset, imageView.getRight() - imageView.getPaddingRight(), topOffset + imageView.getMeasuredHeight() - imageView.getPaddingBottom() - imageView.getPaddingTop());
                         float scale = 1;
@@ -3530,17 +3495,14 @@ public class EmojiView extends FrameLayout implements
                             final int count = animateExpandToPosition - animateExpandFromPosition;
                             if (pos >= 0 && pos < count) {
                                 final float appearDuration = animateExpandAppearDuration();
-                                final float crossfadeDuration = animateExpandCrossfadeDuration();
-                                final float CrossfadeT = MathUtils.clamp((SystemClock.elapsedRealtime() - animateExpandStartTime - (appearDuration * .45f)) / crossfadeDuration, 0, 1);
                                 final float AppearT = CubicBezierInterpolator.EASE_OUT.getInterpolation(MathUtils.clamp((SystemClock.elapsedRealtime() - animateExpandStartTime) / appearDuration, 0, 1));
-                                final float crossfadeT = AndroidUtilities.cascade(CrossfadeT, pos, count, count / 5f);
                                 final float alphaT = AndroidUtilities.cascade(AppearT, pos, count, count / 4f);
                                 final float scaleT = AndroidUtilities.cascade(AppearT, pos + (count / 4), count + (count / 4), count / 4f);
                                 scale *= .5f + appearScaleInterpolator.getInterpolation(scaleT) * .5f;
-                                alpha *= alphaT;
+                                itemAlpha *= alphaT;
                             }
                         }
-                        drawable.setAlpha((int) (255 * alpha));
+                        drawable.setAlpha((int) (255 * itemAlpha));
                         drawable.setBounds(AndroidUtilities.rectTmp2);
                         drawable.setColorFilter(animatedEmojiTextColorFilter);
                         if (scale != 1) {
@@ -3559,13 +3521,28 @@ public class EmojiView extends FrameLayout implements
             @Override
             public void onFrameReady() {
                 super.onFrameReady();
-                for (int i = 0; i < drawInBackgroundViews.size(); i++) {
-                    ImageViewEmoji imageView = drawInBackgroundViews.get(i);
-                    if (imageView.backgroundThreadDrawHolder != null) {
-                        imageView.backgroundThreadDrawHolder[threadIndex].release();
-                    }
+                final boolean hasContent = frameCount > 0;
+                for (int i = 0; i < frameCount; i++) {
+                    FrameItem item = frameItems.get(i);
+                    item.holder.release();
+                    item.receiver = null;
                 }
-                emojiGridView.invalidate();
+                frameCount = 0;
+                if (hasContent && !drawingOnUi && !paused) {
+                    invalidateActiveRow();
+                }
+            }
+
+            @Override
+            public void onResume() {
+                super.onResume();
+                invalidateActiveRow();
+            }
+
+            private void invalidateActiveRow() {
+                if (imageViewEmojis != null && EmojiGridView.this.isAttachedToWindow()) {
+                    EmojiGridView.this.invalidate();
+                }
             }
         }
 

@@ -368,7 +368,7 @@ pub struct PrioritizedItem<T> {
 
 /// Thread-safe O(1) bounded priority queue.
 ///
-/// Interactive RPCs (`Critical`, `High`) always dequeue before `Background`.
+/// FIFO within each lane. Limit interactive bursts while lower lanes wait.
 /// Never holds a lock across `.await`.
 pub struct PriorityRequestQueue<T> {
     inner: Mutex<QueueLanes<T>>,
@@ -379,6 +379,51 @@ struct QueueLanes<T> {
     critical: VecDeque<PrioritizedItem<T>>,
     high: VecDeque<PrioritizedItem<T>>,
     background: VecDeque<PrioritizedItem<T>>,
+    critical_run: u8,
+    interactive_run: u8,
+}
+
+impl<T> QueueLanes<T> {
+    fn pop_live(&mut self, now: Instant) -> Option<PrioritizedItem<T>> {
+        const MAX_CRITICAL_BURST: u8 = 4;
+        const MAX_INTERACTIVE_BURST: u8 = 8;
+
+        for lane in [&mut self.critical, &mut self.high, &mut self.background] {
+            while lane
+                .front()
+                .is_some_and(|item| item.deadline <= now || item.token.is_cancelled())
+            {
+                lane.pop_front();
+            }
+        }
+
+        let high_waiting = !self.high.is_empty();
+        let background_waiting = !self.background.is_empty();
+        if !high_waiting {
+            self.critical_run = 0;
+        }
+        if !background_waiting {
+            self.interactive_run = 0;
+        }
+        if background_waiting
+            && (self.interactive_run >= MAX_INTERACTIVE_BURST
+                || (self.critical.is_empty() && !high_waiting))
+        {
+            self.interactive_run = 0;
+            return self.background.pop_front();
+        }
+        if background_waiting {
+            self.interactive_run += 1;
+        }
+        if high_waiting && (self.critical.is_empty() || self.critical_run >= MAX_CRITICAL_BURST) {
+            self.critical_run = 0;
+            return self.high.pop_front();
+        }
+        if high_waiting {
+            self.critical_run += 1;
+        }
+        self.critical.pop_front()
+    }
 }
 
 impl<T> PriorityRequestQueue<T> {
@@ -389,6 +434,8 @@ impl<T> PriorityRequestQueue<T> {
                 critical: VecDeque::with_capacity(cap.min(64)),
                 high: VecDeque::with_capacity(cap.min(64)),
                 background: VecDeque::with_capacity(cap.min(64)),
+                critical_run: 0,
+                interactive_run: 0,
             }),
             max_per_lane: cap,
         }
@@ -422,19 +469,9 @@ impl<T> PriorityRequestQueue<T> {
         Ok(())
     }
 
-    /// Pops the highest-priority non-canceled, non-expired item.
+    /// Pops one live item, accounting only successful dequeues toward burst limits.
     pub fn pop(&self) -> Option<PrioritizedItem<T>> {
-        let mut guard = self.inner.lock().ok()?;
-        let lanes = &mut *guard;
-        let now = Instant::now();
-        for lane in [&mut lanes.critical, &mut lanes.high, &mut lanes.background] {
-            while let Some(item) = lane.pop_front() {
-                if !item.token.is_cancelled() && item.deadline > now {
-                    return Some(item);
-                }
-            }
-        }
-        None
+        self.inner.lock().ok()?.pop_live(Instant::now())
     }
 
     pub fn remove(&self, id: u64) -> bool {
@@ -470,12 +507,8 @@ impl<T> PriorityRequestQueue<T> {
         let lanes = &mut *guard;
         let now = Instant::now();
         let mut out = Vec::new();
-        for lane in [&mut lanes.critical, &mut lanes.high, &mut lanes.background] {
-            while let Some(item) = lane.pop_front() {
-                if !item.token.is_cancelled() && item.deadline > now {
-                    out.push(item);
-                }
-            }
+        while let Some(item) = lanes.pop_live(now) {
+            out.push(item);
         }
         out
     }
@@ -671,6 +704,61 @@ mod tests {
         assert_eq!(queue.pop().unwrap().payload, "high-1");
         assert_eq!(queue.pop().unwrap().payload, "bg-1");
         assert!(queue.pop().is_none());
+    }
+
+    #[test]
+    fn priority_queue_bounds_starvation_and_preserves_lane_fifo() {
+        let queue = PriorityRequestQueue::new(16);
+        let item = |priority, id| PrioritizedItem {
+            id,
+            priority,
+            deadline: Instant::now() + Duration::from_secs(10),
+            token: CancelToken::new(),
+            payload: (),
+        };
+        let mut next = [0_u64; 3];
+        for priority in [TaskPriority::Critical, TaskPriority::High, TaskPriority::Background] {
+            for id in 0..2 {
+                queue.push(item(priority, id)).unwrap();
+            }
+        }
+        for i in 1..=90 {
+            let got = queue.pop().unwrap();
+            let lane = got.priority as usize;
+            assert_eq!(got.id, next[lane]);
+            next[lane] += 1;
+            queue.push(item(got.priority, got.id + 2)).unwrap();
+            assert!(next[TaskPriority::High as usize] >= i / 6);
+            assert!(next[TaskPriority::Background as usize] >= i / 9);
+        }
+        assert!(next[0] > next[1] && next[1] > next[2]);
+    }
+
+    #[test]
+    fn cancelled_and_expired_items_do_not_count_toward_bursts() {
+        let queue = PriorityRequestQueue::new(8);
+        let item = |priority, id| PrioritizedItem {
+            id,
+            priority,
+            deadline: Instant::now() + Duration::from_secs(10),
+            token: CancelToken::new(),
+            payload: (),
+        };
+        queue.push(item(TaskPriority::Background, 90)).unwrap();
+        for id in 0..8 {
+            let mut dead = item(TaskPriority::High, id);
+            if id % 2 == 0 { dead.deadline = Instant::now(); }
+            let token = dead.token.clone();
+            queue.push(dead).unwrap();
+            if id % 2 != 0 { token.cancel(); }
+        }
+        for id in 10..18 {
+            queue.push(item(TaskPriority::High, id)).unwrap();
+        }
+        queue.push(item(TaskPriority::Critical, 80)).unwrap();
+        let ids: Vec<_> = queue.sweep_and_drain_live().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec![80, 10, 11, 12, 13, 14, 15, 16, 90, 17]);
+        assert!(queue.is_empty());
     }
 
     #[tokio::test]

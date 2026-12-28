@@ -92,15 +92,20 @@ object Prefs {
 }
 object RustFontController { const val FONT_DEFAULT=0; const val FONT_UNBOUNDED=6 }
 object CherrygramAppearanceConfig {
+ const val UI_STYLE_DEFAULT = 0
+ const val UI_STYLE_MIUIX = 1
+ const val UI_STYLE_AIOS = 2
+ const val UI_STYLE_MATERIAL3 = 3
  val sharedPreferences = Prefs
  var uiStyle = 2
 ''' + font_getter + r'''
 }
 object InterfaceStyle {
- var current=2
+ var active=2
+ fun current() = active
  fun normalize(id: Int) = if(id == 1 || id == 3) id else 2
- fun changed() { current = CherrygramAppearanceConfig.uiStyle }
- fun isModern() = current == 1 || current == 3
+ fun changed() { active = CherrygramAppearanceConfig.uiStyle }
+ fun isModern() = active == 1 || active == 3
 }
 object AndroidUtilities {
  var clears=0
@@ -120,6 +125,7 @@ object Theme {
  fun resolveTargetThemeForDark(dark: Boolean) = Info()
  fun applyTheme(info: Info, save: Boolean, dark: Boolean) {}
  fun isCurrentThemeNight() = false
+ fun isCurrentThemeDark() = false
 }
 object RustThemeController {
  var fixedPolarity = -1
@@ -135,18 +141,17 @@ fun main() {
  val warm = face()
  check(warm === face()) { "real native cache was not warmed" }
  RustThemeController.applyUiStyle(1, null)
- check(CherrygramAppearanceConfig.customFont == 0 && face().name == "native")
- check(face() !== warm && Theme.commonTypeface === face())
- check(AndroidUtilities.clears == 1 && Theme.reloads == 1 && Prefs.writes == 0)
+ check(CherrygramAppearanceConfig.customFont == 6 && face().name == "custom-6")
+ check(face() === warm && Theme.commonTypeface === null)
+ check(AndroidUtilities.clears == 0 && Theme.reloads == 0 && Prefs.writes == 0)
  RustThemeController.applyUiStyle(2, null)
  check(CherrygramAppearanceConfig.customFont == 6 && face().name == "custom-6")
- check(AndroidUtilities.clears == 2 && Theme.reloads == 2 && Prefs.writes == 0)
- println("PASS absent font: real warmed native cache AIOS Unbounded -> MIUIX native -> AIOS Unbounded; text resources refreshed; no font-pref writes")
- // Material has the same effective default as MIUIX: only the initial change refreshes.
+ check(AndroidUtilities.clears == 0 && Theme.reloads == 0 && Prefs.writes == 0)
+ println("PASS absent font: default Unbounded preserved across AIOS <-> MIUIX with no cache churn; no font-pref writes")
  RustThemeController.applyUiStyle(3, null)
  val native = face()
  RustThemeController.applyUiStyle(1, null)
- check(face() === native && AndroidUtilities.clears == 3 && Theme.reloads == 3)
+ check(face() === native && AndroidUtilities.clears == 0 && Theme.reloads == 0)
  println("PASS MIUIX <-> Material unchanged effective default preserves cache")
  for(font in listOf(0, 6, 7)) {
   CherrygramAppearanceConfig.customFont = font

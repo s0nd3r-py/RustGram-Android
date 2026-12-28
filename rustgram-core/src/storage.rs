@@ -90,16 +90,40 @@ enum WriteOp {
     Shutdown,
 }
 
+// A stale Arc<AccountStorage> must not keep SQLite connections or its thread alive.
+// Each operation pins these handles until it has enqueued its final write or read its data.
+struct DbHandles {
+    readers: Vec<Mutex<Connection>>,
+    writer: Option<thread::JoinHandle<RustResult<()>>>,
+}
+
+impl DbHandles {
+    fn close(&mut self, tx: &mpsc::SyncSender<WriteOp>) -> RustResult<()> {
+        let Some(writer) = self.writer.take() else {
+            return Ok(());
+        };
+        self.readers.clear();
+        // The exclusive lifecycle guard excludes new sends. Shutdown is a FIFO barrier
+        // even with a full channel. No writer code acquires the lifecycle guard.
+        let sent = tx.send(WriteOp::Shutdown);
+        writer.join().map_err(|_| RustGramError::Storage {
+            reason: "Storage writer terminated unexpectedly".into(),
+        })??;
+        sent.map_err(|_| RustGramError::Storage {
+            reason: "Storage writer channel closed before shutdown".into(),
+        })
+    }
+}
+
 pub struct AccountStorage {
     account: i32,
-    active: RwLock<bool>,
+    active: RwLock<DbHandles>,
     writer_failed: Arc<AtomicBool>,
     dialogs_l1: DashMap<i64, CachedDialog>,
     messages_l1: Cache<i64, Arc<RwLock<VecDeque<CachedMessage>>>>,
     users_l1: Cache<i64, Vec<u8>>,
     user_status_l1: DashMap<i64, i32>,
     chats_l1: Cache<i64, Vec<u8>>,
-    readers: Vec<Arc<Mutex<Connection>>>,
     reader_rr: AtomicUsize,
     writer_tx: mpsc::SyncSender<WriteOp>,
     l1_hits: Arc<AtomicUsize>,
@@ -353,7 +377,7 @@ impl AccountStorage {
                  PRAGMA temp_store = MEMORY;
                  PRAGMA busy_timeout = 5000;",
             );
-            readers.push(Arc::new(Mutex::new(conn)));
+            readers.push(Mutex::new(conn));
         }
 
         let dialogs_l1 = DashMap::with_capacity(512);
@@ -381,7 +405,7 @@ impl AccountStorage {
         let writer_failed = Arc::new(AtomicBool::new(false));
         let failed = Arc::clone(&writer_failed);
         let thread_name = format!("rustgram-db-writer-{}", account);
-        thread::Builder::new()
+        let writer = thread::Builder::new()
             .name(thread_name)
             .spawn(move || {
                 let mut first_error: Option<String> = None;
@@ -409,6 +433,7 @@ impl AccountStorage {
                         first_error.get_or_insert_with(|| error.to_string());
                     }
                 }
+                first_error.map_or(Ok(()), |reason| Err(RustGramError::Storage { reason }))
             })
             .map_err(|e| RustGramError::Storage {
                 reason: e.to_string(),
@@ -416,14 +441,13 @@ impl AccountStorage {
 
         Ok(Self {
             account,
-            active: RwLock::new(true),
+            active: RwLock::new(DbHandles { readers, writer: Some(writer) }),
             writer_failed,
             dialogs_l1,
             messages_l1: Cache::builder().max_capacity(256).build(),
             users_l1: Cache::builder().max_capacity(8192).build(),
             user_status_l1: DashMap::with_capacity(2048),
             chats_l1: Cache::builder().max_capacity(4096).build(),
-            readers,
             reader_rr: AtomicUsize::new(0),
             writer_tx,
             l1_hits: Arc::new(AtomicUsize::new(0)),
@@ -431,11 +455,11 @@ impl AccountStorage {
         })
     }
 
-    fn require_active(&self) -> RustResult<RwLockReadGuard<'_, bool>> {
+    fn require_active(&self) -> RustResult<RwLockReadGuard<'_, DbHandles>> {
         let guard = self.active.read().map_err(|_| RustGramError::Storage {
             reason: "Storage lifecycle lock poisoned".into(),
         })?;
-        if !*guard {
+        if guard.writer.is_none() {
             return Err(RustGramError::Storage {
                 reason: "Storage generation retired".into(),
             });
@@ -465,15 +489,17 @@ impl AccountStorage {
         let mut guard = self.active.write().map_err(|_| RustGramError::Storage {
             reason: "Storage lifecycle lock poisoned".into(),
         })?;
-        *guard = false;
-        let result = self.flush_writer();
+        let result = guard.close(&self.writer_tx);
+        if result.is_err() {
+            self.writer_failed.store(true, Ordering::Release);
+        }
         self.invalidate_l1();
         result
     }
 
-    fn next_reader(&self) -> &Arc<Mutex<Connection>> {
-        let idx = self.reader_rr.fetch_add(1, Ordering::Relaxed) % self.readers.len();
-        &self.readers[idx]
+    fn next_reader<'a>(&self, handles: &'a DbHandles) -> &'a Mutex<Connection> {
+        let idx = self.reader_rr.fetch_add(1, Ordering::Relaxed) % handles.readers.len();
+        &handles.readers[idx]
     }
 
     pub fn put_dialog(&self, dialog: CachedDialog) -> RustResult<()> {
@@ -510,11 +536,11 @@ impl AccountStorage {
             return Ok(items);
         }
 
-        let reader = self.next_reader();
+        let reader = self.next_reader(&_active);
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT dialog_id, date, unread_count, top_message, raw FROM dialogs_cache
              ORDER BY date DESC LIMIT ?1 OFFSET ?2",
         )?;
@@ -527,7 +553,7 @@ impl AccountStorage {
                 raw_tl: row.get(4)?,
             })
         })?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(limit.clamp(0, 256) as usize);
         for item in rows {
             let d = item?;
             self.dialogs_l1.insert(d.dialog_id, d.clone());
@@ -580,12 +606,12 @@ impl AccountStorage {
             }
         }
 
-        let reader = self.next_reader();
+        let reader = self.next_reader(&_active);
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
         let effective_max = if max_id <= 0 { i32::MAX } else { max_id };
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT m.dialog_id, m.message_id, m.date, m.flags, COALESCE(f.text, ''), m.raw
              FROM messages_cache m
              LEFT JOIN messages_fts f ON f.dialog_id = m.dialog_id AND f.message_id = m.message_id
@@ -602,7 +628,7 @@ impl AccountStorage {
                 raw_tl: row.get(5)?,
             })
         })?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(limit.clamp(0, 256) as usize);
         for row in rows {
             out.push(row?);
         }
@@ -678,11 +704,11 @@ impl AccountStorage {
             self.l1_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(Some(raw));
         }
-        let reader = self.next_reader();
+        let reader = self.next_reader(&_active);
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
-        let mut stmt = conn.prepare("SELECT raw FROM users_cache WHERE user_id = ?1")?;
+        let mut stmt = conn.prepare_cached("SELECT raw FROM users_cache WHERE user_id = ?1")?;
         let mut rows = stmt.query(params![user_id])?;
         if let Some(row) = rows.next()? {
             let raw: Vec<u8> = row.get(0)?;
@@ -709,11 +735,11 @@ impl AccountStorage {
             self.l1_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(Some(raw));
         }
-        let reader = self.next_reader();
+        let reader = self.next_reader(&_active);
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
-        let mut stmt = conn.prepare("SELECT raw FROM chats_cache WHERE chat_id = ?1")?;
+        let mut stmt = conn.prepare_cached("SELECT raw FROM chats_cache WHERE chat_id = ?1")?;
         let mut rows = stmt.query(params![chat_id])?;
         if let Some(row) = rows.next()? {
             let raw: Vec<u8> = row.get(0)?;
@@ -775,7 +801,7 @@ impl AccountStorage {
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
-        let reader = self.next_reader();
+        let reader = self.next_reader(&_active);
         let conn = reader.lock().map_err(|_| RustGramError::Storage {
             reason: "Reader mutex poisoned".to_string(),
         })?;
@@ -904,7 +930,8 @@ impl AccountStorage {
 
 impl Drop for AccountStorage {
     fn drop(&mut self) {
-        let _ = self.writer_tx.try_send(WriteOp::Shutdown);
+        let handles = self.active.get_mut().unwrap_or_else(|e| e.into_inner());
+        let _ = handles.close(&self.writer_tx);
     }
 }
 
@@ -1091,6 +1118,28 @@ mod persistence_tests {
             .unwrap()
             .is_empty());
         other.retire().unwrap();
+    }
+
+    #[test]
+    fn retire_closes_sqlite_even_if_the_old_handle_is_retained() {
+        let fixture = Fixture::new();
+        let storage = AccountStorage::open(32008, &fixture.path()).unwrap();
+        let retained = Arc::new(storage);
+        for id in 1..=256 {
+            retained.put_dialog(dialog(id)).unwrap();
+        }
+        retained.retire().unwrap();
+        {
+            let handles = retained.active.read().unwrap();
+            assert!(handles.writer.is_none());
+            assert!(handles.readers.is_empty());
+        }
+        assert!(retained.put_dialog(dialog(257)).is_err());
+        let db = Connection::open(fixture.path()).unwrap();
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM dialogs_cache", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 256);
+        drop(db);
+        std::fs::remove_file(fixture.path()).unwrap();
     }
 
     #[test]

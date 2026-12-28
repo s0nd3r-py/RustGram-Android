@@ -208,6 +208,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private View navigationBar;
     private View actionBarFadeView;
     private me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer rustBannerRenderer;
+    private me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView bannerParticlesView;
 
     private int versionViewPressCount = 0;
 
@@ -223,6 +224,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public boolean onFragmentCreate() {
+        me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.prepareAccount(currentAccount);
+        me.s0nd3r.rustgram.presence.RustPresenceSync.restoreOwnCosmeticsAsync(currentAccount);
+        if (me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.isEnabled()) {
+            me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.fetchCatalogAsync(catalog -> kotlin.Unit.INSTANCE);
+        }
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -294,7 +301,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final boolean scrolled = Float.isNaN(lastTop) || Math.abs(currentTop - lastTop) > 0.25f || currentScroll != lastScrollOffset;
                 lastTop = currentTop;
                 lastScrollOffset = currentScroll;
-                final boolean contentChanged = scrolled || (listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating()));
+                final boolean contentChanged = scrolled;
                 // Refresh the glass backdrop before drawing children to avoid a 1-frame stale strip during fast scroll.
                 if (contentChanged || (rustBannerRenderer != null && rustBannerRenderer.getNeedsAnimationFrame())) {
                     glassEngine.invalidate();
@@ -388,19 +395,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 if (rustBannerRenderer == null) return;
                 final float headerHeight = SettingsActivity.this.top();
                 final int bannerH = Math.round(getY() + headerHeight);
-                final boolean visible = headerHeight > 0 && bannerH > 0 && rustBannerRenderer.getBannerVisible()
-                        && !searchItem.isSearchFieldVisible2();
+                final View first = getChildCount() > 0 ? getChildAt(0) : null;
+                final boolean visible = headerHeight > 0 && bannerH > 0 && bannerH <= getHeight()
+                        && first != null && getChildAdapterPosition(first) == 0
+                        && rustBannerRenderer.getBannerVisible() && !searchItem.isSearchFieldVisible2();
                 rustBannerRenderer.setDrawingVisible(visible);
                 if (visible) {
                     // The list extends above the viewport to provide overscan for the glass effect.
-                    final View first = getChildCount() > 0 ? getChildAt(0) : null;
-                    if (first != null && getChildAdapterPosition(first) == 0 && bannerH <= getHeight()) {
-                        canvas.save();
-                        canvas.translate(0, -getY());
-                        rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
-                        canvas.restore();
-                    }
+                    canvas.save();
+                    canvas.translate(0, -getY());
+                    rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
+                    canvas.restore();
                 }
+                bannerContentHeight = visible ? rustBannerRenderer.getContentHeight() : 0;
+                if (bannerParticlesView != null) bannerParticlesView.setBannerHeight(bannerContentHeight);
+                updateBannerStatusBar();
             }
         };
         listView.setCaptureSectionsDecoratorAllowed(true);
@@ -553,9 +562,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView = new TextView(context);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
         titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine();
+        titleView.setMaxLines(1);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
+        titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(this, () -> {
+            updateProfileStyle();
+            return kotlin.Unit.INSTANCE;
+        }));
+        bannerParticlesView = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
+        bannerParticlesView.setBannerHeight(0);
+        topView.addView(bannerParticlesView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 196, Gravity.TOP | Gravity.FILL_HORIZONTAL));
+        topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
         subtitleView.setGravity(Gravity.CENTER);
@@ -605,8 +621,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (!material) {
                 actionBarFadeView.setBackground(glassFade);
             }
-            titleView.setTypeface(material ? SettingsTypography.title() : AndroidUtilities.bold());
-            subtitleView.setTypeface(material ? SettingsTypography.body() : originalSubtitleFont);
+            titleView.setTypeface(material ? SettingsTypography.title() : (me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull() != null ? me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull() : AndroidUtilities.bold()));
+            Typeface customSub = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+            subtitleView.setTypeface(material ? SettingsTypography.body() : (customSub != null ? customSub : originalSubtitleFont));
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? MaterialExpressiveTokens.BODY_MEDIUM : 13);
             if (material) {
                 // onPrimary for the camera's featuredStickers_addButton fill.
@@ -636,9 +653,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         super.onFragmentDestroy();
+        if (listView != null) listView.removeCallbacks(refreshStatusBar);
         if (rustBannerRenderer != null) {
             rustBannerRenderer.release();
+        }
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setPaused(true);
         }
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -648,6 +670,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.rustGramCosmeticsUpdated) {
+            java.util.Set<?> ids = (java.util.Set<?>) args[0];
+            if (ids.contains(getUserConfig().getClientUserId())) {
+                if (titleView != null) updateProfileStyle();
+                if (avatarView != null) avatarView.invalidate();
+            }
+            if (listView != null && listView.adapter != null) {
+                listView.adapter.update(true);
+            }
+            return;
+        }
         if (id == NotificationCenter.starBalanceUpdated) {
             setInfo();
             if (listView != null) {
@@ -677,19 +710,28 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         avatarDrawable.setInfo(user);
         avatarView.setForUserOrChat(user, avatarDrawable, true);
-        titleView.setText(UserObject.getUserName(user));
+        CharSequence name = UserObject.getUserName(user);
+        if (!TextUtils.equals(titleView.getText(), name)) titleView.setText(name);
+        updateProfileStyle();
         final StringBuilder sb = new StringBuilder();
-        if (hidePhoneNumber) {
-            sb.append(getChatsPasswordHelper().replaceStringToSpoilers(
-                    PhoneFormat.getInstance().format("+ " + user.phone),
-                    true
-            ));
-        } else {
-            sb.append(PhoneFormat.getInstance().format("+" + user.phone));
-        }
         final String username = UserObject.getPublicUsername(user);
-        if (username != null) {
-            sb.append(" • @").append(username);
+        if (user.bot) {
+            if (username != null) {
+                sb.append("@").append(username).append(" • ");
+            }
+            sb.append(LocaleController.getString(R.string.Bot));
+        } else {
+            if (hidePhoneNumber) {
+                sb.append(getChatsPasswordHelper().replaceStringToSpoilers(
+                        PhoneFormat.getInstance().format("+ " + user.phone),
+                        true
+                ));
+            } else {
+                sb.append(PhoneFormat.getInstance().format("+" + user.phone));
+            }
+            if (username != null) {
+                sb.append(" • @").append(username);
+            }
         }
         subtitleView.setText(sb);
 
@@ -702,15 +744,30 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private int materialBarSurface;
     private int materialScrolledSurface;
 
+    private void updateProfileStyle() {
+        me.s0nd3r.rustgram.cosmetics.UserCosmetics selfCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getSelfCosmetics(currentAccount);
+        Typeface customBold = me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull();
+        Typeface fallbackBold = InterfaceStyle.isMaterial() ? SettingsTypography.title()
+                : (customBold != null ? customBold : AndroidUtilities.bold());
+        me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.applyToTextView(
+                titleView,
+                selfCosmetics,
+                getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
+                fallbackBold
+        );
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setEffect(selfCosmetics.getBannerEffect());
+        }
+    }
+
     public void updateColors() {
-        // The lower part of the banner fades to the current settings surface behind both labels.
-        titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        updateProfileStyle();
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
         if (InterfaceStyle.isMaterial() && actionBarFadeView != null) {
             materialBarSurface = getThemedColor(Theme.key_windowBackgroundGray);
             materialScrolledSurface = ProfileSurface.materialContainer();
-            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
+            applyMaterialBarColor(ColorUtils.blendARGB(
                     materialBarSurface, materialScrolledSurface, materialBarFactor));
         }
 
@@ -721,6 +778,29 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         listView.invalidate();
+    }
+
+    private int bannerContentHeight;
+    private Boolean bannerLightStatusBar;
+    private final Runnable refreshStatusBar = () -> NotificationCenter.getGlobalInstance()
+            .postNotificationName(NotificationCenter.needCheckSystemBarColors, true);
+
+    private void updateBannerStatusBar() {
+        final boolean overBanner = rustBannerRenderer != null && materialBarFactor < 0.5f
+                && bannerContentHeight > AndroidUtilities.statusBarHeight + dp(16);
+        final Boolean next = overBanner ? Boolean.valueOf(rustBannerRenderer.getUseDarkStatusBarIcons()) : null;
+        if (next == bannerLightStatusBar) return;
+        bannerLightStatusBar = next;
+        // Avoid changing the window in the middle of the list's draw pass.
+        if (listView != null) {
+            listView.removeCallbacks(refreshStatusBar);
+            listView.postOnAnimation(refreshStatusBar);
+        }
+    }
+
+    @Override
+    public boolean isLightStatusBar() {
+        return bannerLightStatusBar != null ? bannerLightStatusBar : super.isLightStatusBar();
     }
 
     private boolean actionBarVisible;
@@ -790,6 +870,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             rustBannerRenderer.bindSelf(currentAccount, listView, false, this::updateColors);
             updateColors();
         }
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setPaused(false);
+        }
         telegramSettingsHelper.updateOtherItem();
     }
 
@@ -799,16 +882,33 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (rustBannerRenderer != null) {
             rustBannerRenderer.setActive(false);
         }
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setPaused(true);
+        }
+    }
+
+    private GradientDrawable materialBarBg;
+    private void applyMaterialBarColor(int color) {
+        if (materialBarBg == null) {
+            float r = dp(22);
+            materialBarBg = new GradientDrawable();
+            materialBarBg.setCornerRadii(new float[]{0f, 0f, 0f, 0f, r, r, r, r});
+        }
+        materialBarBg.setColor(color);
+        if (actionBarFadeView.getBackground() != materialBarBg) {
+            actionBarFadeView.setBackground(materialBarBg);
+        }
     }
 
     private void setActionBarVisibilityFactor(float factor) {
         materialBarFactor = factor;
+        updateBannerStatusBar();
         if (simpleActionBar != null) {
             simpleActionBar.setTitlesAlpha(factor);
         }
         if (actionBarFadeView != null) {
             if (InterfaceStyle.isMaterial()) {
-                actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
+                applyMaterialBarColor(ColorUtils.blendARGB(
                         materialBarSurface, materialScrolledSurface, factor));
             }
             actionBarFadeView.setAlpha(factor);
@@ -899,7 +999,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void updateActionBarFadeHeight(int insetTop) {
         if (actionBarFadeView == null) return;
-        int height = insetTop + ActionBar.getCurrentActionBarHeight();
+        int height = insetTop + ActionBar.getCurrentActionBarHeight() + (InterfaceStyle.isMaterial() ? 0 : dp(24));
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;
@@ -1404,7 +1504,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             avatarDrawable.setInfo(account, user);
             avatarView.getImageReceiver().setCurrentAccount(account);
             avatarView.setForUserOrChat(user, avatarDrawable);
-            textView.setText(UserObject.getUserName(user));
+            CharSequence accountName = UserObject.getUserName(user);
+            if (user != null) {
+                me.s0nd3r.rustgram.cosmetics.UserCosmetics accountCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(user.id, account);
+                if (accountCosmetics != null) {
+                    accountName = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
+                            accountName, accountCosmetics, textView.getPaint(), Integer.MAX_VALUE);
+                }
+            }
+            textView.setText(accountName);
 
             botDrawable.setCurrentAccount(account);
             emojiStatusDrawable.setCurrentAccount(account);
@@ -1732,7 +1840,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 // distributing space. Compose list items require a finite width on every pass.
                 setBaselineAligned(!styled);
                 styledRow.bind(styled, titleView.getText(), subtitleView.getText(),
-                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE);
+                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE
+                                && starsBadgeView.getVisibility() != VISIBLE && counterView.getVisibility() != VISIBLE);
             }
         }
 
@@ -1814,7 +1923,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final int flags = item.intValue;
 
                 SettingCell cell = (SettingCell) view;
-                cell.ordinaryRow = item.object == null && item.enabled;
+                cell.ordinaryRow = (item.object == null || "gifts".equals(item.object)) && item.enabled;
                 cell.set(
                     iconColorTop, iconColorBottom, item.iconResId,
                     item.text,
@@ -1842,6 +1951,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
                 cell.setCanShowNotifications(isRunnable || isArchive || isGifts);
                 cell.checkNotifications(isArchive, isGifts);
+                if (cell.ordinaryRow || cell.styledRow != null) cell.updateRowStyle();
             }
 
             public static UItem of(int id, int iconColorTop, int iconColorBottom, int icon, CharSequence title) {
