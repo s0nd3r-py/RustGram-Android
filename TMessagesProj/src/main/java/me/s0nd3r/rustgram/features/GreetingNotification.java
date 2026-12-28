@@ -69,6 +69,7 @@ public final class GreetingNotification {
     }
 
     public static void show(Context context) {
+        if (context == null) return;
         try {
             if (!isEnabled(context)) {
                 cancel(context);

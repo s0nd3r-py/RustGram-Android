@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[2]
 production = root / "TMessagesProj/src/main/java/me/s0nd3r/rustgram/features/GreetingNotification.java"
 sources = {
     "android/Manifest.java": "package android; public final class Manifest { public static final class permission { public static final String POST_NOTIFICATIONS = \"android.permission.POST_NOTIFICATIONS\"; } }",
-    "android/os/Build.java": "package android.os; public final class Build { public static final class VERSION { public static int SDK_INT = 34; } public static final class VERSION_CODES { public static final int O = 26; } }",
+    "android/os/Build.java": "package android.os; public final class Build { public static final class VERSION { public static int SDK_INT = 34; } public static final class VERSION_CODES { public static final int M = 23; public static final int O = 26; } }",
     "android/content/pm/PackageManager.java": "package android.content.pm; public final class PackageManager { public static final int PERMISSION_GRANTED = 0; }",
     "android/content/Intent.java": "package android.content; public class Intent { public static final int FLAG_ACTIVITY_CLEAR_TOP = 1, FLAG_ACTIVITY_SINGLE_TOP = 2; public static final String ACTION_BOOT_COMPLETED = \"android.intent.action.BOOT_COMPLETED\"; private String action; public Intent(Context context, Class<?> activity) {} public Intent addFlags(int flags) { return this; } public Intent setAction(String value) { action = value; return this; } public String getAction() { return action; } }",
     "android/content/BroadcastReceiver.java": "package android.content; public abstract class BroadcastReceiver { public abstract void onReceive(Context context, Intent intent); }",
@@ -69,14 +69,17 @@ public class NotificationManager {
 }
 """,
     "android/app/PendingIntent.java": "package android.app; public class PendingIntent { public static final int FLAG_IMMUTABLE = 1, FLAG_UPDATE_CURRENT = 2; public static PendingIntent getActivity(android.content.Context context, int id, android.content.Intent intent, int flags) { return new PendingIntent(); } public static PendingIntent getBroadcast(android.content.Context context, int id, android.content.Intent intent, int flags) { return new PendingIntent(); } }",
+    "androidx/core/graphics/drawable/IconCompat.java": "package androidx.core.graphics.drawable; public class IconCompat { public final int id; public IconCompat(int id) { this.id = id; } }",
     "androidx/core/app/NotificationCompat.java": """
 package androidx.core.app;
+import androidx.core.graphics.drawable.IconCompat;
 public final class NotificationCompat {
     public static final int PRIORITY_LOW = -1;
     public static class Builder {
         private final android.app.Notification notification = new android.app.Notification();
         public Builder(android.content.Context context, String channel) {}
         public Builder setSmallIcon(int value) { notification.icon = value; return this; }
+        public Builder setSmallIcon(IconCompat value) { notification.icon = value != null ? value.id : 0; return this; }
         public Builder setContentText(CharSequence value) { notification.text = value.toString(); return this; }
         public Builder setContentIntent(android.app.PendingIntent value) { return this; }
         public Builder setDeleteIntent(android.app.PendingIntent value) { notification.deleteIntent = value; return this; }
@@ -94,7 +97,7 @@ public final class NotificationCompat {
     "org/telegram/messenger/AndroidUtilities.java": "package org.telegram.messenger; public final class AndroidUtilities { public static void runOnUIThread(Runnable task) { task.run(); } }",
     "org/telegram/messenger/SharedConfig.java": "package org.telegram.messenger; public final class SharedConfig { public static String passcodeHash = \"\"; public static boolean appLocked; public static void loadConfig() {} public static void saveConfig() {} }",
     "org/telegram/messenger/ApplicationLoader.java": "package org.telegram.messenger; public final class ApplicationLoader { public static void startPushService() {} }",
-    "uz/unnarsx/cherrygram/core/helpers/CGResourcesHelper.java": "package uz.unnarsx.cherrygram.core.helpers; public final class CGResourcesHelper { public static int getProperNotificationIcon() { return 7; } }",
+    "uz/unnarsx/cherrygram/core/helpers/CGResourcesHelper.java": "package uz.unnarsx.cherrygram.core.helpers; import androidx.core.graphics.drawable.IconCompat; public final class CGResourcesHelper { public static int getProperNotificationIcon() { return 7; } public static IconCompat getNotificationSmallIcon() { return new IconCompat(7); } }",
     "GreetingNotificationTest.java": """
 import android.Manifest;
 import android.app.*;

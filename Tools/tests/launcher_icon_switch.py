@@ -193,7 +193,14 @@ harness = '''
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
-    test = Path(directory) / 'LauncherIconController.java'
+    tmp = Path(directory)
+    helper = tmp / 'uz/unnarsx/cherrygram/core/helpers/CGResourcesHelper.java'
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    helper.write_text('package uz.unnarsx.cherrygram.core.helpers; public final class CGResourcesHelper { public static int invalidations; public static void invalidateNotificationIcons() { invalidations++; } }\n')
+    test = tmp / 'LauncherIconController.java'
     names = ','.join(f'"{name}"' for name in aliases)
     test.write_text('import java.util.*;\n' + controller + harness.replace('MANIFEST_NAMES', names))
-    subprocess.run(['java', '-ea', str(test)], check=True)
+    classes = tmp / 'classes'
+    classes.mkdir()
+    subprocess.run(['javac', '-d', str(classes), str(helper), str(test)], check=True)
+    subprocess.run(['java', '-ea', '-cp', str(classes), 'LauncherIconController'], check=True)
