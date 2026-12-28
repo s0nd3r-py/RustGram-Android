@@ -39,9 +39,13 @@ public class RingtoneUploader implements NotificationCenter.NotificationCenterDe
                 TL_account.uploadRingtone req = new TL_account.uploadRingtone();
                 req.file = file;
                 req.file_name = file.name;
-                req.mime_type = FileLoader.getFileExtension(new File(file.name));
-                if ("ogg".equals(req.mime_type)) {
+                String ext = FileLoader.getFileExtension(new File(file.name));
+                if ("ogg".equalsIgnoreCase(ext)) {
                     req.mime_type = "audio/ogg";
+                } else if ("m4a".equalsIgnoreCase(ext) || "mp4".equalsIgnoreCase(ext)) {
+                    req.mime_type = "audio/mp4";
+                } else if ("wav".equalsIgnoreCase(ext)) {
+                    req.mime_type = "audio/wav";
                 } else {
                     req.mime_type = "audio/mpeg";
                 }

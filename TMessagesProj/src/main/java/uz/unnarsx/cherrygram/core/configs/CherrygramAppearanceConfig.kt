@@ -461,6 +461,22 @@ object CherrygramAppearanceConfig {
     var customFont: Int
         get() = sharedPreferences.getInt("RG_CustomFont_v3", RustFontController.FONT_UNBOUNDED)
         set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v3", value).apply()
+    var switchColorPreset: Int
+        get() = sharedPreferences.getInt("RG_SwitchColor_v1", 0)
+        set(value) = sharedPreferences.edit().putInt("RG_SwitchColor_v1", value).apply()
+
+    fun resolveSwitchColor(themeAccent: Int, dark: Boolean): Int = when (switchColorPreset) {
+        1 -> 0xFF2196F3.toInt() // Blue
+        2 -> 0xFF34C759.toInt() // Green
+        3 -> 0xFFF48444.toInt() // Orange
+        4 -> 0xFFAF52DE.toInt() // Purple
+        5 -> 0xFFFF3B30.toInt() // Red
+        6 -> 0xFFFF2D55.toInt() // Pink
+        7 -> 0xFF00C7BE.toInt() // Teal
+        8 -> if (dark) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt() // Monochrome
+        else -> themeAccent
+    }
+
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
     @Volatile
     var avatarShape = sharedPreferences.getInt("RG_AvatarShape_v2", 2)

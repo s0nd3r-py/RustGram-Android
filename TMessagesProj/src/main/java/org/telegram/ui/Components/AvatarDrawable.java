@@ -693,6 +693,7 @@ public class AvatarDrawable extends Drawable {
 
         if (avatarType == AVATAR_TYPE_ARCHIVED) {
             if (archivedAvatarProgress != 0) {
+                backgroundPaint.setShader(null);
                 backgroundPaint.setColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_avatar_backgroundArchived), alpha));
                 me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f * archivedAvatarProgress, backgroundPaint);
                 if (Theme.dialogs_archiveAvatarDrawableRecolored) {

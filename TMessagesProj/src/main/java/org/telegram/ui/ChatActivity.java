@@ -3334,6 +3334,9 @@ public class ChatActivity extends BaseFragment implements
             if (userFull != null && userFull.theme != null) {
                 ChatThemeController.getInstance(currentAccount).putThemeIfNeeded(userFull.theme);
             }
+            if (currentUser.id > 0 && !currentUser.bot && !currentUser.deleted) {
+                me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.requestUsersBatch(java.util.Collections.singletonList(currentUser.id));
+            }
         }
 
 
@@ -3342,6 +3345,7 @@ public class ChatActivity extends BaseFragment implements
         if (themeDelegate.isThemeChangeAvailable(false)) {
             observersGroup.addGlobal(NotificationCenter.needSetDayNightTheme);
         }
+        observersGroup.addGlobal(NotificationCenter.rustGramCosmeticsUpdated);
 
         if (chatInvite != null) {
             int timeout = chatInvite.expires - getConnectionsManager().getCurrentTime();
@@ -17302,10 +17306,64 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private void archiveDisappearingMediaIfEnabled(MessageObject messageObject) {
+        if (!CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia() || messageObject == null || messageObject.messageOwner == null) {
+            return;
+        }
+        final int account = currentAccount;
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(account);
+        final long dialogId = dialog_id;
+        final int msgId = messageObject.getId();
+        final long senderId = messageObject.getFromChatId();
+        final int msgDate = messageObject.messageOwner.date;
+        final String attachPath = messageObject.messageOwner.attachPath;
+        final TLRPC.Message owner = messageObject.messageOwner;
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                if (!me.s0nd3r.rustgram.core.RustEventDispatcher.isStorageGenerationCurrent(account, storageGeneration)) {
+                    return;
+                }
+                java.io.File src = !TextUtils.isEmpty(attachPath) ? new java.io.File(attachPath) : null;
+                if (src == null || !src.isFile()) {
+                    src = FileLoader.getInstance(account).getPathToMessage(owner);
+                }
+                if (src == null || !src.isFile() || src.length() == 0 || src.length() > 64L * 1024L * 1024L) {
+                    return;
+                }
+                String name = src.getName();
+                int dot = name.lastIndexOf('.');
+                String ext = (dot >= 0 && name.length() - dot <= 8) ? name.substring(dot) : ".bin";
+                java.io.File vaultDir = new java.io.File(ApplicationLoader.getFilesDirFixed(), "rustgram_vault_media");
+                if (!vaultDir.exists() && !vaultDir.mkdirs()) {
+                    return;
+                }
+                java.io.File dest = new java.io.File(vaultDir, "a" + account + "_" + dialogId + "_" + msgId + ext);
+                if (!dest.exists()) {
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(src);
+                         java.io.FileOutputStream out = new java.io.FileOutputStream(dest)) {
+                        byte[] buf = new byte[16 * 1024];
+                        int n;
+                        long copied = 0;
+                        while ((n = in.read(buf)) > 0 && copied < 64L * 1024L * 1024L) {
+                            out.write(buf, 0, n);
+                            copied += n;
+                        }
+                    }
+                }
+                me.s0nd3r.rustgram.core.RustEventDispatcher.recordDeletedMessage(
+                        account, storageGeneration, dialogId, msgId, senderId, msgDate, dest.getAbsolutePath(), "view_once_saved"
+                );
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
     public Runnable sendSecretMessageRead(MessageObject messageObject, boolean readNow) {
         if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
             return null;
         }
+        archiveDisappearingMediaIfEnabled(messageObject);
         if (readNow) {
             final boolean delete = messageObject.messageOwner.ttl != 0x7FFFFFFF;
             final int ttl = messageObject.messageOwner.ttl == 0x7FFFFFFF ? 0 : messageObject.messageOwner.ttl;
@@ -17335,6 +17393,7 @@ public class ChatActivity extends BaseFragment implements
         if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.ttl != 0x7FFFFFFF) {
             return null;
         }
+        archiveDisappearingMediaIfEnabled(messageObject);
         final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
         messageObject.forceExpired = true;
         if (messageObject.isOutOwner() || !messageObject.isRoundOnce() && !messageObject.isVoiceOnce()) {
@@ -21745,7 +21804,7 @@ public class ChatActivity extends BaseFragment implements
                 }
             }*/ else {
                 final boolean spam = isSpamMarkedDialog();
-                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, spam, currentUser.verified, !spam && getMessagesController().isPremiumUser(currentUser), !spam && !titleEmojiStatusHidden && !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated);
+                avatarContainer.setTitleForUser(currentUser, AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, spam, currentUser.verified, !spam && getMessagesController().isPremiumUser(currentUser), !spam && !titleEmojiStatusHidden && !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated);
             }
         }
         setParentActivityTitle(avatarContainer.getTitleTextView().getText());
@@ -51169,6 +51228,19 @@ public class ChatActivity extends BaseFragment implements
     private void didReceivedNotificationCG(int id, int account, final Object... args) {
         if (id == NotificationCenter.cgUnreadCounterChanged) {
             updateIOSUnreadBadge();
+        } else if (id == NotificationCenter.rustGramCosmeticsUpdated) {
+            if (currentUser != null && args.length > 0 && args[0] instanceof java.util.Set<?>) {
+                java.util.Set<?> ids = (java.util.Set<?>) args[0];
+                if (ids.contains(currentUser.id)) {
+                    updateTitle(false);
+                    if (avatarContainer != null) {
+                        avatarContainer.invalidate();
+                    }
+                    if (actionBar != null) {
+                        actionBar.invalidate();
+                    }
+                }
+            }
         }
     }
 

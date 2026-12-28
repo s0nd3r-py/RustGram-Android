@@ -122,9 +122,20 @@ object RustAvatarShapeHelper {
         }
         // Offset the Path instead of calling canvas.translate(), because BitmapShader's
         // localMatrix already encodes view-space coordinates; translating canvas shifts the bitmap!
+        // Use clipPath + drawRect instead of drawPath to avoid HWUI/Skia black-fill glitches on
+        // concave custom shapes (cookie, clover, flower, heart, burst) with BitmapShader/ComposeShader.
         val cache = threadCache.get()!!
         val origin = obtainOriginPath(effectiveShape, rect.width(), rect.height(), cache)
-        drawAt(canvas, paint, cache, origin, rect.left, rect.top)
+        val clip = if (rect.left == 0f && rect.top == 0f) {
+            origin
+        } else {
+            origin.offset(rect.left, rect.top, cache.scratch)
+            cache.scratch
+        }
+        val saved = canvas.save()
+        canvas.clipPath(clip)
+        canvas.drawRect(rect, paint)
+        canvas.restoreToCount(saved)
     }
 
     @JvmStatic

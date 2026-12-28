@@ -67,6 +67,8 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int openVaultRow = 17;
     private final int ghostModeRow = 18;
     private final int ghostDontOnlineRow = 19;
+    private final int ghostDontReadStoriesRow = 20;
+    private final int saveDisappearingMediaRow = 21;
 
     private boolean expandedBiometricSection = false;
     private CGBiometricPrompt.SettingsPrompt settingsPrompt;
@@ -174,6 +176,10 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages())
                 .slug("ghostDontRead")
         );
+        items.add(SettingsHelper.asSwitchCG(ghostDontReadStoriesRow, getString(R.string.RG_GhostDontReadStories))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontReadStories())
+                .slug("ghostDontReadStories")
+        );
         items.add(SettingsHelper.asSwitchCG(ghostDontTypingRow, getString(R.string.RG_GhostDontTyping))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping())
                 .slug("ghostDontTyping")
@@ -185,6 +191,10 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(saveDeletedMsgsRow, getString(R.string.RG_SaveDeletedMsgs))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages())
                 .slug("saveDeletedMsgs")
+        );
+        items.add(SettingsHelper.asSwitchCG(saveDisappearingMediaRow, getString(R.string.RG_SaveDisappearingMedia))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia())
+                .slug("saveDisappearingMedia")
         );
         items.add(SettingsHelper.asSwitchCG(saveEditHistoryRow, getString(R.string.RG_SaveEditHistory))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory())
@@ -273,6 +283,9 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == ghostDontReadRow) {
             CherrygramPrivacyConfig.INSTANCE.setGhostDontReadMessages(!CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages());
             updateRows(true);
+        } else if (item.id == ghostDontReadStoriesRow) {
+            CherrygramPrivacyConfig.INSTANCE.setGhostDontReadStories(!CherrygramPrivacyConfig.INSTANCE.getGhostDontReadStories());
+            updateRows(true);
         } else if (item.id == ghostDontTypingRow) {
             CherrygramPrivacyConfig.INSTANCE.setGhostDontSendTyping(!CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping());
             updateRows(true);
@@ -283,6 +296,9 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == saveDeletedMsgsRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveDeletedMessages(!CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
+        } else if (item.id == saveDisappearingMediaRow) {
+            CherrygramPrivacyConfig.INSTANCE.setSaveDisappearingMedia(!CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia());
+            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia());
         } else if (item.id == saveEditHistoryRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveEditHistory(!CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());

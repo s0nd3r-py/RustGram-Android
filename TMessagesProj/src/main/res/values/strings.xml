@@ -12204,4 +12204,16 @@
     <string name="RG_BotLogin_Error_ApiConfig">App API configuration error. Unable to authorize bot.</string>
     <string name="RG_BotLogin_Error_Generic">Unable to sign in with this bot token. Please try again.</string>
     <string name="RG_BotLogin_Error_Api">Telegram API error (%1$s). Please try again.</string>
+    <string name="RG_SwitchColor">Switch Color</string>
+    <string name="RG_SwitchColor_Accent">Theme Accent</string>
+    <string name="RG_SwitchColor_Blue">Blue</string>
+    <string name="RG_SwitchColor_Green">Green</string>
+    <string name="RG_SwitchColor_Orange">Orange</string>
+    <string name="RG_SwitchColor_Purple">Purple</string>
+    <string name="RG_SwitchColor_Red">Red</string>
+    <string name="RG_SwitchColor_Pink">Pink</string>
+    <string name="RG_SwitchColor_Teal">Teal</string>
+    <string name="RG_SwitchColor_Mono">Monochrome</string>
+    <string name="RG_GhostDontReadStories">Don\'t mark stories as viewed</string>
+    <string name="RG_SaveDisappearingMedia">Save view-once media to vault</string>
 </resources>

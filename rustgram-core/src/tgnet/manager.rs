@@ -1552,6 +1552,11 @@ impl ConnectionsManagerActor {
                 .get(&self.current_datacenter_id)
                 .map_or(false, |dc| dc.has_permanent_auth_key());
             if !valid {
+                log::warn!(
+                    "tgnet logout trigger=missing_perm_auth_key instance={} dc={}",
+                    self.instance_num,
+                    self.current_datacenter_id
+                );
                 self.current_datacenter_id = 0;
                 self.datacenters.clear();
                 if let Some(ref d) = self.delegate {
@@ -3625,6 +3630,13 @@ impl ConnectionsManagerActor {
                             && (req.request_flags & (request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN)) == 0
                             && self.current_user_id != 0
                         {
+                            log::warn!(
+                                "tgnet logout trigger=http_401 instance={} dc={} moving_dc={} err={}",
+                                self.instance_num,
+                                dc_id,
+                                self.moving_to_datacenter_id,
+                                err_text
+                            );
                             self.current_user_id = 0;
                             self.current_user_premium = false;
                             need_logout = true;

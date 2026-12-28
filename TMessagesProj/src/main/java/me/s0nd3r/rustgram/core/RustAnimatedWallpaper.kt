@@ -214,19 +214,44 @@ object RustAnimatedWallpaper {
                 setAllowDecodeSingleFrame(true)
                 if (parentView != null) {
                     setParentView(parentView)
-                    // AnimatedFileDrawable.start() and scheduleNextGetFrame() no-op when parents is empty.
+                    // AnimatedFileDrawable invalidates via ImageReceiver parents and checks
+                    // isAttachedToWindow() on loop wrap; without setInvalidateAll(true) the
+                    // rect is empty (0,0,0,0) and without onAttachedToWindow() playback stops
+                    // permanently after the first loop.
                     val receiver = org.telegram.messenger.ImageReceiver(parentView)
+                    receiver.setInvalidateAll(true)
+                    receiver.ignoreNotifications = true
                     addParent(receiver)
                     synchronized(wallpaperReceivers) {
                         wallpaperReceivers[this] = receiver
                     }
                 }
-                start()
             }
         } catch (t: Throwable) {
             FileLog.e(t)
             null
         }
+    }
+
+    @JvmStatic
+    fun attachAndStart(drawable: AnimatedFileDrawable?) {
+        if (drawable == null) return
+        val receiver = synchronized(wallpaperReceivers) { wallpaperReceivers[drawable] }
+        if (receiver != null) {
+            receiver.onAttachedToWindow()
+        }
+        drawable.start()
+    }
+
+    @JvmStatic
+    fun detachAndRecycle(drawable: AnimatedFileDrawable?) {
+        if (drawable == null) return
+        val receiver = synchronized(wallpaperReceivers) { wallpaperReceivers.remove(drawable) }
+        if (receiver != null) {
+            drawable.removeParent(receiver)
+            receiver.onDetachedFromWindow()
+        }
+        drawable.recycle()
     }
 
     @JvmStatic
@@ -369,6 +394,7 @@ class AnimatedWallpaperEditorActivity : BaseFragment() {
             val drawable = RustAnimatedWallpaper.createDrawable(canvasView, dm.widthPixels, dm.heightPixels)
             AndroidUtilities.runOnUIThread {
                 previewDrawable = drawable
+                RustAnimatedWallpaper.attachAndStart(drawable)
                 canvasView.invalidate()
             }
         }
@@ -410,7 +436,7 @@ class AnimatedWallpaperEditorActivity : BaseFragment() {
 
     override fun onFragmentDestroy() {
         super.onFragmentDestroy()
-        previewDrawable?.recycle()
+        RustAnimatedWallpaper.detachAndRecycle(previewDrawable)
         previewDrawable = null
     }
 

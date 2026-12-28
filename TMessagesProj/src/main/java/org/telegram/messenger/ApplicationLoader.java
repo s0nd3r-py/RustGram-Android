@@ -261,8 +261,16 @@ public class ApplicationLoader extends Application {
         SharedConfig.loadConfig();
         hasPlayServices = checkPlayServices();
         SharedPrefsHelper.init(applicationContext);
+        UserConfig.getInstance(0).loadConfig();
         final int activeAccount = UserConfig.selectedAccount;
-        UserConfig.getInstance(activeAccount).loadConfig();
+        if (activeAccount != 0) {
+            UserConfig.getInstance(activeAccount).loadConfig();
+        }
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (a != 0 && a != activeAccount) {
+                UserConfig.getInstance(a).loadConfig();
+            }
+        }
         MessagesController.getInstance(activeAccount);
         ConnectionsManager.getInstance(activeAccount);
         TLRPC.User activeUser = UserConfig.getInstance(activeAccount).getCurrentUser();
@@ -285,7 +293,9 @@ public class ApplicationLoader extends Application {
         final int activeAccount = UserConfig.selectedAccount;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (a != activeAccount) {
-                UserConfig.getInstance(a).loadConfig();
+                if (!UserConfig.getInstance(a).isConfigLoaded()) {
+                    UserConfig.getInstance(a).loadConfig();
+                }
                 if (!UserConfig.getInstance(a).isClientActivated()) continue;
                 MessagesController.getInstance(a);
                 ConnectionsManager.getInstance(a);

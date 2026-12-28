@@ -1269,4 +1269,16 @@
     <string name="RG_BotLogin_Error_ApiConfig">Erro de configuração da API do app. Não foi possível autorizar o bot.</string>
     <string name="RG_BotLogin_Error_Generic">Não foi possível entrar com este token do bot. Tente novamente.</string>
     <string name="RG_BotLogin_Error_Api">Erro da API do Telegram (%1$s). Tente novamente.</string>
+    <string name="RG_SwitchColor">Switch Color</string>
+    <string name="RG_SwitchColor_Accent">Theme Accent</string>
+    <string name="RG_SwitchColor_Blue">Blue</string>
+    <string name="RG_SwitchColor_Green">Green</string>
+    <string name="RG_SwitchColor_Orange">Orange</string>
+    <string name="RG_SwitchColor_Purple">Purple</string>
+    <string name="RG_SwitchColor_Red">Red</string>
+    <string name="RG_SwitchColor_Pink">Pink</string>
+    <string name="RG_SwitchColor_Teal">Teal</string>
+    <string name="RG_SwitchColor_Mono">Monochrome</string>
+    <string name="RG_GhostDontReadStories">Don\'t mark stories as viewed</string>
+    <string name="RG_SaveDisappearingMedia">Save view-once media to vault</string>
 </resources>

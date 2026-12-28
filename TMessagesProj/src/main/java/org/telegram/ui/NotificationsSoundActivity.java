@@ -990,11 +990,22 @@ public class NotificationsSoundActivity extends BaseFragment implements ChatAtta
             if (Build.VERSION.SDK_INT >= 18) {
                 photoPickerIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             }
-            photoPickerIntent.setType("audio/mpeg");
+            photoPickerIntent.setType("audio/*");
+            photoPickerIntent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/mpeg", "audio/mpeg3", "audio/ogg", "audio/m4a", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav"});
             startActivityForResult(photoPickerIntent, 21);
         } catch (Exception e) {
             FileLog.e(e);
         }
+    }
+
+    private String resolveAudioExt(Uri uri) {
+        try {
+            String mime = ApplicationLoader.applicationContext.getContentResolver().getType(uri);
+            if ("audio/ogg".equalsIgnoreCase(mime)) return "ogg";
+            if ("audio/mp4".equalsIgnoreCase(mime) || "audio/m4a".equalsIgnoreCase(mime) || "audio/x-m4a".equalsIgnoreCase(mime)) return "m4a";
+            if ("audio/wav".equalsIgnoreCase(mime) || "audio/x-wav".equalsIgnoreCase(mime)) return "wav";
+        } catch (Exception ignored) {}
+        return "mp3";
     }
 
     @Override
@@ -1007,16 +1018,19 @@ public class NotificationsSoundActivity extends BaseFragment implements ChatAtta
             if (chatAttachAlert != null) {
                 boolean apply = false;
                 if (data.getData() != null) {
-                    String path = AndroidUtilities.getPath(data.getData());
+                    Uri uri = data.getData();
+                    String path = AndroidUtilities.getPath(uri);
                     if (path != null) {
                         if (path.startsWith("content://")) {
-                            path = MediaController.copyFileToCache(data.getData(), "mp3");
+                            path = MediaController.copyFileToCache(uri, resolveAudioExt(uri));
                         }
-                        File file = new File(path);
-                        if (chatAttachAlert.getDocumentLayout().isRingtone(file)) {
-                            apply = true;
-                            getMediaDataController().uploadRingtone(path);
-                            getNotificationCenter().postNotificationName(NotificationCenter.onUserRingtonesUpdated);
+                        if (path != null) {
+                            File file = new File(path);
+                            if (chatAttachAlert.getDocumentLayout().isRingtone(file)) {
+                                apply = true;
+                                getMediaDataController().uploadRingtone(path);
+                                getNotificationCenter().postNotificationName(NotificationCenter.onUserRingtonesUpdated);
+                            }
                         }
                     }
                 } else if (data.getClipData() != null) {
@@ -1025,13 +1039,15 @@ public class NotificationsSoundActivity extends BaseFragment implements ChatAtta
                         Uri uri = clipData.getItemAt(i).getUri();
                         String path = uri.toString();
                         if (path.startsWith("content://")) {
-                            path = MediaController.copyFileToCache(uri, "mp3");
+                            path = MediaController.copyFileToCache(uri, resolveAudioExt(uri));
                         }
-                        final File file = new File(path);
-                        if (chatAttachAlert.getDocumentLayout().isRingtone(file)) {
-                            apply = true;
-                            getMediaDataController().uploadRingtone(path);
-                            getNotificationCenter().postNotificationName(NotificationCenter.onUserRingtonesUpdated);
+                        if (path != null) {
+                            final File file = new File(path);
+                            if (chatAttachAlert.getDocumentLayout().isRingtone(file)) {
+                                apply = true;
+                                getMediaDataController().uploadRingtone(path);
+                                getNotificationCenter().postNotificationName(NotificationCenter.onUserRingtonesUpdated);
+                            }
                         }
                     }
                 }

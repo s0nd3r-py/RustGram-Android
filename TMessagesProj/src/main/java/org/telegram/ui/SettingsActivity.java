@@ -201,6 +201,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private FrameLayout cameraBackground;
     private ImageView cameraImageView;
     private TextView titleView;
+    private ImageView supporterBadgeView;
+    private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable supporterBadgeDrawable;
     private TextView subtitleView;
     private TextView versionView;
     public boolean hasMainTabs;
@@ -310,7 +312,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 updateAvatarHide();
                 super.dispatchDraw(canvas);
                 if (!hasMainTabs) {
-                    AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
+                    AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundGray), navigationBarHeight);
                 }
             }
 
@@ -325,8 +327,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         };
 
-        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        leftButtonIsBack = true; // the view may be rebuilt (theme, language): checkUi_menuItems swaps it to QR again
+        if (hasMainTabs) {
+            simpleActionBar.setBackButtonImage(R.drawable.outline_header_qr_24);
+            simpleActionBar.setBackButtonContentDescription(getString(R.string.QrCode));
+            leftButtonIsBack = false;
+        } else {
+            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+            leftButtonIsBack = true;
+        }
         simpleActionBar.setTitle(getString(R.string.Settings), null, true);
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -568,10 +576,26 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             updateProfileStyle();
             return kotlin.Unit.INSTANCE;
         }));
+        supporterBadgeView = new ImageView(context);
+        supporterBadgeView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        supporterBadgeView.setVisibility(View.GONE);
+        supporterBadgeDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(supporterBadgeView, dp(22), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
+        supporterBadgeView.setImageDrawable(supporterBadgeDrawable);
+        supporterBadgeView.setOnClickListener(v -> {
+            TLRPC.User self = getUserConfig().getCurrentUser();
+            if (self != null && BadgeHelper.hasSupporterBadge(self)) {
+                uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(this, self);
+            }
+        });
+        LinearLayout titleRow = new LinearLayout(context);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        titleRow.addView(supporterBadgeView, LayoutHelper.createLinear(22, 22, Gravity.CENTER_VERTICAL, 5, 1, 0, 0));
         bannerParticlesView = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
         bannerParticlesView.setBannerHeight(0);
         topView.addView(bannerParticlesView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 196, Gravity.TOP | Gravity.FILL_HORIZONTAL));
-        topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
+        topView.addView(titleRow, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
         subtitleView.setGravity(Gravity.CENTER);
@@ -661,6 +685,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         if (bannerParticlesView != null) {
             bannerParticlesView.setPaused(true);
+        }
+        if (supporterBadgeDrawable != null) {
+            supporterBadgeDrawable.detach();
         }
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -872,6 +899,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         if (bannerParticlesView != null) {
             bannerParticlesView.setPaused(false);
+        }
+        if (supporterBadgeDrawable != null) {
+            supporterBadgeDrawable.attach();
         }
         telegramSettingsHelper.updateOtherItem();
     }
@@ -1762,6 +1792,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
             valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            Typeface customReg = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+            if (customReg != null) {
+                if (titleView.getTypeface() != customReg) titleView.setTypeface(customReg);
+                if (subtitleView.getTypeface() != customReg) subtitleView.setTypeface(customReg);
+                if (valueView.getTypeface() != customReg) valueView.setTypeface(customReg);
+            }
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
         }
         @Override

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.painterResource
@@ -497,8 +498,18 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
     } else if (style == MATERIAL_STYLE) {
         val colors = MaterialTheme.colorScheme
         val disabled = colors.onSurface.copy(alpha = 0.38f)
-        val track = colors.primary.readableOn(colors.surfaceContainer)
-        val thumb = colors.onPrimary.readableOn(track)
+        val dark = colors.surface.luminance() < 0.5f
+        val preset = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.switchColorPreset
+        val track = if (preset != 0) {
+            Color(uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.resolveSwitchColor(colors.primary.toArgb(), dark))
+        } else {
+            colors.primary.readableOn(colors.surfaceContainer)
+        }
+        val thumb = if (preset != 0) {
+            if (track.luminance() > 0.5f) Color(0xFF111111) else Color.White
+        } else {
+            colors.onPrimary.readableOn(track)
+        }
         // Native preference rows already own click handling and accessibility.
         ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, onValueChange = change),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -512,12 +523,22 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
                     thumbContent = if (checked) { { Icon(Icons.Default.Check, null, Modifier.size(SwitchDefaults.IconSize)) } } else null)
             })
     } else {
-        val disabledInk = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        val colors = MaterialTheme.colorScheme
+        val disabledInk = colors.onSurface.copy(alpha = 0.38f)
+        val preset = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.switchColorPreset
+        val dark = colors.surface.luminance() < 0.5f
+        val switchColors = if (preset != 0) {
+            val track = Color(uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.resolveSwitchColor(colors.primary.toArgb(), dark))
+            val thumb = if (track.luminance() > 0.5f) Color(0xFF111111) else Color.White
+            SwitchDefaults.colors(checkedTrackColor = track, checkedThumbColor = thumb)
+        } else {
+            SwitchDefaults.colors()
+        }
         ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, onValueChange = change),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = { Text(title, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabledInk) },
-            supportingContent = summary?.let { { Text(it, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else disabledInk) } },
-            trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = null) })
+            headlineContent = { Text(title, color = if (enabled) colors.onSurface else disabledInk) },
+            supportingContent = summary?.let { { Text(it, color = if (enabled) colors.onSurfaceVariant else disabledInk) } },
+            trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = null, colors = switchColors) })
     }
 }
 

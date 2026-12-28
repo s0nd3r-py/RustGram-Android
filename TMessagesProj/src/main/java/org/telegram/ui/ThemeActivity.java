@@ -1651,34 +1651,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void showCustomFontDialog() {
-        if (getContext() == null) return;
-        int cur = CherrygramAppearanceConfig.INSTANCE.getCustomFont();
-        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
-        builder.setTitle(getString(R.string.RG_CustomFont));
-        android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
-        list.setOrientation(android.widget.LinearLayout.VERTICAL);
-        builder.setView(list);
-        for (int i = RustFontController.FONT_DEFAULT; i <= RustFontController.FONT_GOOGLE_SANS; i++) {
-            final int fontId = i;
-            org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
-            cell.setPadding(dp(4), 0, dp(4), 0);
-            cell.setCheckColor(
-                    Theme.getColor(Theme.key_dialogRadioBackground, getResourceProvider()),
-                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked, getResourceProvider())
-            );
-            cell.setTextTypeface(RustFontController.getPreviewTypeface(fontId));
-            cell.setTextAndValue(RustFontController.getFontTitle(fontId), cur == fontId);
-            cell.setOnClickListener(v -> {
-                builder.getDismissRunnable().run();
-                RustFontController.applyCustomFont(fontId);
-                Theme.applyCommonTheme();
-                getParentLayout().rebuildAllFragmentViews(false, false);
-                updateRows(true);
-            });
-            list.addView(cell);
-        }
-        builder.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(builder.create());
+        RustFontController.showFontPickerDialog(this, null, () -> updateRows(true));
     }
 
     @Override

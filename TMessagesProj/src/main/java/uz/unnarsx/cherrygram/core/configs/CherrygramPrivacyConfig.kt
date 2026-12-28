@@ -26,18 +26,21 @@ object CherrygramPrivacyConfig {
     /** Privacy start */
     var hideProxySponsor by sharedPreferences.boolean("SP_NoProxySponsor", true)
     var ghostDontReadMessages by sharedPreferences.boolean("RG_GhostDontReadMessages", false)
+    var ghostDontReadStories by sharedPreferences.boolean("RG_GhostDontReadStories", false)
     var ghostDontSendTyping by sharedPreferences.boolean("RG_GhostDontSendTyping", false)
     var ghostDontSendOnline by sharedPreferences.boolean("RG_GhostDontSendOnline", false)
     var saveDeletedMessages by sharedPreferences.boolean("RG_SaveDeletedMessages", true)
+    var saveDisappearingMedia by sharedPreferences.boolean("RG_SaveDisappearingMedia", false)
     var saveEditHistory by sharedPreferences.boolean("RG_SaveEditHistory", true)
     var stripUrlTrackers by sharedPreferences.boolean("RG_StripUrlTrackers", true)
 
     fun isGhostModeEnabled(): Boolean {
-        return ghostDontReadMessages || ghostDontSendTyping || ghostDontSendOnline
+        return ghostDontReadMessages || ghostDontReadStories || ghostDontSendTyping || ghostDontSendOnline
     }
 
     fun setGhostModeEnabled(enabled: Boolean) {
         ghostDontReadMessages = enabled
+        ghostDontReadStories = enabled
         ghostDontSendTyping = enabled
         ghostDontSendOnline = enabled
     }

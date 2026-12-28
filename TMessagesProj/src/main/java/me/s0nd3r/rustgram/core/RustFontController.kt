@@ -155,19 +155,21 @@ object RustFontController {
             else -> return null
         }
 
+        val isVariableFont = fontId == FONT_GEOLOGICA || fontId == FONT_COMFORTAA ||
+            fontId == FONT_UNBOUNDED || fontId == FONT_GOOGLE_SANS
         val ctx = ApplicationLoader.applicationContext ?: return null
         return try {
-            val built = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val built = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isVariableFont) {
                 val builder = Typeface.Builder(ctx.assets, assetName)
                 builder.setWeight(weight)
-                if (fontId != FONT_MINECRAFT) {
-                    builder.setFontVariationSettings("'wght' $weight")
-                }
+                builder.setFontVariationSettings("'wght' $weight")
                 if (isItalic) {
                     builder.setItalic(true)
                 }
                 builder.build()
             } else {
+                null
+            } ?: run {
                 val base = Typeface.createFromAsset(ctx.assets, assetName)
                 val style = when {
                     (isBold || isMedium) && isItalic -> Typeface.BOLD_ITALIC
@@ -249,6 +251,51 @@ object RustFontController {
                 org.telegram.messenger.NotificationCenter.didSetNewTheme,
                 org.telegram.ui.ActionBar.Theme.isCurrentThemeNight()
             )
+    }
+
+    @JvmStatic
+    fun showFontPickerDialog(
+        fragment: org.telegram.ui.ActionBar.BaseFragment,
+        onImportFile: Runnable?,
+        onChanged: Runnable?
+    ) {
+        val ctx = fragment.context ?: return
+        val cur = CherrygramAppearanceConfig.customFont
+        val builder = org.telegram.ui.ActionBar.AlertDialog.Builder(ctx, fragment.resourceProvider)
+        builder.setTitle(getString(R.string.RG_CustomFont))
+        val scroll = android.widget.ScrollView(ctx)
+        val list = android.widget.LinearLayout(ctx)
+        list.orientation = android.widget.LinearLayout.VERTICAL
+        scroll.addView(list)
+        builder.setView(scroll)
+
+        val ids = mutableListOf<Int>()
+        for (i in FONT_DEFAULT..FONT_GOOGLE_SANS) ids.add(i)
+        if (getCustomFontFile()?.isFile == true) ids.add(FONT_CUSTOM_FILE)
+
+        for (fontId in ids) {
+            val cell = org.telegram.ui.Cells.RadioColorCell(ctx, fragment.resourceProvider)
+            cell.setPadding(AndroidUtilities.dp(4f), 0, AndroidUtilities.dp(4f), 0)
+            cell.setCheckColor(
+                org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogRadioBackground, fragment.resourceProvider),
+                org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogRadioBackgroundChecked, fragment.resourceProvider)
+            )
+            cell.setTextTypeface(getPreviewTypeface(fontId))
+            cell.setTextAndValue(getFontTitle(fontId), cur == fontId)
+            cell.setOnClickListener {
+                builder.dismissRunnable.run()
+                applyCustomFont(fontId)
+                org.telegram.ui.ActionBar.Theme.applyCommonTheme()
+                fragment.parentLayout?.rebuildAllFragmentViews(false, false)
+                onChanged?.run()
+            }
+            list.addView(cell)
+        }
+        if (onImportFile != null) {
+            builder.setNeutralButton(getString(R.string.RG_ImportFont)) { _, _ -> onImportFile.run() }
+        }
+        builder.setNegativeButton(getString(R.string.Cancel), null)
+        fragment.showDialog(builder.create())
     }
 
     private const val FONT_LISTENER_TAG = 0x5247464E

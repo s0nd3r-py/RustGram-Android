@@ -80,15 +80,15 @@ pub fn all_theme_presets() -> Vec<RustThemePreset> {
             name: "OLED Black".to_string(),
             dark: true,
             canvas_argb: 0xFF00_0000,
-            surface_argb: 0xFF0E_0E12,
-            card_argb: 0xFF19_1920,
+            surface_argb: 0xFF00_0000,
+            card_argb: 0xFF12_1215,
             text_primary_argb: 0xFFFF_FFFF,
             text_secondary_argb: 0xFFA2_A2AA,
             accent_argb: 0xFFF4_8444,
             bubble_out_argb: 0xFF9C_3E10,
             bubble_in_argb: 0xFF1E_1E25,
             action_bar_argb: 0xFF00_0000,
-            divider_argb: 0xFF2D_2D35,
+            divider_argb: 0xFF26_262B,
         },
         RustThemePreset {
             id: "tokyo_night".to_string(),
@@ -304,15 +304,15 @@ fn default_preset_for_polarity(dark: bool) -> RustThemePreset {
             name: "OLED Black".to_string(),
             dark: true,
             canvas_argb: 0xFF00_0000,
-            surface_argb: 0xFF0B_0B0E,
-            card_argb: 0xFF17_171B,
+            surface_argb: 0xFF00_0000,
+            card_argb: 0xFF12_1215,
             text_primary_argb: 0xFFFF_FFFF,
             text_secondary_argb: 0xFF9A_9AA0,
             accent_argb: 0xFFF4_8444,
             bubble_out_argb: 0xFF9C_3E10,
             bubble_in_argb: 0xFF1E_1E23,
             action_bar_argb: 0xFF00_0000,
-            divider_argb: 0xFF2A_2A30,
+            divider_argb: 0xFF26_262B,
         }
     } else {
         RustThemePreset {
@@ -433,7 +433,11 @@ pub fn compile_style_sheet(
             };
             let card = base_preset.card_argb;
             let action_bar = if base_preset.dark {
-                (lerp_argb(surface, accent, 0.06) & 0x00FF_FFFF) | 0xF000_0000
+                if base_preset.id == "oled_black" {
+                    0xF000_0000
+                } else {
+                    (lerp_argb(surface, accent, 0.06) & 0x00FF_FFFF) | 0xF000_0000
+                }
             } else {
                 (lerp_argb(surface, accent, 0.05) & 0x00FF_FFFF) | 0xF400_0000
             };
