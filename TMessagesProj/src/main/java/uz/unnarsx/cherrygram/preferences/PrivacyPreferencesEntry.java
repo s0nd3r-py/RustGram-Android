@@ -69,6 +69,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int ghostDontOnlineRow = 19;
     private final int ghostDontReadStoriesRow = 20;
     private final int saveDisappearingMediaRow = 21;
+    private final int urlShieldRow = 22;
 
     private boolean expandedBiometricSection = false;
     private CGBiometricPrompt.SettingsPrompt settingsPrompt;
@@ -89,7 +90,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.FilterChats)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_ArchiveAndStories)));
         items.add(SettingsHelper.asSwitchCG(hideArchivedStoriesRow, getString(R.string.RG_CompactHideArchivedStories),
                         getString(R.string.RG_CompactHideArchivedStoriesInfo))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories())
@@ -98,8 +99,10 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList())
                 .slug("hideArchive")
         );
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.Passcode)));
         if (getChatsPasswordHelper().checkBiometricAvailable()) {
-            items.add(UItem.asShadow(null));
             items.add(
                     SettingsHelper.asExpandableSwitch(
                             askBiometricsToOpenDialogsRow,
@@ -200,17 +203,24 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory())
                 .slug("saveEditHistory")
         );
-        items.add(SettingsHelper.asSwitchCG(stripUrlTrackersRow, getString(R.string.RG_StripTrackers))
-                .setChecked(CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers())
-                .slug("stripUrlTrackers")
-        );
         items.add(UItem.asButton(openVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title),
                         RustEnginePreferencesEntry.getVaultSummaryText(currentAccount))
                 .slug("openVault")
         );
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_LinkProtection)));
+        items.add(SettingsHelper.asSwitchCG(stripUrlTrackersRow, getString(R.string.RG_StripTrackers))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers())
+                .slug("stripUrlTrackers")
+        );
+        items.add(SettingsHelper.asSwitchCG(urlShieldRow, getString(R.string.RG_UrlShield_Title))
+                .setChecked(uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard())
+                .slug("urlShield")
+        );
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_Header_Account)));
         items.add(UItem.asButton(deleteAccountRow, R.drawable.msg_delete, getString(R.string.SP_DeleteAccount))
                 .red().slug("deleteAccount"));
         items.add(UItem.asShadow(null));
@@ -305,6 +315,10 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == stripUrlTrackersRow) {
             CherrygramPrivacyConfig.INSTANCE.setStripUrlTrackers(!CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
+        } else if (item.id == urlShieldRow) {
+            boolean next = !uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard();
+            uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.setUrlSafetyGuard(next);
+            SettingsHelper.updateCheckState(view, next);
         } else if (item.id == openVaultRow) {
             RustEnginePreferencesEntry.showVaultViewer(this);
         } else if (item.id == deleteAccountRow) {

@@ -119,6 +119,7 @@ public final class RustTypingEffect {
             return;
         }
         boolean anyActive = false;
+        boolean anyChanged = false;
         for (int i = reveals.size() - 1; i >= 0; i--) {
             Reveal reveal = reveals.get(i);
             int s = text.getSpanStart(reveal);
@@ -126,13 +127,21 @@ public final class RustTypingEffect {
             if (now - reveal.started >= reveal.duration || s < 0 || e <= s || e > text.length()) {
                 reveals.remove(i);
                 remove(reveal);
+                anyChanged = true;
             } else {
-                // Keep draw-only span live for TextView hardware display list without reallocating animators.
-                text.setSpan(reveal, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                int q = reveal.quantizedAlpha(now);
+                if (q != reveal.lastQuantizedAlpha) {
+                    reveal.lastQuantizedAlpha = q;
+                    // Only refresh TextView hardware cache when visible opacity actually steps.
+                    text.setSpan(reveal, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    anyChanged = true;
+                }
                 anyActive = true;
             }
         }
-        host.invalidate();
+        if (anyChanged) {
+            host.invalidate();
+        }
         if (anyActive && !loopRunning) {
             loopRunning = true;
             host.postOnAnimation(frameStep);
@@ -179,16 +188,24 @@ public final class RustTypingEffect {
         final long started = SystemClock.uptimeMillis();
         final int duration;
         final float initialAlpha;
+        int lastQuantizedAlpha = -1;
 
         Reveal(int style) {
-            duration = style == 2 ? 380 : style == 3 ? 420 : 320;
-            initialAlpha = style == 2 ? .12f : style == 3 ? .18f : .08f;
+            duration = style == 2 ? 220 : style == 3 ? 260 : 180;
+            initialAlpha = style == 2 ? .42f : style == 3 ? .48f : .35f;
+        }
+
+        int quantizedAlpha(long now) {
+            float t = Math.min(1f, Math.max(0f, (now - started) / (float) duration));
+            float inv = 1f - t;
+            float eased = 1f - inv * inv * inv;
+            return Math.round(255f * (initialAlpha + (1f - initialAlpha) * eased));
         }
 
         @Override public void updateDrawState(TextPaint paint) {
-            float t = Math.min(1f, (SystemClock.uptimeMillis() - started) / (float) duration);
+            float t = Math.min(1f, Math.max(0f, (SystemClock.uptimeMillis() - started) / (float) duration));
             float inv = 1f - t;
-            float eased = 1f - inv * inv;
+            float eased = 1f - inv * inv * inv;
             paint.setAlpha(Math.round(paint.getAlpha() * (initialAlpha + (1f - initialAlpha) * eased)));
         }
     }

@@ -121,7 +121,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         // 1. Theme, Style & Icons
-        items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_StyleAndTheme)));
         items.add(UItem.asButton(uiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle),
                         RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("chatUiStyle")
@@ -160,21 +160,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(iconPackRow, R.drawable.msg_customize, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
-        items.add(UItem.asShadow(null));
-
-        // 2. Navigation & Layout (clean monochrome rows, no giant gradient cards)
-        items.add(UItem.asButton(foldersRow, R.drawable.msg_folders, getString(R.string.CP_Filters_Header))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Folders)
-        );
-        items.add(UItem.asButton(bottomTabsRow, R.drawable.msg_list, getString(R.string.CP_MainTabs_Header))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Tabs)
-        );
-        items.add(UItem.asButton(messagesAndProfilesRow, R.drawable.msg_discussion, getString(R.string.CP_ProfileReplyBackground))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages_And_Profiles)
-        );
-        items.add(UItem.asShadow(null));
-
-        // 3. Switches grouped together so left edges align cleanly
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             items.add(
                     SettingsHelper.asSwitchCG(
@@ -185,26 +170,47 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("iconBasedSplash")
             );
         }
+        items.add(UItem.asShadow(null));
+
+        // 2. Navigation & Layout
+        items.add(UItem.asHeader(getString(R.string.RG_Header_Layout)));
+        items.add(UItem.asButton(foldersRow, R.drawable.msg_folders, getString(R.string.CP_Filters_Header))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Folders)
+        );
+        items.add(UItem.asButton(bottomTabsRow, R.drawable.msg_list, getString(R.string.CP_MainTabs_Header))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Tabs)
+        );
+        items.add(UItem.asButton(messagesAndProfilesRow, R.drawable.msg_discussion, getString(R.string.CP_ProfileReplyBackground))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages_And_Profiles)
+        );
+        items.add(UItem.asButton(avatarShapeRow, R.drawable.msg_openprofile, getString(R.string.RG_CosmeticsDefaultShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+                .slug("avatarShape")
+        );
+        items.add(UItem.asShadow(null));
+
+        // 3. Fonts & Emoji (switches and packs grouped together)
+        items.add(UItem.asHeader(getString(R.string.RG_Header_FontsAndEmoji)));
         items.add(SettingsHelper.asSwitchCG(useSystemFontsRow, getString(R.string.AP_SystemFonts))
                 .setChecked(CherrygramCoreConfig.INSTANCE.getSystemFonts())
                 .slug("systemFonts")
+        );
+        items.add(UItem.asButton(importFontRow, R.drawable.msg_edit, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+                .slug("importFont")
         );
         items.add(SettingsHelper.asSwitchCG(useSystemEmojiRow, getString(R.string.AP_SystemEmoji))
                 .setChecked(CherrygramCoreConfig.INSTANCE.getSystemEmoji())
                 .slug("systemEmoji")
         );
-        items.add(UItem.asShadow(null));
-
-        // 4. Custom Assets (consistent monochrome icons)
         items.add(UItem.asButton(emojiPackRow, R.drawable.msg_reactions2, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
         items.add(UItem.asButton(importEmojiRow, R.drawable.msg_addfolder, getString(R.string.RG_ImportEmoji), ".ttf")
                 .slug("importEmoji")
         );
-        items.add(UItem.asButton(importFontRow, R.drawable.msg_edit, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
-                .slug("importFont")
-        );
+        items.add(UItem.asShadow(null));
+
+        // 4. Wallpapers
+        items.add(UItem.asHeader(getString(R.string.RG_Header_Wallpapers)));
         items.add(UItem.asButton(animatedWallpaperRow, R.drawable.msg_gallery, getString(R.string.RG_VideoWallpaper),
                         me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()
                                 ? getString(R.string.RG_StateOn)
@@ -219,11 +225,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(customWallpapersRow, getString(R.string.CP_CustomWallpapers))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomWallpapers())
                 .slug("customBackground")
-        );
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_CosmeticsDefaultShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
-                .slug("avatarShape")
         );
         items.add(UItem.asShadow(null));
 
@@ -263,13 +264,13 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             );
             if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
                 items.add(UItem.asIntSlideView(
-                        2,
+                        36,
                         0,
                         CherrygramAppearanceConfig.INSTANCE.getMotionBlurIntensity(),
                         100,
                         val -> val + "%",
                         val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
-                ));
+                ).slug("motionBlurIntensity"));
             }
             items.add(UItem.asButton(switchColorRow, getString(R.string.RG_SwitchColor), getSwitchColorTitle(CherrygramAppearanceConfig.INSTANCE.getSwitchColorPreset()))
                     .slug("switchColor")
@@ -318,7 +319,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
                     .slug("clawdCompanionMode")
             );
-            items.add(UItem.asButton(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync),
+            items.add(UItem.asButton(clawdRealtimeRow, R.drawable.msg_retry_solar, getString(R.string.RG_ClawdPet_RealtimeSync),
                             getString(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync() ? R.string.NotificationsOn : R.string.NotificationsOff))
                     .slug("clawdRealtimeSync")
             );

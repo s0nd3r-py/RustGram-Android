@@ -23,10 +23,7 @@ import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
 class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
 
     private val highRefreshRow = 1
-    private val voiceStudioRow = 2
-    private val urlShieldRow = 3
     private val pingDcRow = 4
-    private val deletedVaultRow = 5
     private val miniAppEngineRow = 6
     private val geckoModuleRow = 7
     private val rustPerfBoostRow = 8
@@ -81,27 +78,14 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     override fun getKey(): String = "rg_engine"
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        val vaultText = getVaultSummaryText(UserConfig.selectedAccount)
-
         items.add(UItem.asHeader(getString(R.string.RG_Engine_Exclusive)))
         items.add(
             SettingsHelper.asSwitchCG(highRefreshRow, getString(R.string.RG_HighRefreshUnlock))
                 .setChecked(CherrygramCoreConfig.highRefreshRateUnlock)
                 .slug("highRefresh")
         )
-        items.add(
-            UItem.asButton(voiceStudioRow, getString(R.string.RG_VoiceStudio), getVoiceProfileName())
-                .slug("voiceStudio")
-        )
-        items.add(
-            SettingsHelper.asSwitchCG(urlShieldRow, getString(R.string.RG_UrlShield_Title))
-                .setChecked(CherrygramCoreConfig.urlSafetyGuard)
-                .slug("urlShield")
-        )
         items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary)
             .slug("pingDc"))
-        items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText)
-            .slug("openVault"))
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.RG_RustOptimizations)))
@@ -131,10 +115,10 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
         )
         items.add(UItem.asShadow(null))
 
-        items.add(UItem.asHeader(getString(R.string.RG_MiniAppEngine)))
-        items.add(UItem.asButton(miniAppEngineRow, getString(R.string.RG_MiniAppEngine), getMiniAppEngineName())
+        items.add(UItem.asHeader(getString(R.string.RG_MiniApp_Header)))
+        items.add(UItem.asButton(miniAppEngineRow, R.drawable.msg_bots, getString(R.string.RG_MiniAppEngine), getMiniAppEngineName())
             .slug("miniAppEngine"))
-        items.add(UItem.asButton(geckoModuleRow, getString(R.string.RG_GeckoModule_Title), getGeckoModuleStatus())
+        items.add(UItem.asButton(geckoModuleRow, R.drawable.msg_download, getString(R.string.RG_GeckoModule_Title), getGeckoModuleStatus())
             .slug("geckoModule"))
         items.add(UItem.asShadow(null))
     }
@@ -150,30 +134,13 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 }
                 showRestartBulletin()
             }
-            voiceStudioRow -> {
-                val ctx = context ?: return
-                val opts = arrayListOf(
-                    getString(R.string.AutoDownloadOff),
-                    getString(R.string.RG_VoiceStudio_Studio),
-                    getString(R.string.RG_VoiceStudio_Gate),
-                    getString(R.string.RG_VoiceStudio_Podcast)
-                )
-                PopupHelper.show(opts, getString(R.string.RG_VoiceStudio), CherrygramCoreConfig.voiceEnhanceProfile, ctx) { idx ->
-                    CherrygramCoreConfig.voiceEnhanceProfile = idx
-                    SettingsHelper.updateButtonValue(view, getVoiceProfileName())
-                }
-            }
-            urlShieldRow -> {
-                CherrygramCoreConfig.urlSafetyGuard = !CherrygramCoreConfig.urlSafetyGuard
-                SettingsHelper.updateCheckState(view, CherrygramCoreConfig.urlSafetyGuard)
-            }
             miniAppEngineRow -> {
                 val ctx = context ?: return
                 val opts = arrayListOf(
                     getString(R.string.RG_MiniAppEngine_Gecko),
                     getString(R.string.RG_MiniAppEngine_WebView)
                 )
-                PopupHelper.show(opts, getString(R.string.RG_MiniAppEngine), CherrygramCoreConfig.miniAppEngineMode, ctx) { idx ->
+                PopupHelper.show(opts, getString(R.string.RG_MiniAppEngine), CherrygramCoreConfig.miniAppEngineMode, ctx, { idx ->
                     CherrygramCoreConfig.miniAppEngineMode = idx
                     SettingsHelper.updateButtonValue(view, getMiniAppEngineName())
                     if (idx == CherrygramCoreConfig.MINIAPP_ENGINE_GECKOVIEW &&
@@ -181,11 +148,10 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                     ) {
                         openGeckoDownloadSheet(autoStart = true)
                     }
-                }
+                }, resourceProvider)
             }
             geckoModuleRow -> handleGeckoModuleClick()
             pingDcRow -> runDcLatencyProbe(view)
-            deletedVaultRow -> showVaultViewer(this)
             rustPerfBoostRow -> {
                 val next = !CherrygramCoreConfig.rustPerformanceBoost
                 CherrygramCoreConfig.rustPerformanceBoost = next
@@ -210,7 +176,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 SettingsHelper.updateCheckState(view, next)
             }
             rustFlushCacheRow -> {
-                RustEventDispatcher.flushStorage(UserConfig.selectedAccount)
+                RustEventDispatcher.flushStorage(currentAccount)
                 SettingsHelper.updateButtonValue(view, getRustStatsSummary())
                 BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_RustCacheFlushed)).show()
             }
@@ -218,7 +184,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     private fun getRustStatsSummary(): String {
-        val stats = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount) ?: return "OK"
+        val stats = RustEventDispatcher.getCachedStats(currentAccount) ?: return getString(R.string.RG_Diag_NotChecked)
         return "${stats.cachedDialogs}d / L1:${stats.l1Hits}"
     }
 
@@ -296,21 +262,12 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 dcPingSummary = summary
                 SettingsHelper.updateButtonValue(view, summary)
                 val act = parentActivity ?: return@runOnUIThread
-                AlertDialog.Builder(act)
+                AlertDialog.Builder(act, resourceProvider)
                     .setTitle(getString(R.string.RG_Engine_PingDC))
                     .setMessage(lines.joinToString("\n"))
                     .setPositiveButton(getString(R.string.OK), null)
                     .show()
             }
-        }
-    }
-
-    private fun getVoiceProfileName(): String {
-        return when (CherrygramCoreConfig.voiceEnhanceProfile) {
-            1 -> getString(R.string.RG_VoiceStudio_Studio)
-            2 -> getString(R.string.RG_VoiceStudio_Gate)
-            3 -> getString(R.string.RG_VoiceStudio_Podcast)
-            else -> getString(R.string.AutoDownloadOff)
         }
     }
 
@@ -330,16 +287,16 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
         @JvmStatic
         fun showVaultViewer(fragment: BaseFragment) {
             val act = fragment.parentActivity ?: return
-            val deleted = RustEventDispatcher.getDeletedMessages(UserConfig.selectedAccount, 0L, 40)
+            val deleted = RustEventDispatcher.getDeletedMessages(fragment.currentAccount, 0L, 40)
             val body = if (deleted.isEmpty()) {
                 getString(R.string.RG_Vault_Empty)
             } else {
                 deleted.joinToString("\n\n") { m ->
                     val txt = if (m.text.isNotEmpty()) m.text else "[${m.mediaKind}]"
-                    "#${m.msgId} (chat ${m.dialogId}): $txt"
+                    formatString(R.string.RG_Vault_MessageRow, m.msgId.toString(), m.dialogId.toString(), txt)
                 }
             }
-            AlertDialog.Builder(act)
+            AlertDialog.Builder(act, fragment.resourceProvider)
                 .setTitle(getString(R.string.RG_Vault_Title))
                 .setMessage(body)
                 .setPositiveButton(getString(R.string.OK), null)

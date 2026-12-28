@@ -172,7 +172,7 @@ public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
                         exclusionsSettingsRow,
                         R.drawable.msg_photo_settings_solar,
                         applyNewSpan(getString(R.string.CP_Message_Filtering_Exclusions)),
-                        " "
+                        ""
                 )
                 .setCollapsed(!expandedExclusionsSettings)
                 .hideCheckbox(true)
@@ -203,7 +203,7 @@ public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(AndroidUtilities.replaceTags(getString(R.string.CP_Message_Filtering_Exclusions_Desc))));
 
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_FilterDisplay)));
         items.add(SettingsHelper.asSwitchCG(filterFromBlockedRow, getString(R.string.CP_Message_Filtering_FilterBlocked), getString(R.string.CP_Message_Filtering_FilterBlockedDesc))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideFromBlocked())
                 .setEnabled(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters())
@@ -308,12 +308,14 @@ public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == filterFromBlockedRow) {
             CherrygramMessagesConfig.INSTANCE.setMsgFiltersHideFromBlocked(!CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideFromBlocked());
             SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideFromBlocked());
+            updateRows(true);
         } else if (item.id == detectEntitiesRow) {
             CherrygramMessagesConfig.INSTANCE.setMsgFiltersDetectEntities(!CherrygramMessagesConfig.INSTANCE.getMsgFiltersDetectEntities());
             SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getMsgFiltersDetectEntities());
         } else if (item.id == hideAllRow) {
             CherrygramMessagesConfig.INSTANCE.setMsgFiltersHideAllUnderSpoiler(!CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideAllUnderSpoiler());
             SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideAllUnderSpoiler());
+            updateRows(true);
         } else if (item.id == collapseAutomaticallyRow) {
             CherrygramMessagesConfig.INSTANCE.setMsgFiltersCollapseAutomatically(!CherrygramMessagesConfig.INSTANCE.getMsgFiltersCollapseAutomatically());
             SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getMsgFiltersCollapseAutomatically());

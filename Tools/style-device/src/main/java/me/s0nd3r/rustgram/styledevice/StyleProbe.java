@@ -1921,6 +1921,8 @@ public final class StyleProbe extends Instrumentation {
         for (int style : new int[]{0, 1, 3, 2}) {
             apply(style);
             capture(style + "-settings", settings);
+            attempt(style + "-rg-home", () -> screen(style, "rg-home", PREFS + "CGPreferencesEntry", null));
+            attempt(style + "-rg-chats", () -> screen(style, "rg-chats", PREFS + "ChatsPreferencesEntry", null));
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
             if (android.os.Build.VERSION.SDK_INT < 36) contactScreens(style);
             Bundle profile = new Bundle();
@@ -2097,6 +2099,18 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    private View findScrollableList(View view) {
+        if (view.canScrollVertically(1)) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = findScrollableList(group.getChildAt(i));
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
     private void runLiveScreens() throws Exception {
         attempt("history", () -> main(() -> seedHistory(false)));
         for (int id : new int[]{0, 1, 3, 2}) {
@@ -2175,6 +2189,8 @@ public final class StyleProbe extends Instrumentation {
                     selectPalette(id);
                 }
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
+                attempt(id + "-rg-home", () -> screen(id, "rg-home", PREFS + "CGPreferencesEntry", null));
+                attempt(id + "-rg-chats", () -> screen(id, "rg-chats", PREFS + "ChatsPreferencesEntry", null));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
                 attempt(id + "-profile", () -> screen(id, "profile", UI + "ProfileActivity", profile));
@@ -3830,7 +3846,7 @@ public final class StyleProbe extends Instrumentation {
                     require((Boolean) chats.getMethod("getUnreadBadgeOnBackButton_iOS").invoke(chat) == (id == 2));
                     Class<?> core = type("uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig");
                     require((Integer) core.getMethod("getNavigationAnimation").invoke(core.getField("INSTANCE").get(null))
-                            == (id == 1 ? 2 : 0));
+                            == ((Integer) overrides.get("CG_NavigationAnimation_v2")).intValue());
                 });
             }
         } finally {
@@ -3952,6 +3968,14 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             if (qaLane > 0) observeQaPage(id + "-" + name, page[0]);
             else capture(id + "-" + name, page[0]);
+            if (name.equals("rg-home") || name.equals("rg-chats")) {
+                main(() -> {
+                    View root = (View) base.getMethod("getFragmentView").invoke(page[0]);
+                    View list = findScrollableList(root);
+                    if (list != null) list.scrollBy(0, list.getHeight() * 2 / 3);
+                });
+                capture(id + "-" + name + "-scroll", page[0]);
+            }
             if (name.equals("appearance") && (id == 1 || id == 3)) composePicker(id, page[0]);
             if (name.equals("appearance-nested")) {
                 attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));

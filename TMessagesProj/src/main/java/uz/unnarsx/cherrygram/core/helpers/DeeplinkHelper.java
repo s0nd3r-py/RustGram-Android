@@ -75,6 +75,7 @@ public class DeeplinkHelper {
             case "rg_diagnostics" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(hostFragment);
             case "rg_banner_and_activity" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(hostFragment);
             case "rg_bot_studio" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createBotStudio(hostFragment);
+            case "rg_other_settings" -> fragment = new uz.unnarsx.cherrygram.preferences.RustOtherSettingsEntry();
             case "rg_chat_effects" -> fragment = new uz.unnarsx.cherrygram.preferences.RustChatEffectsEntry();
             case DeepLinksRepo.CG_About -> {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createAbout(hostFragment);
@@ -172,7 +173,7 @@ public class DeeplinkHelper {
             }
         }
 
-        if ("rg_chat_effects".equals(segment)) hostFragment.presentFragment(fragment);
+        if ("rg_chat_effects".equals(segment) || "rg_other_settings".equals(segment)) hostFragment.presentFragment(fragment);
         if (!TextUtils.isEmpty(targetRow) && fragment instanceof BaseCGPreferencesEntry) {
             ((BaseCGPreferencesEntry) fragment).scrollToRow(targetRow, unknown);
         }

@@ -77,17 +77,22 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         app.textValue = getVersion();
         // Keep the selected launcher icon's original colors in the native cell.
         app.onBind(view -> ((TextCell) view).getImageView().setColorFilter(null));
-        items.add(app);
+        items.add(app.slug("appVersion"));
         items.add(UItem.asButton(ROW_UPDATES, R.drawable.msg_retry_solar, getString(R.string.UP_CheckForUpdates))
                 .setLocked(checkingUpdates)
-                .setEnabled(!checkingUpdates));
+                .setEnabled(!checkingUpdates)
+                .slug("checkUpdates"));
         items.add(UItem.asShadow(SharedConfig.lastUpdateCheckTime > 0 ? getLastCheckUpdateTime() : null));
 
         items.add(UItem.asHeader(getString(R.string.CGP_About_Project)));
-        items.add(UItem.asButton(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub"));
-        items.add(UItem.asButton(ROW_BASE, R.drawable.github_cat, "Based on Cherrygram"));
-        items.add(UItem.asButton(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn)));
-        items.add(UItem.asButton(ROW_POLICY, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy)));
+        items.add(UItem.asButton(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub")
+                .slug("sourceCode"));
+        items.add(UItem.asButton(ROW_BASE, R.drawable.github_cat, getString(R.string.RG_BasedOnCherrygram))
+                .slug("basedOn"));
+        items.add(UItem.asButton(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn))
+                .slug("support"));
+        items.add(UItem.asButton(ROW_POLICY, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy))
+                .slug("privacyPolicy"));
         items.add(UItem.asShadow(null));
     }
 

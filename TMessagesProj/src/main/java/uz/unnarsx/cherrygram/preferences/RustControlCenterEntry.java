@@ -69,6 +69,8 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
     private static final int ROW_AUTO_BATTERY = 11;
     private static final int ROW_AUTO_CELLULAR = 12;
     private static final int ROW_AUTO_QUIET = 13;
+    private static final int ROW_AUTO_BATTERY_LEVEL = 14;
+    private static final int ROW_AUTO_QUIET_HOURS = 15;
 
     private static final int ROW_CHAT_OVERRIDES = 20;
     private static final int ROW_TEXT_MACROS = 21;
@@ -182,8 +184,10 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
 
         int selected = selectedPreset();
         items.add(UItem.asButton(ROW_PRESET, R.drawable.msg_photo_settings_solar,
-                getString(R.string.RG_Presets_Header), selected < 0 ? "" : getString(PRESET_LABELS[selected])));
-        items.add(UItem.asButton(ROW_PRESET_CUSTOM_SAVE, R.drawable.msg_saved, getString(R.string.RG_Preset_CustomSave)));
+                getString(R.string.RG_Presets_Header), selected < 0 ? "" : getString(PRESET_LABELS[selected]))
+                .slug("presets"));
+        items.add(UItem.asButton(ROW_PRESET_CUSTOM_SAVE, R.drawable.msg_saved, getString(R.string.RG_Preset_CustomSave))
+                .slug("savePreset"));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_VANILLA,
                         getString(R.string.RG_Vanilla_Title)
@@ -193,46 +197,70 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Automation_Header)));
-        items.add(UItem.asButton(ROW_FOCUS_TIMER, R.drawable.msg_autodelete, getString(R.string.RG_Focus_Title), getFocusValueText()));
+        items.add(UItem.asButton(ROW_FOCUS_TIMER, R.drawable.msg_autodelete, getString(R.string.RG_Focus_Title), getFocusValueText())
+                .slug("focusTimer"));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_BATTERY,
                         LocaleController.formatString(R.string.RG_Auto_Battery,
                                 RustControlCenterConfig.getBatteryEcoThreshold())
                 )
-                .setChecked(RustControlCenterConfig.getAutoEcoOnLowBattery()));
+                .setChecked(RustControlCenterConfig.getAutoEcoOnLowBattery())
+                .slug("autoBattery"));
+        if (RustControlCenterConfig.getAutoEcoOnLowBattery()) {
+            items.add(UItem.asButton(ROW_AUTO_BATTERY_LEVEL, R.drawable.msg_speed,
+                    getString(R.string.RG_Auto_Battery_Threshold),
+                    RustControlCenterConfig.getBatteryEcoThreshold() + "%")
+                    .slug("autoBatteryThreshold"));
+        }
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_CELLULAR,
                         getString(R.string.RG_Auto_Cellular)
                 )
-                .setChecked(RustControlCenterConfig.getPausePresenceOnCellular()));
+                .setChecked(RustControlCenterConfig.getPausePresenceOnCellular())
+                .slug("autoCellular"));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_QUIET,
                         LocaleController.formatString(R.string.RG_Auto_Quiet,
                                 RustControlCenterConfig.getQuietStartHour(), RustControlCenterConfig.getQuietEndHour())
                 )
-                .setChecked(RustControlCenterConfig.getQuietScheduleEnabled()));
+                .setChecked(RustControlCenterConfig.getQuietScheduleEnabled())
+                .slug("autoQuiet"));
+        if (RustControlCenterConfig.getQuietScheduleEnabled()) {
+            items.add(UItem.asButton(ROW_AUTO_QUIET_HOURS, R.drawable.msg_notifications,
+                    getString(R.string.RG_Auto_Quiet_Hours),
+                    String.format(Locale.US, "%02d:00–%02d:00",
+                            RustControlCenterConfig.getQuietStartHour(), RustControlCenterConfig.getQuietEndHour()))
+                    .slug("autoQuietHours"));
+        }
         items.add(UItem.asShadow(null));
 
         // Per-chat & Compose tools
         items.add(UItem.asHeader(getString(R.string.RG_PerChatAndText_Header)));
         int overrideCount = RustControlCenterConfig.overrideCount();
-        items.add(UItem.asButton(ROW_CHAT_OVERRIDES, R.drawable.msg_chats_remove, getString(R.string.RG_PerChat_ListTitle), countLabel(overrideCount)));
+        items.add(UItem.asButton(ROW_CHAT_OVERRIDES, R.drawable.msg_chats_remove, getString(R.string.RG_PerChat_ListTitle), countLabel(overrideCount))
+                .slug("chatOverrides"));
         items.add(SettingsHelper.asSwitchCG(
                 ROW_ENABLE_MACROS,
                 getString(R.string.RG_Macros_Enabled)
-        ).setChecked(RustControlCenterConfig.getEnableTextMacros()));
+        ).setChecked(RustControlCenterConfig.getEnableTextMacros()).slug("enableMacros"));
         items.add(UItem.asButton(ROW_TEXT_MACROS, R.drawable.msg_edit, getString(R.string.RG_Macros_Title),
-                countLabel(RustControlCenterConfig.macroCount())));
-        items.add(UItem.asButton(ROW_QUICK_SNIPPETS, R.drawable.msg_forward, getString(R.string.RG_Snippets_Title)));
+                countLabel(RustControlCenterConfig.macroCount())).slug("textMacros"));
+        items.add(UItem.asButton(ROW_QUICK_SNIPPETS, R.drawable.msg_forward, getString(R.string.RG_Snippets_Title))
+                .slug("quickSnippets"));
         items.add(UItem.asShadow(null));
 
         // Tools & Diagnostics
         items.add(UItem.asHeader(getString(R.string.RG_Tools_Header)));
-        items.add(UItem.asButton(ROW_DIAGNOSTICS, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title)));
-        items.add(UItem.asButton(ROW_CHANGELOG, R.drawable.msg_log, getString(R.string.RG_Changelog_Title)));
-        items.add(UItem.asButton(ROW_EXPORT_JSON, R.drawable.msg_shareout_solar, getString(R.string.RG_Config_ExportClipboard)));
-        items.add(UItem.asButton(ROW_IMPORT_JSON, R.drawable.msg_photo_settings_solar, getString(R.string.RG_Config_ImportClipboard)));
-        items.add(UItem.asButton(ROW_RESET_SELECTIVE, R.drawable.msg_reset_solar, getString(R.string.RG_Config_SelectiveReset)).red());
+        items.add(UItem.asButton(ROW_DIAGNOSTICS, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title))
+                .slug("diagnostics"));
+        items.add(UItem.asButton(ROW_CHANGELOG, R.drawable.msg_log, getString(R.string.RG_Changelog_Title))
+                .slug("changelog"));
+        items.add(UItem.asButton(ROW_EXPORT_JSON, R.drawable.msg_shareout_solar, getString(R.string.RG_Config_ExportClipboard))
+                .slug("exportJson"));
+        items.add(UItem.asButton(ROW_IMPORT_JSON, R.drawable.msg_photo_settings_solar, getString(R.string.RG_Config_ImportClipboard))
+                .slug("importJson"));
+        items.add(UItem.asButton(ROW_RESET_SELECTIVE, R.drawable.msg_reset_solar, getString(R.string.RG_Config_SelectiveReset)).red()
+                .slug("selectiveReset"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Catalog_Header)));
@@ -342,6 +370,23 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
             item.checked = next;
             SettingsHelper.updateCheckState(view, next);
+            updateRows(true);
+            return;
+        }
+        if (id == ROW_AUTO_BATTERY_LEVEL) {
+            int[] values = {10, 15, 20, 25, 30, 40, 50};
+            ArrayList<String> labels = new ArrayList<>(values.length);
+            int cur = RustControlCenterConfig.getBatteryEcoThreshold();
+            int selected = 0;
+            for (int i = 0; i < values.length; i++) {
+                labels.add(values[i] + "%");
+                if (values[i] == cur) selected = i;
+            }
+            PopupHelper.show(labels, getString(R.string.RG_Auto_Battery_Threshold), selected, getContext(), idx -> {
+                RustControlCenterConfig.setBatteryEcoThreshold(values[idx]);
+                RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
+                updateRows(true);
+            }, getResourceProvider());
             return;
         }
         if (id == ROW_AUTO_CELLULAR) {
@@ -358,6 +403,25 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
             item.checked = next;
             SettingsHelper.updateCheckState(view, next);
+            updateRows(true);
+            return;
+        }
+        if (id == ROW_AUTO_QUIET_HOURS) {
+            int[][] ranges = {{22, 6}, {22, 7}, {23, 7}, {23, 8}, {0, 8}, {1, 9}};
+            ArrayList<String> labels = new ArrayList<>(ranges.length);
+            int s = RustControlCenterConfig.getQuietStartHour();
+            int e = RustControlCenterConfig.getQuietEndHour();
+            int selected = 2;
+            for (int i = 0; i < ranges.length; i++) {
+                labels.add(String.format(Locale.US, "%02d:00–%02d:00", ranges[i][0], ranges[i][1]));
+                if (ranges[i][0] == s && ranges[i][1] == e) selected = i;
+            }
+            PopupHelper.show(labels, getString(R.string.RG_Auto_Quiet_Hours), selected, getContext(), idx -> {
+                RustControlCenterConfig.setQuietStartHour(ranges[idx][0]);
+                RustControlCenterConfig.setQuietEndHour(ranges[idx][1]);
+                RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
+                updateRows(true);
+            }, getResourceProvider());
             return;
         }
         if (id == ROW_CHAT_OVERRIDES) {

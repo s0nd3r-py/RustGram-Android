@@ -60,7 +60,7 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_MessageLook)));
         items.add(UItem.asButton(messageMenuRow, R.drawable.msg_list, getString(R.string.CP_MessageMenu))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Message_Menu)
         );
@@ -94,7 +94,7 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.ActionsChartTitle)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_ChatActions)));
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         messageFilterRow, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
@@ -118,7 +118,7 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.TelegramPremium)));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_ReactionsAndStickers)));
         items.add(SettingsHelper.asSwitchCG(reactionsOverlayRow, getString(R.string.CP_DisableReactionsOverlay))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getDisableReactionsOverlay())
                 .slug("reactionsOverlay")
