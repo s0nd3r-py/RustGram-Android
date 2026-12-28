@@ -1346,6 +1346,6 @@
     <string name="RG_SwitchColor_Pink">Pink</string>
     <string name="RG_SwitchColor_Teal">Teal</string>
     <string name="RG_SwitchColor_Mono">Monochrome</string>
-    <string name="RG_GhostDontReadStories">Don't mark stories as viewed</string>
+    <string name="RG_GhostDontReadStories">Don\'t mark stories as viewed</string>
     <string name="RG_SaveDisappearingMedia">Save view-once media to vault</string>
 </resources>

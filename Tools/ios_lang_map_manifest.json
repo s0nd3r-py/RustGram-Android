@@ -4,7 +4,7 @@
   "ios_source": "https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/Telegram-iOS/en.lproj/Localizable.strings",
   "ios_sha256": "d6518e437e0e6ae69fce4c8b843c81b3e019879229475603d9c4a6741f616f1a",
   "android_source": "TMessagesProj/src/main/res/values/strings.xml",
-  "android_sha256": "467405cec2f9ca893f4afc4c6623107e15738b3e691f42758e03d4ec58710a59",
+  "android_sha256": "29b214dd6560b63d674bb8acccddb9438592ea9bb34ad9f09a4939897b6118b5",
   "local_text_hash_line_endings": "LF",
   "ios_keys": 13894,
   "ios_duplicate_assignments_last_wins": 140,
