@@ -749,14 +749,14 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     private String getSwitchColorTitle(int preset) {
         return switch (preset) {
-            1 -> getString(R.string.RG_SwitchColor_Blue);
-            2 -> getString(R.string.RG_SwitchColor_Green);
-            3 -> getString(R.string.RG_SwitchColor_Orange);
-            4 -> getString(R.string.RG_SwitchColor_Purple);
-            5 -> getString(R.string.RG_SwitchColor_Red);
-            6 -> getString(R.string.RG_SwitchColor_Pink);
-            7 -> getString(R.string.RG_SwitchColor_Teal);
-            8 -> getString(R.string.RG_SwitchColor_Mono);
+            case 1 -> getString(R.string.RG_SwitchColor_Blue);
+            case 2 -> getString(R.string.RG_SwitchColor_Green);
+            case 3 -> getString(R.string.RG_SwitchColor_Orange);
+            case 4 -> getString(R.string.RG_SwitchColor_Purple);
+            case 5 -> getString(R.string.RG_SwitchColor_Red);
+            case 6 -> getString(R.string.RG_SwitchColor_Pink);
+            case 7 -> getString(R.string.RG_SwitchColor_Teal);
+            case 8 -> getString(R.string.RG_SwitchColor_Mono);
             default -> getString(R.string.RG_SwitchColor_Accent);
         };
     }
