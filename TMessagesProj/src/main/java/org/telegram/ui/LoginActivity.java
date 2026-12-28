@@ -1994,11 +1994,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private int chevronRightFilterColor, chevronRightSelectorColor;
         private CheckBoxCell syncContactsBox;
         private CheckBoxCell testBackendCheckBox;
-        private LinearLayout botLoginButton;
-        private ImageView botLoginIcon;
-        private TextView botLoginTitle;
-        private TextView botLoginSubtitle;
-        private ImageView botLoginArrow;
+        private TextView botLoginButton;
 
         @CountryState
         private int countryState = COUNTRY_STATE_NOT_SET_OR_VALID;
@@ -2540,46 +2536,18 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             addView(buttonsBox, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM, 22, 15, 22, 14));
 
             if (activityMode == MODE_LOGIN) {
-                botLoginButton = new LinearLayout(context);
-                botLoginButton.setOrientation(HORIZONTAL);
-                botLoginButton.setGravity(Gravity.CENTER_VERTICAL);
-                botLoginButton.setPadding(dp(14), dp(10), dp(14), dp(10));
-                botLoginButton.setMinimumHeight(dp(54));
-
-                botLoginIcon = new ImageView(context);
-                botLoginIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                botLoginIcon.setImageResource(R.drawable.msg_bot);
-                botLoginButton.addView(botLoginIcon, LayoutHelper.createLinear(34, 34, Gravity.CENTER_VERTICAL, LocaleController.isRTL ? 12 : 0, 0, LocaleController.isRTL ? 0 : 12, 0));
-
-                LinearLayout botTextLayout = new LinearLayout(context);
-                botTextLayout.setOrientation(VERTICAL);
-                botTextLayout.setGravity(Gravity.CENTER_VERTICAL);
-
-                botLoginTitle = new TextView(context);
-                botLoginTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-                botLoginTitle.setTypeface(AndroidUtilities.bold());
-                botLoginTitle.setText(getString(R.string.RG_BotLogin_Button));
-                botLoginTitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-                botTextLayout.addView(botLoginTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-
-                botLoginSubtitle = new TextView(context);
-                botLoginSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-                botLoginSubtitle.setText(getString(R.string.RG_BotLogin_Button_Sub));
-                botLoginSubtitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-                botLoginSubtitle.setLineSpacing(dp(1), 1.0f);
-                botTextLayout.addView(botLoginSubtitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 0));
-
-                botLoginButton.addView(botTextLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL));
-
-                botLoginArrow = new ImageView(context);
-                botLoginArrow.setImageResource(R.drawable.msg_inputarrow);
-                if (LocaleController.isRTL) {
-                    botLoginArrow.setScaleX(-1f);
-                }
-                botLoginButton.addView(botLoginArrow, LayoutHelper.createLinear(18, 18, Gravity.CENTER_VERTICAL, LocaleController.isRTL ? 0 : 8, 0, LocaleController.isRTL ? 8 : 0, 0));
-
+                botLoginButton = new TextView(context);
+                botLoginButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+                botLoginButton.setTypeface(AndroidUtilities.bold());
+                botLoginButton.setGravity(Gravity.CENTER);
+                botLoginButton.setPadding(dp(18), 0, dp(18), 0);
+                SpannableStringBuilder botSb = new SpannableStringBuilder();
+                botSb.append("+ ");
+                botSb.setSpan(new ColoredImageSpan(ContextCompat.getDrawable(getContext(), R.drawable.msg_bot)), 0, 1, 0);
+                botSb.append(getString(R.string.RG_BotLogin_Button));
+                botLoginButton.setText(botSb);
                 botLoginButton.setOnClickListener(v -> setPage(VIEW_BOT_TOKEN, true, null, false));
-                addView(botLoginButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 22, 0, 22, 10));
+                addView(botLoginButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 40, Gravity.CENTER_HORIZONTAL, 22, 0, 22, 8));
             }
             /** RustGram finish */
 
@@ -2851,16 +2819,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
             if (botLoginButton != null) {
                 int accent = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4);
-                int textPrimary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
-                int textSecondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6);
-                int surface = Theme.multAlpha(textPrimary, 0.04f);
-                int ripple = Theme.getColor(Theme.key_listSelector);
-                botLoginButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), surface, ripple));
-                botLoginIcon.setBackground(Theme.createCircleDrawable(dp(34), Theme.multAlpha(accent, 0.12f)));
-                botLoginIcon.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
-                botLoginTitle.setTextColor(textPrimary);
-                botLoginSubtitle.setTextColor(textSecondary);
-                botLoginArrow.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteHintText), PorterDuff.Mode.SRC_ATOP));
+                botLoginButton.setTextColor(accent);
+                botLoginButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(20), Color.TRANSPARENT, Theme.multAlpha(accent, 0.12f)));
             }
             updatePrivacyBoxColors();
 
@@ -11086,10 +11046,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private TextView subtitleView;
         private OutlineTextContainerView tokenOutlineView;
         private EditTextBoldCursor tokenField;
-        private ImageView visibilityButton;
-        private LinearLayout pasteButton;
         private ImageView pasteIcon;
-        private TextView pasteLabel;
+        private ImageView visibilityButton;
         private TextView errorView;
         private LinkSpanDrawable.LinksTextView botFatherLink;
 
@@ -11105,7 +11063,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             iconView = new ImageView(context);
             iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             iconView.setImageResource(R.drawable.msg_bot);
-            addView(iconView, LayoutHelper.createLinear(64, 64, Gravity.CENTER_HORIZONTAL, 0, 28, 0, 16));
+            addView(iconView, LayoutHelper.createLinear(48, 48, Gravity.CENTER_HORIZONTAL, 0, 28, 0, 14));
 
             titleView = new TextView(context);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
@@ -11134,7 +11092,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             tokenField.setSingleLine(true);
             tokenField.setMaxLines(1);
             tokenField.setHorizontallyScrolling(true);
-            tokenField.setPadding(dp(16), dp(15), dp(8), dp(15));
+            tokenField.setPadding(dp(16), dp(15), dp(4), dp(15));
             tokenField.setCursorSize(dp(20));
             tokenField.setCursorWidth(1.5f);
             tokenField.setHint(getString(R.string.RG_BotLogin_Hint));
@@ -11170,34 +11128,23 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             });
             inputRow.addView(tokenField, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL));
 
+            pasteIcon = new ImageView(context);
+            pasteIcon.setScaleType(ImageView.ScaleType.CENTER);
+            pasteIcon.setImageResource(R.drawable.msg_copy);
+            pasteIcon.setContentDescription(getString(R.string.RG_BotLogin_Paste));
+            pasteIcon.setOnClickListener(v -> pasteFromClipboard());
+            inputRow.addView(pasteIcon, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
+
             visibilityButton = new ImageView(context);
             visibilityButton.setScaleType(ImageView.ScaleType.CENTER);
             visibilityButton.setImageResource(R.drawable.msg_message);
             visibilityButton.setContentDescription(getString(R.string.RG_BotLogin_ShowToken));
             visibilityButton.setOnClickListener(v -> toggleTokenVisibility());
-            inputRow.addView(visibilityButton, LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
+            inputRow.addView(visibilityButton, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
 
             tokenOutlineView.addView(inputRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             tokenOutlineView.attachEditText(tokenField);
             addView(tokenOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 0, 16, 10));
-
-            pasteButton = new LinearLayout(context);
-            pasteButton.setOrientation(HORIZONTAL);
-            pasteButton.setGravity(Gravity.CENTER_VERTICAL);
-            pasteButton.setPadding(dp(14), dp(8), dp(14), dp(8));
-
-            pasteIcon = new ImageView(context);
-            pasteIcon.setImageResource(R.drawable.msg_copy);
-            pasteButton.addView(pasteIcon, LayoutHelper.createLinear(18, 18, Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
-
-            pasteLabel = new TextView(context);
-            pasteLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-            pasteLabel.setTypeface(AndroidUtilities.bold());
-            pasteLabel.setText(getString(R.string.RG_BotLogin_Paste));
-            pasteButton.addView(pasteLabel, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
-
-            pasteButton.setOnClickListener(v -> pasteFromClipboard());
-            addView(pasteButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 0, 16, 6));
 
             errorView = new TextView(context);
             errorView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
@@ -11359,7 +11306,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             int hint = Theme.getColor(Theme.key_windowBackgroundWhiteHintText);
             int ripple = Theme.getColor(Theme.key_listSelector);
 
-            iconView.setBackground(Theme.createCircleDrawable(dp(64), Theme.multAlpha(accent, 0.12f)));
+            iconView.setBackground(null);
             iconView.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
             titleView.setTextColor(textPrimary);
             subtitleView.setTextColor(textSecondary);
@@ -11369,15 +11316,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             tokenField.setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteInputFieldActivated));
             tokenOutlineView.updateColor();
 
+            pasteIcon.setBackground(Theme.createSelectorDrawable(ripple, 1));
+            pasteIcon.setColorFilter(new PorterDuffColorFilter(hint, PorterDuff.Mode.SRC_ATOP));
+
             visibilityButton.setBackground(Theme.createSelectorDrawable(ripple, 1));
             visibilityButton.setColorFilter(new PorterDuffColorFilter(
                     tokenVisible ? Theme.getColor(Theme.key_windowBackgroundWhiteInputFieldActivated) : hint,
                     PorterDuff.Mode.SRC_ATOP
             ));
-
-            pasteButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(18), Theme.multAlpha(accent, 0.10f), ripple));
-            pasteIcon.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
-            pasteLabel.setTextColor(accent);
 
             errorView.setTextColor(Theme.getColor(Theme.key_text_RedRegular));
             botFatherLink.setTextColor(textSecondary);
