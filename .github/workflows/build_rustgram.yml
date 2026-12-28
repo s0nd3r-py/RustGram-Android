@@ -1486,13 +1486,21 @@ jobs:
           path: release-notes-repo
           sparse-checkout: |
             .github/release_notes.md
+            gradle.properties
           sparse-checkout-cone-mode: false
+
+      - name: Read release version
+        id: release-meta
+        run: |
+          VER="$(grep -E '^APP_VERSION_NAME=' release-notes-repo/gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+          test -n "$VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: RustGram 0.2.0 (Build ${{ github.run_number }})
+          name: RustGram ${{ steps.release-meta.outputs.version }} (Build ${{ github.run_number }})
           body_path: release-notes-repo/.github/release_notes.md
           files: release-apks/**/*.apk
           fail_on_unmatched_files: true

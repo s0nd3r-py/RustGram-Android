@@ -170,7 +170,13 @@ public class UpdateHelper extends BaseRemoteHelper {
                             int tagIdx = finalUrl.indexOf("/releases/tag/");
                             if (tagIdx != -1) {
                                 tagName = finalUrl.substring(tagIdx + "/releases/tag/".length());
+                                int q = tagName.indexOf('?');
+                                if (q != -1) tagName = tagName.substring(0, q);
+                                int hash = tagName.indexOf('#');
+                                if (hash != -1) tagName = tagName.substring(0, hash);
+                                if (tagName.endsWith("/")) tagName = tagName.substring(0, tagName.length() - 1);
                                 htmlUrl = finalUrl;
+                                assets = fetchAssetsFromExpandedPage(tagName);
                             } else if (!response.isSuccessful()) {
                                 onError("HTTP " + response.code(), delegate);
                                 return;
@@ -195,11 +201,6 @@ public class UpdateHelper extends BaseRemoteHelper {
                     }
 
                     String downloadUrl = selectBestApkAsset(assets);
-                    if (TextUtils.isEmpty(downloadUrl) && !TextUtils.isEmpty(tagName)) {
-                        String versionStr = CGResourcesHelper.getCherryVersion();
-                        String abi = selectPrimaryAbi();
-                        downloadUrl = GITHUB_RELEASES_URL + "/download/" + tagName + "/RustGram-" + versionStr + "-" + abi + ".apk";
-                    }
                     if (TextUtils.isEmpty(downloadUrl)) {
                         downloadUrl = htmlUrl;
                     }
@@ -344,13 +345,60 @@ public class UpdateHelper extends BaseRemoteHelper {
         return anyApk;
     }
 
-    private static String selectPrimaryAbi() {
-        for (String abi : Build.SUPPORTED_ABIS) {
-            if ("arm64-v8a".equals(abi) || "armeabi-v7a".equals(abi)) {
-                return abi;
-            }
+    private JSONArray fetchAssetsFromExpandedPage(String tagName) {
+        if (TextUtils.isEmpty(tagName) || !tagName.matches("[a-zA-Z0-9._-]+")) {
+            return null;
         }
-        return "universal";
+        String url = GITHUB_RELEASES_URL + "/expanded_assets/" + tagName;
+        Request req = new Request.Builder()
+                .url(url)
+                .header("User-Agent", "RustGram-Android")
+                .build();
+        try (Response resp = httpClient.newCall(req).execute()) {
+            if (!resp.isSuccessful() || resp.body() == null) {
+                return null;
+            }
+            String html = readBoundedUtf8(resp.body().byteStream(), 1024 * 1024);
+            if (TextUtils.isEmpty(html)) {
+                return null;
+            }
+            String prefix = "/s0nd3r-py/RustGram-Android/releases/download/" + tagName + "/";
+            JSONArray result = new JSONArray();
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            int from = 0;
+            while (true) {
+                int idx = html.indexOf(prefix, from);
+                if (idx == -1) break;
+                int end = html.indexOf('"', idx);
+                if (end == -1) break;
+                String relPath = html.substring(idx, end);
+                from = end + 1;
+                if (!relPath.endsWith(".apk") || !seen.add(relPath)) continue;
+                String name = relPath.substring(prefix.length());
+                if (name.contains("/") || name.contains("?")) continue;
+                JSONObject obj = new JSONObject();
+                obj.put("name", name);
+                obj.put("browser_download_url", "https://github.com" + relPath);
+                result.put(obj);
+            }
+            return result.length() > 0 ? result : null;
+        } catch (Exception e) {
+            FileLog.e(e);
+            return null;
+        }
+    }
+
+    private static String readBoundedUtf8(InputStream in, int maxBytes) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = in.read(buf)) != -1 && total < maxBytes) {
+            int keep = Math.min(n, maxBytes - total);
+            out.write(buf, 0, keep);
+            total += keep;
+        }
+        return out.toString("UTF-8");
     }
 
     public boolean isDownloading() {
@@ -600,6 +648,9 @@ public class UpdateHelper extends BaseRemoteHelper {
                         .build();
                 try (Response resp = httpClient.newCall(req).execute()) {
                     if (resp.code() != 206 || resp.body() == null) {
+                        if (resp.code() == 404 || resp.code() == 410) {
+                            throw new IllegalStateException("HTTP " + resp.code());
+                        }
                         throw new IllegalStateException("Range HTTP " + resp.code());
                     }
                     try (InputStream in = resp.body().byteStream();
@@ -615,6 +666,17 @@ public class UpdateHelper extends BaseRemoteHelper {
                     }
                 }
                 if (partFile.length() == expectedLen) return;
+            } catch (IllegalStateException e) {
+                if ("HTTP 404".equals(e.getMessage()) || "HTTP 410".equals(e.getMessage())) {
+                    throw e;
+                }
+                lastErr = e;
+                try {
+                    Thread.sleep(400L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ie;
+                }
             } catch (Exception e) {
                 lastErr = e;
                 try {
@@ -656,6 +718,17 @@ public class UpdateHelper extends BaseRemoteHelper {
                     }
                 }
                 if (totalBytes <= 0L || tmpFile.length() == totalBytes) return;
+            } catch (IllegalStateException e) {
+                if ("HTTP 404".equals(e.getMessage()) || "HTTP 410".equals(e.getMessage())) {
+                    throw e;
+                }
+                lastErr = e;
+                try {
+                    Thread.sleep(500L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ie;
+                }
             } catch (Exception e) {
                 lastErr = e;
                 try {
