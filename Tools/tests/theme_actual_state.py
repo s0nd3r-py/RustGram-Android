@@ -32,8 +32,9 @@ def method(source, signature):
 mapping = method(style, 'private fun mapPalette(')
 material = mapping[mapping.index('val base ='):mapping.index('val mi by lazy')]
 assert 'effectiveCustomAccentArgb' not in method(controller, 'fun getAutoPickerItem()')
-prefs = config[config.index('    private val paletteStyle'):config.index('    var customFont:')]
-font = config[config.index('    var customFont:'):config.index('    var emojiPack')]
+font_start = '    @Volatile private var cachedCustomFont' if '    @Volatile private var cachedCustomFont' in config else '    var customFont:'
+prefs = config[config.index('    private val paletteStyle'):config.index(font_start)]
+font = config[config.index(font_start):config.index('    var emojiPack')]
 methods = '\n'.join(method(controller, signature) for signature in (
     'private fun baseForPalette()', 'fun resolveStartupDarkOverride()', 'fun hasCustomRustScheme()', 'fun hasFixedRustScheme()',
     'fun clearCustomSchemeForStockTheme()', 'fun prepareForDayNightToggle()',
@@ -1058,6 +1059,7 @@ with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     (root / 'ThemeState.kt').write_text(source)
     (root / 'Context.kt').write_text('package android.content\nobject Context { const val MODE_PRIVATE = 0 }')
     (root / 'Dialogs.kt').write_text('package org.telegram.ui\nobject DialogsActivity { var switchingTheme = false }')
+    (root / 'SharedPrefsCache.kt').write_text('package uz.unnarsx.cherrygram.preferences\nobject SharedPrefsCache { @Volatile var generation: Int = 0; fun invalidate() { generation++ } }')
     subprocess.run([args.kotlinc, *root.glob('*.kt'), '-no-stdlib', '-no-reflect', '-nowarn',
                     '-classpath', args.stdlib, '-jvm-target', '17', '-d', root / 'test.jar'], check=True)
     subprocess.run(['java', '-cp', f'{root}/test.jar:{args.stdlib}', 'ThemeStateKt'], check=True)

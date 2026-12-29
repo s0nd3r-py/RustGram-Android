@@ -264,7 +264,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private View getOrBuildHeaderCard(Context context) {
         if (context == null) return null;
         org.telegram.ui.LauncherIconController.LauncherIcon icon = org.telegram.ui.LauncherIconController.getCurrentIcon();
-        android.graphics.Bitmap custom = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256);
+        android.graphics.Bitmap custom = me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()
+                ? me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256) : null;
         int customGen = custom != null ? custom.getGenerationId() : 0;
         if (headerCardView != null && lastHeaderIcon == icon && lastHeaderCustomIconGen == customGen) {
             return headerCardView;

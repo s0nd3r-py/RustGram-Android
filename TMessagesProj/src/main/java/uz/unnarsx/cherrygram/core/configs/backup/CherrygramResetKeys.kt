@@ -31,23 +31,33 @@ object CherrygramResetKeys {
     @JvmField
     val KEYS: Set<String> = setOf(
         /** CherrygramCoreConfig */
-        "CG_NavigationAnimation", "CG_ActionbarCrossfade", "CG_PredictiveBack",
+        "CG_NavigationAnimation_v2", "CG_ActionbarCrossfade", "CG_PredictiveBack",
         "CP_SilenceNonContacts", "CG_IgnoreMentions", "CG_IgnoreMentionsMarkAsRead", "AP_Old_Notification_Icon", "CG_ResidentNotification",
         "CP_HideStories", "CP_ArchiveStoriesFromUsers", "CP_ArchiveStoriesFromChannels",
-        "CP_NoRounding1", "AP_SystemEmoji", "AP_SystemFonts", "CP_EdgeToEdge", "AP_Tablet_Mode",
+        "CP_NoRounding1", "AP_SystemEmoji", "AP_SystemFonts_v2", "CP_EdgeToEdge", "AP_Tablet_Mode",
         "EP_DownloadSpeedBoost", "EP_UploadSpeedBoost", "EP_SlowNetworkMode",
-        "CG_Install_Beta_Ver", "CG_Check_Auto_OTA",
+        "CG_Install_Beta_Ver", "CG_Check_Auto_OTA", "RG_AutoUpdateComponents",
+        "RG_RustPerfBoost", "RG_ScrollThrottleBg", "RG_FtsIndexing", "RG_RustCryptoAccel",
+        "RG_HideTypingDialogs", "RG_ConfirmOutgoingCalls", "RG_HighRefreshRateUnlock",
+        "RG_UrlSafetyGuard", "RG_FilterZalgo", "RG_ArchiveOnPull", "RG_MiniAppEngineMode",
         "DP_BrandedScreenshots", "CG_Sleep_Timer",
 
         /** CherrygramAppearanceConfig */
-        "AP_CenterTitle", "AP_HideSearchField", "AP_DrawSnowInActionBar",
-        "AP_IconBasedSplash", "AP_Icon_Replacements1", "AP_OneUI_SwitchStyle", "AP_DisableDividers", "AP_GlareEffect",
+        "AP_CenterTitle", "AP_HideSearchField",
+        "RG_IconBasedSplash_v1", "AP_Icon_Replacements1", "AP_OneUI_SwitchStyle_v2", "AP_DisableDividers_v2", "AP_GlareEffect",
+        "RG_UiStyle_v2", "RG_CustomFont_v3", "RG_SwitchColor_v1", "RG_EmojiPack", "RG_AvatarShape_v2",
+        "RG_MotionBlurType", "RG_MotionBlurIntensity", "RG_FallingParticleStyle_v1",
+        "RG_ClawdPetMode_v1", "RG_ClawdPetSize_v1", "RG_ClawdPetColor_v1", "RG_ClawdCompanionMode_v3", "RG_PetIdleOpacity_v1",
+        "RG_Pets_ShowProfile_v1", "RG_Pets_ShowChats_v1", "RG_Pets_ShowDialogs_v1", "RG_Pets_ShowOthers_v1",
+        "RG_Pets_AnimEnabled_v1", "RG_Pets_AnimSpeed_v1", "RG_Pets_ExtraAnims_v1", "RG_Pets_ReduceMotion_v1",
+        "RG_Pets_EcoMode_v1", "RG_Pets_PauseOffscreen_v1", "RG_Pets_MaxConcurrent_v1",
         "CP_NewTabs_RemoveAllChats", "CP_NewTabs_NoCounter", "CP_TabsIncludeMutedInCounter",
         "AP_TabMode", "AP_TabStyleAddStroke", "AP_FolderNameInHeader", "AP_FoldersAtBottom",
         "AP_ShowMainTabs", "AP_OpenSettingsBySwipe", "AP_MainTabsPosition_New", "AP_ShowSearchInTabs_New",
         "AP_ShowMainTabsTitle", "AP_MainTabsForceOpenChats",
-        "AP_SharedMediaTabsOrder", "AP_ProfileDesign",
+        "AP_SharedMediaTabsOrder", "AP_ProfileDesign", "AP_NewProfileDesign", "AP_RoundProfileActions",
         "AP_DrawSnowInActionBar_v2", "AP_DrawSnowInChat_v2",
+        "CP_ForwardMsgDate", "AP_PencilIcon",
         "CP_ShowSeconds", "CP_DisablePremiumStatuses", "CP_ReplyBackground", "CP_ReplyCustomColors", "CP_ReplyBackgroundEmoji",
         "CP_ProfileHidePhoneNumber", "CP_ProfileChannelPreview", "AP_ShowID_DC_new",
         "CP_ProfileBirthDatePreview", "CP_ProfileBusinessPreview", "CP_ProfileBackgroundColor", "CP_ProfileBackgroundEmoji",
@@ -58,30 +68,31 @@ object CherrygramResetKeys {
         "CP_Shortcut_JumpToBegin", "CP_Shortcut_DeleteAll", "CP_Shortcut_SavedMessages", "CP_Shortcut_Browser",
         "CP_Admins_Reactions", "CP_Admins_Permissions", "CP_Admins_Administrators",
         "CP_Admins_Members", "CP_Admins_Statistics", "CP_Admins_RecentActions",
-        "CP_CustomWallpapers", "AP_DrawSnowInChat", "CP_DiscussInsteadOfMute", "CP_iOSMessageInputField",
+        "CP_CustomWallpapers", "CP_DiscussInsteadOfMute", "CP_iOSMessageInputField",
         "CP_HideSendAsChannel", "CP_HideMuteUnmuteButton", "CP_OldChannelBottomBar", "CP_Slider_RecentEmojisAmplifier", "CP_Slider_RecentStickersAmplifier",
-        "CP_HideKeyboardOnScrollIntensity",
+        "CP_CustomChatForSavedMessages", "CP_HideKeyboardOnScrollIntensity",
         "CP_AutoQuoteReplies", "CP_DisableSwipeToNext", "CP_DisableVibration", "CP_OpenLinksInIV",
-        "CP_RecordMultiMic", "CP_RecordInStereo", "CP_MuteSystemSounds", "CP_VoiceMessagesAutoPlay",
+        "RG_RecordMultiMic_v2", "CP_RecordInStereo", "CP_MuteSystemSounds", "CP_VoiceMessagesAutoPlay",
         "CP_PlayVideo", "CP_AutoPauseVideo", "CP_MaxVideoQuality", "CP_VideoSeekDuration",
         "CP_Notification_Sound", "CP_VibrationInChats",
         "CG_ForwardAuthorship", "CG_ForwardCaptions", "CG_ForwardNotify", "CG_NoAuthorship", "CG_NoCaptions",
         "CG_UnarchiveOnSwipe", "CG_SortByUnread",
+        "RG_ConfirmSendStickers", "RG_HideDateOnScroll", "RG_CopyMsgIdShortcut", "RG_ReplaceEditedWithIcon",
 
         /** CherrygramMessagesConfig */
-        "CP_GeminiModelName", "CP_GeminiTemperature",
-        "CP_BlurMessageMenuBackground", "CP_MsgMenuShowWholeAlbum", "CP_MsgMenuNativeBlur1", "CP_RememberKeyboardState", "CP_FixMsgMenuAnim",
+        "CP_GeminiModelName", "CP_GeminiSystemPrompt", "CP_GeminiTemperature", "CP_GeminiProxyMode", "CP_GeminiProxyType", "CP_VoiceTranscriptionProvider",
+        "RG_BlurBehindMessage", "CP_BlurMessageMenuBackground", "CP_MsgMenuShowWholeAlbum", "CP_MsgMenuNativeBlur1", "CP_MsgMenuOpenByLongPress_v2", "CP_RememberKeyboardState", "CP_FixMsgMenuAnim",
         "CP_ShowSaveForNotifications", "CP_ShowGemini", "CP_ShowReply", "CP_ShowReplyDirectly", "CP_ShowReplyWithTimecode", "CP_ShowSaveToGallery", "CP_ShowCopyPhoto",
-        "CP_ShowCopyPhotoAsSticker", "CP_ShowSaveToDownloads", "CP_ShowShare", "CP_ShowClearFromCache", "CP_ShowForward",
-        "CP_ShowForward_WO_Authorship", "CP_ShowViewHistory", "CP_ShowSaveMessage", "CP_ShowReport", "CP_OpenInExternalApp",
+        "CP_ShowCopyPhotoAsSticker", "CP_ShowSaveToDownloads", "CP_ShowShare", "CP_ShowClearFromCache", "CP_ShowForward_v2",
+        "CP_ShowForward_WO_Authorship_v2", "CP_ShowViewHistory", "CP_ShowSaveMessage", "CP_ShowReport", "CP_OpenInExternalApp",
         "CP_ShowJSON", "CP_JacksonJSON_Provider", "CP_MsgMenuItemsCompactView",
         "CP_LargerVoiceMessagesLayout", "CP_Slider_MediaAmplifier", "CP_Slider_StickerAmplifier", "CP_Slider_GifsAmplifier",
         "CP_ShareDrawStoryButton", "CP_UsersDrawShareButton", "CP_SupergroupsDrawShareButton",
         "CP_ChannelsDrawShareButton", "CP_BotsDrawShareButton", "CP_StickersDrawShareButton",
-        "CP_WideMessagesLayout", "CP_TimeOnStick", "CP_ForwardMsgDate", "AP_PencilIcon",
+        "CP_WideMessagesLayout", "CP_TimeOnStick",
         "CP_EnableMsgFilter", "CP_MsgFiltersElements", "CP_MsgFiltersDetectTranslit", "CP_MsgFiltersMatchExactWord",
         "CP_MsgFiltersExcludeUsers", "CP_MsgFiltersExcludeBots", "CP_MsgFiltersExcludeGroups", "CP_MsgFiltersExcludeChannels",
-        "CP_MsgFiltersDetectEntities", "CP_MsgFiltersFullyHideMessages", "CP_MsgFiltersHideFromBlocked1",
+        "CP_MsgFiltersDetectEntities", "CP_MsgFiltersHideFromBlocked1",
         "CP_MsgFiltersHideAll", "CP_MsgFiltersCollapseAutomatically", "CP_MsgFilterTransparentMsg",
         "CP_LeftBottomButtonAction", "CP_DoubleTapAction", "CP_MessageSlideAction", "CP_DeleteForAll",
         "CP_DisableReactionsOverlay", "CP_DisableReactionAnim", "CP_DisablePremStickAnim", "CP_DisablePremStickAutoPlay",
@@ -89,8 +100,8 @@ object CherrygramResetKeys {
         "translationKeyboardTarget", "translationTarget", "translationTargetGemini",
 
         /** CherrygramCameraConfig */
-        "CP_CameraType1", "CP_DisableAttachCam", "CP_UseDualCamera", "CP_CameraAspectRatio",
-        "CP_CameraResolution", "CP_StartFromUltraWideCam", "CP_CameraFpsRange",
+        "CP_CameraType1", "CP_DisableAttachCam", "CP_UseDualCamera", "CP_CameraAspectRatio", "CP_CameraNewEncoder", "CG_Round_Video_Resolution",
+        "CP_CameraResolution", "CP_StartFromUltraWideCam", "CP_CameraFpsRange", "CP_FixZoomSlider",
         "CP_VideoStabilisation", "CP_OpticalStabilisation", "CP_ContinuousAutofocus", "CP_NoiceReduction",
         "CP_FaceDetection", "CP_BokehEffect", "CP_CenterCameraControlButtons", "CP_ExposureSlider", "CP_RearCam", "CP_RearCamFallbackLevel", "CP_RearCamFallbackSettings",
         "CG_Round_Flash_Warmth_Intensity", "CG_Round_Flash_Intensity", "CG_Round_Rear_Flash_Intensity",
@@ -99,6 +110,8 @@ object CherrygramResetKeys {
         // Resetting appearance must never remove locks or change which credentials unlock them.
         "SP_NoProxySponsor",
         "CP_HideArchivedStories",
+        "RG_GhostDontReadMessages", "RG_GhostDontReadStories", "RG_GhostDontSendTyping", "RG_GhostDontSendOnline",
+        "RG_SaveDeletedMessages", "RG_SaveDisappearingMedia", "RG_SaveEditHistory", "RG_StripUrlTrackers",
 
         /** CherrygramExperimentalConfig */
         "CG_Use_CG_OOMHandler", "CG_OOMHandlerPopup", "CG_OOMHandlerPopupThreshold",
@@ -106,7 +119,15 @@ object CherrygramResetKeys {
         /** CherrygramDebugConfig */
         "EP_ShowRPCErrors", "CP_OldTimeStyle",
         "replacePunctuationMarks", "editTextSuggestionsFix", "fixChineseKeyboards", "audioSource",
-        "sendVideosMaxQuality", "CP_PlayGIFsAsVideos1", "CP_HideVideoTimestamp", "fakeDelete",
+        "sendVideosMaxQuality", "CP_PlayGIFsAsVideos1", "CP_HideVideoTimestamp",
+
+        /** RustControlCenterConfig */
+        "RG_VanillaMode_v1", "RG_ShowCharCounter_v1", "RG_EnableTextMacros_v1", "RG_ConfirmLargeChat_v1",
+        "RG_LargeChatThreshold_v1", "RG_NightSendGuard_v1", "RG_StreamerPrivacy_v1", "RG_MinimalistMode_v1",
+        "RG_RememberVoiceSpeed_v1", "RG_SavedVoiceSpeedX100_v1", "RG_AutoPauseOnCall_v1", "RG_ConfirmLargeDownload_v1",
+        "RG_ShowChatNotes_v1", "RG_AutoHidePetLowFps_v1", "RG_AutoEcoBattery_v1", "RG_BatteryThreshold_v1",
+        "RG_PausePresenceCellular_v1", "RG_QuietScheduleEnabled_v1", "RG_QuietStartHour_v1", "RG_QuietEndHour_v1",
+        "RG_FocusModeUntilMs_v1", "RG_ActivePreset_v1", "RG_ExpVerboseDiag_v1", "RG_ExpPetBounce_v1",
     )
 
 }

@@ -31,7 +31,8 @@ cache_methods = "\n".join(method(android, signature) for signature in
                            ("public static void clearTypefaceCache()", "public static Typeface getTypeface(String assetPath)"))
 cache_methods = cache_methods.replace("me.s0nd3r.rustgram.core.RustFontController", "RustFontController")
 apply_style = method(controller, "fun applyUiStyle(")
-font_getter = appearance[appearance.index("    var customFont:"):appearance.index("    var emojiPack")]
+font_start = "    @Volatile private var cachedCustomFont" if "    @Volatile private var cachedCustomFont" in appearance else "    var customFont:"
+font_getter = appearance[appearance.index(font_start):appearance.index("    var emojiPack")]
 assert "customFont =" not in apply_style and "applyCustomFont(" not in apply_style
 assert "AndroidUtilities.clearTypefaceCache()" in method(font, "fun applyCustomFont(")
 assert "Theme.reloadAllResources(ctx)" in method(font, "fun applyCustomFont(")
@@ -177,11 +178,12 @@ with tempfile.TemporaryDirectory(prefix="rustgram-style-font-") as directory:
     tmp = Path(directory)
     (tmp / "NativeCache.java").write_text(java)
     (tmp / "StyleFont.kt").write_text(kotlin)
+    (tmp / "SharedPrefsCache.kt").write_text('package uz.unnarsx.cherrygram.preferences\nobject SharedPrefsCache { @Volatile var generation: Int = 0; fun invalidate() { generation++ } }')
     commands = [
         ["javac", "-d", directory, str(tmp / "NativeCache.java")],
         ["java", "-cp", args.compiler_classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
          "-no-stdlib", "-no-reflect", "-nowarn", "-classpath", os.pathsep.join((directory, args.stdlib)),
-         "-jvm-target", "17", "-d", directory, str(tmp / "StyleFont.kt")],
+         "-jvm-target", "17", "-d", directory, str(tmp / "StyleFont.kt"), str(tmp / "SharedPrefsCache.kt")],
         ["java", "-cp", os.pathsep.join((directory, args.stdlib)), "StyleFontKt"],
     ]
     for label, command in zip(("real cache javac", "style controller kotlinc", "font regression"), commands):

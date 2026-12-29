@@ -247,6 +247,7 @@ object TgWsProxyEngine {
             } catch (t: Throwable) {
                 FileLog.e(t)
                 running.set(false)
+                AndroidUtilities.runOnUIThread { disableClientProxy() }
             } finally {
                 closeServerSocket()
             }
@@ -515,7 +516,7 @@ object TgWsProxyEngine {
             val domains = wsDomains(dc, isMedia)
             var ws = pollPool(dcKey, targetIp, domains, cfg.poolSize)
             if (ws == null) {
-                ws = connectAnyDomain(targetIp, domains, 20_000)
+                ws = connectAnyDomain(targetIp, domains, 8_000)
             }
             if (ws == null) {
                 dcFailUntil[dcKey] = now + DC_FAIL_COOLDOWN_MS
@@ -592,7 +593,7 @@ object TgWsProxyEngine {
         try {
             Socket().use { remote ->
                 configureSocket(remote)
-                remote.connect(InetSocketAddress(dstHost, dstPort), 20_000)
+                remote.connect(InetSocketAddress(dstHost, dstPort), 10_000)
                 remote.soTimeout = 0
                 val remoteOut = remote.getOutputStream()
                 remoteOut.write(initialData)

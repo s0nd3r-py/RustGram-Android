@@ -44,10 +44,11 @@ config = CONFIG.read_text()
 sync = SYNC.read_text()
 ownership = config[config.index("    private fun activeAccountUid"):config.index("    /** Header start */")]
 legacy = config[config.index("    var cachedWorkerTokenUid:", config.index("    /** Profile Banner & Live Presence start")):config.index("    /** Profile Banner & Live Presence finish */")]
+font_start = "    @Volatile private var cachedCustomFont" if "    @Volatile private var cachedCustomFont" in config else "    var customFont:"
 style_slices = [
     config[config.index("    var centerTitle:"):config.index("    var hideSearchFiled")],
     config[config.index("    var oneUI_SwitchStyle:"):config.index("    const val UI_STYLE_DEFAULT")],
-    config[config.index("    var customFont:"):config.index("    var emojiPack")],
+    config[config.index(font_start):config.index("    var emojiPack")],
 ]
 functions = ["httpFallback", "httpFallbackBytes", "invalidateSessionToken", "invalidateSessionTokenForOwner",
              "normalizeWorkerUrl", "validBannerVersion", "getWorkerUrl", "ensureSessionTokenBlocking", "ensureSessionTokenForOwnerBlocking",
@@ -505,6 +506,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-banner-isolation-") as directo
         (tmp / name).write_text(text)
     # Production getWorkerUrl references the real BuildVars package only.
     (tmp / "BuildVars.kt").write_text('package org.telegram.messenger\nobject BuildVars { const val RUSTGRAM_WORKER_URL = "https://offline.invalid" }')
+    (tmp / "SharedPrefsCache.kt").write_text('package uz.unnarsx.cherrygram.preferences\nobject SharedPrefsCache { @Volatile var generation: Int = 0; fun invalidate() { generation++ } }')
     compile_command = ["java", "-Dorg.fusesource.jansi.Ansi.disable=true", "-cp", args.compiler_classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                        "-no-stdlib", "-no-reflect", "-nowarn", "-classpath", args.stdlib, "-jvm-target", "17",
                        "-d", directory, *map(str, tmp.glob("*.kt"))]

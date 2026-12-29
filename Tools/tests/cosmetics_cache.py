@@ -166,6 +166,13 @@ class TextPaint(source: TextPaint? = null) {
     var shader: Shader? = null
     var color = 1234
     var alpha = 180
+    fun set(source: TextPaint) {
+        typeface = source.typeface
+        textSize = source.textSize
+        shader = source.shader
+        color = source.color
+        alpha = source.alpha
+    }
 }
 abstract class MetricAffectingSpan {
     abstract fun updateMeasureState(paint: TextPaint)

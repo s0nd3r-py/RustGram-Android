@@ -51,19 +51,19 @@ object BackupHelper {
 
     private val BACKUP_KEYS = setOf(
         // General
-        "AP_SystemEmoji", "AP_SystemFonts", "AP_Tablet_Mode", "AP_Old_Notification_Icon", "CG_ResidentNotification",
+        "AP_SystemEmoji", "AP_SystemFonts_v2", "AP_Tablet_Mode", "AP_Old_Notification_Icon", "CG_ResidentNotification",
         "CP_HideStories", "CP_ArchiveStoriesFromUsers", "CP_ArchiveStoriesFromChannels", "CP_CustomWallpapers",
         "CP_DisableReactionsOverlay", "CP_DisableReactionAnim", "CP_DisablePremStickAnim",
         "CP_DisablePremStickAutoPlay",
 
         // Appearance
-        "AP_Icon_Replacements1", "AP_OneUI_SwitchStyle", "AP_DisableDividers", "AP_GlareEffect", "AP_CenterTitle",
-        "AP_HideSearchField", "AP_IconBasedSplash", "AP_NewProfileDesign", "AP_RoundProfileActions",
+        "AP_Icon_Replacements1", "AP_OneUI_SwitchStyle_v2", "AP_DisableDividers_v2", "AP_GlareEffect", "AP_CenterTitle",
+        "AP_HideSearchField", "RG_IconBasedSplash_v1", "AP_NewProfileDesign", "AP_RoundProfileActions",
         "CP_ForwardMsgDate", "AP_PencilIcon", "CP_ShowSeconds", "CP_DisablePremiumStatuses",
         "CP_ReplyBackground", "CP_ReplyCustomColors", "CP_ReplyBackgroundEmoji", "CP_ProfileHidePhoneNumber", "CP_ProfileChannelPreview",
         "AP_ShowID_DC_new", "CP_ProfileBirthDatePreview", "CP_ProfileBusinessPreview", "CP_ProfileBackgroundColor",
         "CP_ProfileBackgroundEmoji", "AP_FoldersAtBottom", "AP_FolderNameInHeader", "CP_NewTabs_RemoveAllChats", "CP_NewTabs_NoCounter",
-        "CP_TabsIncludeMutedInCounter", "AP_TabMode", "AP_TabStyleAddStroke", "AP_DrawSnowInActionBar", "AP_DrawSnowInChat",
+        "CP_TabsIncludeMutedInCounter", "AP_TabMode", "AP_TabStyleAddStroke",
 
         // Bottom tabs
         "AP_ShowMainTabs", "AP_OpenSettingsBySwipe", "AP_MainTabsPosition_New", "AP_ShowSearchInTabs_New",
@@ -86,29 +86,29 @@ object BackupHelper {
         "CP_SupergroupsDrawShareButton", "CP_ChannelsDrawShareButton", "CP_BotsDrawShareButton",
         "CP_StickersDrawShareButton", "CP_ShowSaveForNotifications", "CP_ShowGemini", "CP_ShowReply", "CP_ShowReplyDirectly", "CP_ShowReplyWithTimecode",
         "CP_ShowSaveToGallery", "CP_ShowCopyPhoto", "CP_ShowCopyPhotoAsSticker", "CP_ShowSaveToDownloads", "CP_ShowShare",
-        "CP_ShowClearFromCache", "CP_ShowForward", "CP_ShowForward_WO_Authorship", "CP_ShowViewHistory", "CP_ShowSaveMessage",
+        "CP_ShowClearFromCache", "CP_ShowForward_v2", "CP_ShowForward_WO_Authorship_v2", "CP_ShowViewHistory", "CP_ShowSaveMessage",
         "CP_ShowReport", "CP_OpenInExternalApp", "CP_ShowJSON", "CP_JacksonJSON_Provider",
         "CP_LargerVoiceMessagesLayout", "CP_Slider_MediaAmplifier", "CP_Slider_StickerAmplifier", "CP_Slider_GifsAmplifier",
         "CP_EnableMsgFilter", "CP_MsgFiltersElements", "CP_MsgFiltersDetectTranslit",
-        "CP_MsgFiltersMatchExactWord", "CP_MsgFiltersDetectEntities", "CP_MsgFiltersFullyHideMessages", "CP_MsgFiltersHideFromBlocked1",
+        "CP_MsgFiltersMatchExactWord", "CP_MsgFiltersDetectEntities", "CP_MsgFiltersHideFromBlocked1",
         "CP_MsgFiltersHideAll", "CP_MsgFiltersCollapseAutomatically", "CP_MsgFilterTransparentMsg",
         "CP_MsgFiltersExcludeUsers", "CP_MsgFiltersExcludeBots", "CP_MsgFiltersExcludeGroups", "CP_MsgFiltersExcludeChannels",
         "CP_AutoQuoteReplies", "CP_WideMessagesLayout", "CP_TimeOnStick",
         "CP_LeftBottomButtonAction", "CP_DoubleTapAction", "CP_MessageSlideAction", "CP_DeleteForAll",
         "CP_MuteSystemSounds", "CP_VoiceMessagesAutoPlay", "CP_PlayVideo", "CP_AutoPauseVideo", "CP_DisableVibration", "CP_OpenLinksInIV",
         "CP_VideoSeekDuration", "CP_Notification_Sound", "CP_VibrationInChats", "CP_SilenceNonContacts", "CG_UnarchiveOnSwipe",
-        "CP_RecordMultiMic", "CP_RecordInStereo", "CG_SortByUnread",
+        "RG_RecordMultiMic_v2", "CP_RecordInStereo", "CG_SortByUnread",
 
         // Camera
         "CP_CameraType1", "CP_DisableAttachCam", "CP_UseDualCamera", "CP_CameraAspectRatio",
-        "CP_StartFromUltraWideCam", /* "CP_CameraFpsRange", */
+        "CP_StartFromUltraWideCam", "CP_CameraFpsRange",
         "CP_VideoStabilisation", "CP_OpticalStabilisation", "CP_ContinuousAutofocus", "CP_NoiceReduction", "CP_FaceDetection",
         "CP_CenterCameraControlButtons", "CP_ExposureSlider", "CP_RearCam",
 
         // Device locks, credentials and data-sharing choices stay on this installation.
 
         // Experimental
-        "CG_NavigationAnimation", "CG_ActionbarCrossfade", "EP_DownloadSpeedBoost", "EP_UploadSpeedBoost", "EP_SlowNetworkMode"
+        "CG_NavigationAnimation_v2", "CG_ActionbarCrossfade", "EP_DownloadSpeedBoost", "EP_UploadSpeedBoost", "EP_SlowNetworkMode"
     )
 
     fun backupSettings(fragment: BaseFragment?) {
@@ -200,6 +200,7 @@ object BackupHelper {
                 }
             }
 
+            uz.unnarsx.cherrygram.preferences.SharedPrefsCache.invalidate()
             showRestartDialog(context)
         } catch (e: Exception) {
             handleError(context, e)
@@ -218,6 +219,7 @@ object BackupHelper {
                     context.getSharedPreferences(SP_NAME, Activity.MODE_PRIVATE).edit(commit = true) {
                         for (key in CherrygramResetKeys.KEYS) remove(key)
                     }
+                    uz.unnarsx.cherrygram.preferences.SharedPrefsCache.invalidate()
                     showRestartDialog(context)
                 } catch (e: Exception) {
                     handleError(context, e)
@@ -233,7 +235,7 @@ object BackupHelper {
         val dialog = AlertDialog(context, 0)
         dialog.setTitle(getString(R.string.CG_AppName))
         dialog.setMessage(getString(R.string.CG_RestartToApply))
-        dialog.setPositiveButton(getString(R.string.BotUnblock)) { _, _ ->
+        dialog.setPositiveButton(getString(R.string.CG_Restart)) { _, _ ->
             AppRestartHelper.restartApp(context)
         }
         dialog.show()

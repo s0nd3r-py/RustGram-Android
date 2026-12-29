@@ -124,7 +124,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.RG_Diag_SessionHeader)));
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL)
+        items.add(SettingsHelper.asTextDetail(10, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL)
                 .slug("deviceModel"));
         items.add(UItem.asButton(ROW_NOTIFICATION_PREVIEW, R.drawable.msg_notifications, getString(R.string.RG_NotificationPreview))
                 .slug("notificationPreview"));
@@ -134,7 +134,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         String wsState = RustPresenceSync.isRoomConnected()
                 ? formatString("RG_Diag_Connected", R.string.RG_Diag_Connected, RustPresenceSync.INSTANCE.getLastRoomRttMs())
                 : getString(R.string.RG_Diag_Standby);
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, getString(R.string.RG_Diag_WorkerState), wsState)
+        items.add(SettingsHelper.asTextDetail(11, R.drawable.msg_speed, getString(R.string.RG_Diag_WorkerState), wsState)
                 .slug("workerState"));
         items.add(UItem.asButton(ROW_PING_WORKER, R.drawable.msg_retry_solar, getString(R.string.RG_Worker_CheckPing),
                 pingValue != null ? pingValue : getString(R.string.RG_Diag_NotChecked))
@@ -149,7 +149,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(ROW_PERM_NOTIF, R.drawable.files_music, getString(R.string.RG_Diag_MusicActivity), getString(hasNotif ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded))
                 .slug("permNotif"));
         items.add(SettingsHelper.asTextDetail(
-                0,
+                12,
                 R.drawable.msg_speed,
                 getString(R.string.RG_Diag_DeviceState),
                 formatString("RG_Diag_Battery", R.string.RG_Diag_Battery, RustAutomationManager.INSTANCE.getLastBatteryPct()) +
@@ -209,29 +209,41 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
             } catch (Throwable ignored) {
             }
         } else if (id == ROW_CLEAN_RUST_CACHE || id == ROW_CLEAN_IMAGES || id == ROW_CLEAN_VIDEO || id == ROW_CLEAN_AUDIO || id == ROW_CLEAN_DOCS) {
-            Utilities.globalQueue.postRunnable(() -> {
-                File cacheRoot = ApplicationLoader.applicationContext.getExternalCacheDir();
-                File tgRoot = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "../Telegram");
-                if (id == ROW_CLEAN_RUST_CACHE) {
-                    wipeDir(new File(ApplicationLoader.getFilesDirFixed(), "rust_cache"));
-                } else if (id == ROW_CLEAN_IMAGES) {
-                    wipeDir(new File(cacheRoot, "Telegram Images"));
-                    wipeDir(new File(tgRoot, "Telegram Images"));
-                } else if (id == ROW_CLEAN_VIDEO) {
-                    wipeDir(new File(cacheRoot, "Telegram Video"));
-                    wipeDir(new File(tgRoot, "Telegram Video"));
-                } else if (id == ROW_CLEAN_AUDIO) {
-                    wipeDir(new File(cacheRoot, "Telegram Audio"));
-                    wipeDir(new File(tgRoot, "Telegram Audio"));
-                } else if (id == ROW_CLEAN_DOCS) {
-                    wipeDir(new File(cacheRoot, "Telegram Documents"));
-                    wipeDir(new File(tgRoot, "Telegram Documents"));
-                }
-                AndroidUtilities.runOnUIThread(() -> {
-                    BulletinFactory.of(this).createSuccessBulletin(getString(R.string.ClearCache)).show();
-                    scanCacheAsync();
-                });
-            });
+            if (getContext() == null) return;
+            CharSequence label = item.text != null ? item.text : getString(R.string.ClearCache);
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext(), getResourceProvider())
+                    .setTitle(getString(R.string.ClearCache))
+                    .setMessage(label)
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .setPositiveButton(getString(R.string.ClearCache), (d, w) -> performCacheClean(id))
+                    .show();
         }
+    }
+
+    private void performCacheClean(int id) {
+        Utilities.globalQueue.postRunnable(() -> {
+            File cacheRoot = ApplicationLoader.applicationContext.getExternalCacheDir();
+            File tgRoot = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "../Telegram");
+            if (id == ROW_CLEAN_RUST_CACHE) {
+                wipeDir(new File(ApplicationLoader.getFilesDirFixed(), "rust_cache"));
+            } else if (id == ROW_CLEAN_IMAGES) {
+                wipeDir(new File(cacheRoot, "Telegram Images"));
+                wipeDir(new File(tgRoot, "Telegram Images"));
+            } else if (id == ROW_CLEAN_VIDEO) {
+                wipeDir(new File(cacheRoot, "Telegram Video"));
+                wipeDir(new File(tgRoot, "Telegram Video"));
+            } else if (id == ROW_CLEAN_AUDIO) {
+                wipeDir(new File(cacheRoot, "Telegram Audio"));
+                wipeDir(new File(tgRoot, "Telegram Audio"));
+            } else if (id == ROW_CLEAN_DOCS) {
+                wipeDir(new File(cacheRoot, "Telegram Documents"));
+                wipeDir(new File(tgRoot, "Telegram Documents"));
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                if (isFinished || getParentActivity() == null || getContext() == null) return;
+                BulletinFactory.of(this).createSuccessBulletin(getString(R.string.ClearCache)).show();
+                scanCacheAsync();
+            });
+        });
     }
 }

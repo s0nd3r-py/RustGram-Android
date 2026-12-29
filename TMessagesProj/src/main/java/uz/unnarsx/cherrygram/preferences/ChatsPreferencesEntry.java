@@ -275,9 +275,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_Header_Record)));
-        items.add(UItem.asButton(voiceStudioRow, getString(R.string.RG_VoiceStudio), getVoiceProfileName())
-                .slug("voiceStudio")
-        );
         items.add(SettingsHelper.asSwitchCG(multiMicRow, getString(R.string.CP_RecordMultiMic))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getRecordMultiMic())
                 .slug("multiMic")
@@ -459,11 +456,26 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             showNotificationSoundSelector(() -> {
                 SettingsHelper.updateButtonValue(view, getNotificationSoundValue());
 
-                int tone = (CherrygramChatsConfig.INSTANCE.getNotificationSound() == CherrygramChatsConfig.NOTIF_SOUND_DEFAULT) ? R.raw.sound_in : R.raw.sound_in_ios;
-                try {
-                    MediaPlayer mp = MediaPlayer.create(getContext(), tone);
-                    mp.start();
-                } catch (Exception ignored) {}
+                int sound = CherrygramChatsConfig.INSTANCE.getNotificationSound();
+                if (sound != CherrygramChatsConfig.NOTIF_SOUND_DISABLE) {
+                    int tone = (sound == CherrygramChatsConfig.NOTIF_SOUND_DEFAULT) ? R.raw.sound_in : R.raw.sound_in_ios;
+                    MediaPlayer mp = null;
+                    try {
+                        mp = MediaPlayer.create(getContext(), tone);
+                        if (mp != null) {
+                            mp.setOnCompletionListener(MediaPlayer::release);
+                            mp.setOnErrorListener((player, what, extra) -> {
+                                player.release();
+                                return true;
+                            });
+                            mp.start();
+                        }
+                    } catch (Exception ignored) {
+                        if (mp != null) {
+                            try { mp.release(); } catch (Exception ignore2) {}
+                        }
+                    }
+                }
 
                 showRestartBulletin();
             });

@@ -52,7 +52,7 @@ public class DeeplinkHelper {
         var targetRow = row;
 
         if (segments.size() == 1) {
-            BaseCGPreferencesEntry fragment = new BaseCGPreferencesEntry();
+            uz.unnarsx.cherrygram.preferences.CGPreferencesEntry fragment = new uz.unnarsx.cherrygram.preferences.CGPreferencesEntry();
             callback.accept(fragment);
             if (!TextUtils.isEmpty(targetRow)) {
                 fragment.scrollToRow(targetRow, unknown);
@@ -71,6 +71,9 @@ public class DeeplinkHelper {
         switch (segment) {
             case "rg_engine" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createRustEngine(hostFragment);
             case "rg_plugins" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createPlugins(hostFragment);
+            case "rg_plugin_catalog" -> fragment = new uz.unnarsx.cherrygram.preferences.PluginCatalogActivity();
+            case "rg_icons" -> fragment = new uz.unnarsx.cherrygram.preferences.IconPacksPreferencesEntry();
+            case "rg_pixel_pets_settings" -> fragment = new me.s0nd3r.rustgram.pet.PixelPetsSettingsActivity();
             case "rg_control_center" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createControlCenter(hostFragment);
             case "rg_diagnostics" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(hostFragment);
             case "rg_banner_and_activity" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(hostFragment);

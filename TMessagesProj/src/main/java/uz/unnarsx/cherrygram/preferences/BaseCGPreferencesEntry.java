@@ -115,20 +115,6 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                final View header = getHeader();
-                final float toolbarBottom = header != null
-                        ? header.getY() + header.getHeight() - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0)
-                        : 0f;
-                final int currentScroll = listView != null ? listView.computeVerticalScrollOffset() : 0;
-                final boolean changed = Float.isNaN(lastToolbarBottom)
-                        || Math.abs(toolbarBottom - lastToolbarBottom) > 0.25f
-                        || currentScroll != lastScrollOffset;
-                lastToolbarBottom = toolbarBottom;
-                lastScrollOffset = currentScroll;
-                // Refresh glass before drawing children to eliminate the 1-frame stale strip on fast fling.
-                if (changed) {
-                    glassEngine.invalidate();
-                }
                 super.dispatchDraw(canvas);
                 final int navBottom = Math.max(mSystemInsets.bottom, AndroidUtilities.navigationBarHeight);
                 if (navBottom > 0) {

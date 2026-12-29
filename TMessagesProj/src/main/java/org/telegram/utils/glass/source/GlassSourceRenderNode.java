@@ -66,6 +66,10 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
         this.scrollableNoiseSuppressorIndex = index;
     }
 
+    public int getCaptureNodeCount() {
+        return scrollableNoiseSuppressor != null ? scrollableNoiseSuppressor.getRenderNodesCount() : -1;
+    }
+
     @RequiresApi(api = Build.VERSION_CODES.S)
     public void setGlassCaptureSourceCanvas(GlassCaptureSourceCanvas glassCaptureSourceCanvas, GlassCaptureSourceCanvas.SourceIndex sourceIndex) {
         this.glassCaptureSourceCanvas = glassCaptureSourceCanvas.getSource(sourceIndex);

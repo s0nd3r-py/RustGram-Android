@@ -96,7 +96,20 @@ object FoldersHelper {
         mainTabsPos: RectF,
         positions: ArrayList<RectF>,
         noiseSuppressor: DownscaleScrollableNoiseSuppressor
-    ) {
+    ): Boolean {
+        val root = activity.fragmentView
+        val w = root?.measuredWidth ?: 0
+        val h = root?.measuredHeight ?: 0
+        if (w <= 0 || h <= 0) {
+            return false
+        }
+        positions.clear()
+        if (!actionBarPos.isEmpty) {
+            positions.add(actionBarPos)
+        }
+        if (!mainTabsPos.isEmpty) {
+            positions.add(mainTabsPos)
+        }
         val tabs = activity.filterTabsView
         if (tabs != null && tabs.visibility == View.VISIBLE && moveFoldersToBottom()) {
             foldersPos.set(
@@ -105,16 +118,16 @@ object FoldersHelper {
                 tabs.right.toFloat(),
                 tabs.bottom.toFloat()
             )
-            if (!positions.contains(foldersPos)) {
+            if (!foldersPos.isEmpty) {
                 positions.add(foldersPos)
             }
         }
-        val root = activity.fragmentView
-        val w = root?.measuredWidth ?: 0
-        val h = root?.measuredHeight ?: 0
-        if (w > 0 && h > 0) {
-            noiseSuppressor.setupRenderNodes(positions, positions.size)
-            noiseSuppressor.invalidateResultRenderNodes(capture, w, h)
+        if (positions.isEmpty()) {
+            return false
         }
+        val prevCount = noiseSuppressor.renderNodesCount
+        noiseSuppressor.setupRenderNodes(positions, positions.size)
+        val updated = noiseSuppressor.invalidateResultRenderNodes(capture, w, h)
+        return updated || prevCount != noiseSuppressor.renderNodesCount
     }
 }

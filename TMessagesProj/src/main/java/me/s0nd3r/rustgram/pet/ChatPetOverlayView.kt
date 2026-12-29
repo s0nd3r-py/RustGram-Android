@@ -91,6 +91,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var lastPetSpriteStepNs: Long = 0L
 
     private val petsObserver = org.telegram.messenger.NotificationCenter.NotificationCenterDelegate { _, _, _ ->
+        refreshVisibility()
         refreshSelectedPets()
     }
 
@@ -367,14 +368,14 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         ctrl.ecoMode = CherrygramAppearanceConfig.petEcoMode
     }
 
-    private fun syncNativeRenderMask() {
+    private fun syncNativeRenderMask(handle: Long = nativeHandle) {
         val drawPrimary = primaryPetId == PetRegistry.DEFAULT_PET_ID
         val drawCompanion = companionPetId == PetRegistry.DEFAULT_PET_ID
         lastRenderMaskPrimary = drawPrimary
         lastRenderMaskCompanion = drawCompanion
-        if (nativeHandle != 0L) {
+        if (handle != 0L) {
             try {
-                RustNativeBridge.nativePetSetRenderMask(nativeHandle, drawPrimary, drawCompanion)
+                RustNativeBridge.nativePetSetRenderMask(handle, drawPrimary, drawCompanion)
             } catch (_: Throwable) {
             }
         }
@@ -1130,10 +1131,11 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                         if (cachedUserTyping) {
                             RustNativeBridge.nativePetSetTyping(h, true)
                         }
-                        if (cachedCompActive || cachedPairSeed != 0L) {
-                            RustNativeBridge.nativePetSetCompanion(h, cachedCompActive, cachedCompTyping, cachedPairSeed, cachedIsLowerId, cachedServerTimeSec)
+                        val compActive = effectiveCompanionActive()
+                        if (compActive || cachedPairSeed != 0L) {
+                            RustNativeBridge.nativePetSetCompanion(h, compActive, cachedCompTyping, cachedPairSeed, cachedIsLowerId, cachedServerTimeSec)
                         }
-                        syncNativeRenderMask()
+                        syncNativeRenderMask(h)
                     }
                 }
             } catch (_: Throwable) {

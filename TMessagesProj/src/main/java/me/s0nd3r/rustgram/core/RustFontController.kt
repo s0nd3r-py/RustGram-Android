@@ -299,22 +299,34 @@ object RustFontController {
     }
 
     private const val FONT_LISTENER_TAG = 0x5247464E
+    private const val FONT_APPLIED_TAG = 0x5247464F
+    @Volatile private var cachedFontId: Int = Int.MIN_VALUE
+    @Volatile private var cachedItalic: Typeface? = null
+    @Volatile private var cachedBoldItalic: Typeface? = null
 
     @JvmStatic
     fun applyToView(view: android.view.View?) {
-        if (view == null || CherrygramAppearanceConfig.customFont == FONT_DEFAULT) return
+        val fontId = CherrygramAppearanceConfig.customFont
+        if (view == null || fontId == FONT_DEFAULT) return
         val regular = getRegularTypefaceOrNull() ?: return
         val bold = getBoldTypefaceOrNull() ?: regular
+        if (cachedFontId != fontId) {
+            cachedFontId = fontId
+            cachedItalic = resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_ITALIC) ?: regular
+            cachedBoldItalic = resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC) ?: bold
+        }
+        val italic = cachedItalic ?: regular
+        val boldItalic = cachedBoldItalic ?: bold
         when (view) {
             is android.widget.TextView -> {
                 val cur = view.typeface
-                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold) return
+                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold || cur === italic || cur === boldItalic) return
                 val isBold = cur != null && cur.isBold
                 val isItalic = cur != null && cur.isItalic
                 val target = when {
-                    isBold && isItalic -> resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC) ?: bold
+                    isBold && isItalic -> boldItalic
                     isBold -> bold
-                    isItalic -> resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_ITALIC) ?: regular
+                    isItalic -> italic
                     else -> regular
                 }
                 if (cur !== target) {
@@ -323,7 +335,7 @@ object RustFontController {
             }
             is org.telegram.ui.ActionBar.SimpleTextView -> {
                 val cur = view.getTypeface()
-                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold) return
+                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold || cur === italic || cur === boldItalic) return
                 val target = if (cur != null && cur.isBold) bold else regular
                 if (cur !== target) {
                     view.setTypeface(target)
@@ -335,7 +347,8 @@ object RustFontController {
 
     @JvmStatic
     fun applyToTree(root: android.view.View?) {
-        if (root == null || CherrygramAppearanceConfig.customFont == FONT_DEFAULT) return
+        val fontId = CherrygramAppearanceConfig.customFont
+        if (root == null || fontId == FONT_DEFAULT) return
         if (root is android.view.ViewGroup) {
             for (i in 0 until root.childCount) {
                 applyToTree(root.getChildAt(i))
@@ -344,7 +357,10 @@ object RustFontController {
                 attachFontListener(root)
             }
         } else {
+            val applied = root.getTag(FONT_APPLIED_TAG)
+            if (applied is Int && applied == fontId) return
             applyToView(root)
+            root.setTag(FONT_APPLIED_TAG, fontId)
         }
     }
 

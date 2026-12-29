@@ -301,7 +301,7 @@ public class CameraPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramCameraConfig.INSTANCE.setUseDualCamera(!CherrygramCameraConfig.INSTANCE.getUseDualCamera());
             SettingsHelper.updateCheckState(view, CherrygramCameraConfig.INSTANCE.getUseDualCamera());
 
-            if (CameraXUtils.isCurrentCameraCameraX()) {
+            if (CameraXUtils.isCurrentCameraCameraX() && CherrygramCameraConfig.INSTANCE.getUseDualCamera()) {
                 CherrygramCameraConfig.INSTANCE.setCameraAspectRatio(CherrygramCameraConfig.Camera4to3);
             }
 

@@ -2909,6 +2909,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         iBlur3SourceColor = glassEngine.createThemedColorSource(() -> getThemedColor(Theme.key_chats_listBackground));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
+            glassEngine.addNoiseSuppressor(scrollableViewNoiseSuppressor);
 
             iBlur3SourceGlass = new GlassSourceRenderNode(iBlur3SourceColor);
             iBlur3SourceGlass.setUnderSource(iBlur3SourceColor);
@@ -14661,6 +14662,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     /* Blur */
 
     private final @Nullable DownscaleScrollableNoiseSuppressor scrollableViewNoiseSuppressor;
+    private @Nullable Runnable parentGlassOnCaptured;
+
+    @Override
+    public void setParentGlass(@Nullable RectF position, @Nullable Runnable onCaptured) {
+        parentGlassOnCaptured = onCaptured;
+    }
+
     private final @Nullable GlassSourceRenderNode iBlur3SourceGlassFrosted;
     private final @Nullable GlassSourceRenderNode iBlur3SourceGlass;
     private final @NonNull GlassSourceColor iBlur3SourceColor;
@@ -14691,17 +14699,54 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 : !MessagesController.getInstance(currentAccount).config.disableBlurInLightTheme.get();
     }
 
+    private void updateBlur3Positions() {
+        final int additionalList = dp(48);
+        final int mainTabBottom = fragmentView.getMeasuredHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
+        final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
+
+        final int actionBarHeight = actionBar.getMeasuredHeight()
+            + getSearchFieldReservedHeight()
+            + dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0)
+            + (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE ? filterTabsView.getMeasuredHeight() : 0)
+            + (topPanelLayout != null && topPanelLayout.getVisibility() == View.VISIBLE ? topPanelLayout.getSumHeightOfAllVisibleChild() : 0)
+            + ((int) scrollYOffset);
+
+        final int actionBarHeightSearch = actionBar.getMeasuredHeight()
+            + (searchTabsAndFiltersLayout != null ? searchTabsAndFiltersLayout.getMeasuredHeight() : 0)
+            + dp(30);
+
+        iBlur3PositionActionBar.set(0, -additionalList, fragmentView.getMeasuredWidth(), lerp(actionBarHeight, actionBarHeightSearch, animatorSearchVisible.getFloatValue()) + additionalList);
+
+        if (hasMainTabs) {
+            iBlur3PositionMainTabs.set(0, mainTabTop, fragmentView.getMeasuredWidth(), mainTabBottom);
+            iBlur3PositionMainTabs.inset(0, GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled ? 0 : -dp(48));
+        } else if (commentView != null && chatInputViewsContainer != null) {
+            iBlur3PositionMainTabs.set(0,
+                fragmentView.getMeasuredHeight() - calculateListViewPaddingBottom(),
+                fragmentView.getMeasuredWidth(), fragmentView.getMeasuredHeight());
+            iBlur3PositionMainTabs.inset(0, GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled ? 0 : -dp(48));
+        } else {
+            iBlur3PositionMainTabs.setEmpty();
+        }
+    }
+
     private void invalidateBlurCaptures(int flags) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || scrollableViewNoiseSuppressor == null) {
             return;
         }
 
         if (foldersAtBottom) {
-            FoldersHelper.INSTANCE.blur3_InvalidateBlur(
+            if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS)) {
+                updateBlur3Positions();
+            }
+            boolean updated = FoldersHelper.INSTANCE.blur3_InvalidateBlur(
                     this,
                     iBlur3Capture, iBlur3PositionActionBar, iBlur3PositionFolders, iBlur3PositionMainTabs, iBlur3Positions,
                     scrollableViewNoiseSuppressor
             );
+            if (updated && parentGlassOnCaptured != null) {
+                parentGlassOnCaptured.run();
+            }
             return;
         }
 
@@ -14709,42 +14754,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         iBlur3Positions.add(iBlur3PositionActionBar);
         iBlur3Positions.add(iBlur3PositionMainTabs);
 
+        boolean nodesChanged = false;
         if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS)) {
-            final int additionalList = dp(48);
-            final int mainTabBottom = fragmentView.getMeasuredHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
-            final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
-
-            final int actionBarHeight = actionBar.getMeasuredHeight()
-                + getSearchFieldReservedHeight()
-                + dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0)
-                + (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE ? filterTabsView.getMeasuredHeight() : 0)
-                + (topPanelLayout != null && topPanelLayout.getVisibility() == View.VISIBLE ? topPanelLayout.getSumHeightOfAllVisibleChild() : 0)
-                + ((int) scrollYOffset);
-
-            final int actionBarHeightSearch = actionBar.getMeasuredHeight()
-                + (searchTabsAndFiltersLayout != null ? searchTabsAndFiltersLayout.getMeasuredHeight() : 0)
-                + dp(30);
-
-            iBlur3PositionActionBar.set(0, -additionalList, fragmentView.getMeasuredWidth(), lerp(actionBarHeight, actionBarHeightSearch, animatorSearchVisible.getFloatValue()) + additionalList );
-
-            boolean hasBottomBlur = false;
-            if (hasMainTabs) {
-                iBlur3PositionMainTabs.set(0, mainTabTop, fragmentView.getMeasuredWidth(), mainTabBottom);
-                iBlur3PositionMainTabs.inset(0, GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled ? 0 : -dp(48));
-
-                hasBottomBlur = true;
-            } else if (commentView != null && chatInputViewsContainer != null) {
-                iBlur3PositionMainTabs.set(0,
-                    fragmentView.getMeasuredHeight() - calculateListViewPaddingBottom(),
-                    fragmentView.getMeasuredWidth(), fragmentView.getMeasuredHeight());
-                iBlur3PositionMainTabs.inset(0, GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled ? 0 : -dp(48));
-
-                hasBottomBlur = true;
-            }
-
+            final int prevCount = scrollableViewNoiseSuppressor.getRenderNodesCount();
+            updateBlur3Positions();
+            boolean hasBottomBlur = !iBlur3PositionMainTabs.isEmpty();
             scrollableViewNoiseSuppressor.setupRenderNodes(iBlur3Positions, hasBottomBlur ? 2 : 1);
+            nodesChanged = prevCount != scrollableViewNoiseSuppressor.getRenderNodesCount();
         }
-        scrollableViewNoiseSuppressor.invalidateResultRenderNodes(iBlur3Capture, fragmentView.getMeasuredWidth(), fragmentView.getMeasuredHeight());
+        boolean updated = scrollableViewNoiseSuppressor.invalidateResultRenderNodes(iBlur3Capture, fragmentView.getMeasuredWidth(), fragmentView.getMeasuredHeight());
+        if ((updated || nodesChanged) && parentGlassOnCaptured != null) {
+            parentGlassOnCaptured.run();
+        }
     }
 
     public int calculateListViewPaddingBottom() {
