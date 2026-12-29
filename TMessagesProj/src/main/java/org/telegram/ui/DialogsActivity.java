@@ -2716,7 +2716,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     } else {
                         boolean pinned = isDialogPinned(dialog);
                         canPinCount = pinned ? 0 : 1;
-                        canUnpinCount = pinned ? 1 : 0;
                         performSelectedDialogsAction(selectedDialogs, pin, true, false);
                     }
                     return;
