@@ -15,7 +15,12 @@ java = Path(__file__).resolve().parents[2] / 'TMessagesProj/src/main/java'
 config = (java / 'uz/unnarsx/cherrygram/core/configs/CherrygramAppearanceConfig.kt').read_text()
 controller = (java / 'me/s0nd3r/rustgram/core/RustThemeController.kt').read_text()
 catalog = java / 'me/s0nd3r/rustgram/design/StylePalettes.java'
-end_marker = '    var customFont by' if '    var customFont by' in config else '    var customFont: Int'
+if '    @Volatile private var cachedCustomFont' in config:
+    end_marker = '    @Volatile private var cachedCustomFont'
+elif '    var customFont by' in config:
+    end_marker = '    var customFont by'
+else:
+    end_marker = '    var customFont: Int'
 prefs = config[config.index('    const val UI_STYLE_DEFAULT'):config.index(end_marker)]
 toggle = controller[controller.index('    fun clearCustomSchemeForStockTheme'):controller.index('    @JvmStatic\n    fun applyColorScheme')]
 source = '''
