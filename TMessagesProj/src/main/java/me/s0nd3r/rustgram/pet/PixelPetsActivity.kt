@@ -172,7 +172,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             setPadding(dp(16f), dp(14f), dp(16f), dp(28f))
         }
 
-        content.addView(buildHeroCard(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 18))
+        content.addView(buildHeroCard(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 18f))
 
         val sectionLabel = TextView(context).apply {
             text = getString(R.string.RG_Pets_Available)
@@ -215,13 +215,13 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         statusProgress = progress
         statusText = stText
         statusRetryBtn = stRetry
-        content.addView(box, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+        content.addView(box, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         val gallery = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
         galleryContainer = gallery
-        content.addView(gallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 16))
+        content.addView(gallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 16f))
 
         content.addView(buildSettingsLinkRow(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
@@ -235,7 +235,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         content.addView(footer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         scroll.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        root.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
         fragmentView = root
 
         refreshCatalogUi()
@@ -285,7 +285,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         syncDot = dot
         syncLabel = sLabel
         syncRetryBtn = sRetry
-        card.addView(syncRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+        card.addView(syncRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         // Preview stage
         val stage = FrameLayout(context)
@@ -296,7 +296,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         stage.addView(petView, LayoutHelper.createFrame(112, 92, Gravity.CENTER))
         heroStage = stage
         heroPetView = petView
-        card.addView(stage, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 132, 0, 0, 0, 14))
+        card.addView(stage, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 132, 0f, 0f, 0f, 14f))
 
         // Title + default badge row
         val titleRow = LinearLayout(context).apply {
@@ -327,7 +327,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
         }
         heroDescView = desc
-        card.addView(desc, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+        card.addView(desc, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         // State chips strip (strictly populated with pet.supportedStates)
         val chipScroll = HorizontalScrollView(context).apply {
@@ -494,7 +494,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         }
         frame.addView(petView, LayoutHelper.createFrame(52, 46, Gravity.CENTER))
         frame.addView(check, LayoutHelper.createFrame(18, 18, Gravity.TOP or Gravity.RIGHT))
-        card.addView(frame, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 54, 0, 0, 0, 6))
+        card.addView(frame, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 54, 0f, 0f, 0f, 6f))
 
         val name = TextView(context).apply {
             text = PetRegistry.localizedName(pet)
