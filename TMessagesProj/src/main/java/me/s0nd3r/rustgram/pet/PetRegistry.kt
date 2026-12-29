@@ -119,34 +119,52 @@ object PetRegistry {
 
     @JvmStatic
     fun localizedName(pet: PetDefinition): String {
-        val ctx = ApplicationLoader.applicationContext ?: return pet.defaultName
-        val resId = ctx.resources.getIdentifier(pet.nameKey, "string", ctx.packageName)
+        val resId = when (pet.id) {
+            "clawd" -> org.telegram.messenger.R.string.RG_Pet_Clawd_Name
+            "cat" -> org.telegram.messenger.R.string.RG_Pet_Cat_Name
+            "chick" -> org.telegram.messenger.R.string.RG_Pet_Chick_Name
+            "dog" -> org.telegram.messenger.R.string.RG_Pet_Dog_Name
+            "slime" -> org.telegram.messenger.R.string.RG_Pet_Slime_Name
+            "bunny" -> org.telegram.messenger.R.string.RG_Pet_Bunny_Name
+            "hamster" -> org.telegram.messenger.R.string.RG_Pet_Hamster_Name
+            "penguin" -> org.telegram.messenger.R.string.RG_Pet_Penguin_Name
+            "frog" -> org.telegram.messenger.R.string.RG_Pet_Frog_Name
+            else -> 0
+        }
         return if (resId != 0) LocaleController.getString(resId) else pet.defaultName
     }
 
     @JvmStatic
     fun localizedDesc(pet: PetDefinition): String {
-        val ctx = ApplicationLoader.applicationContext ?: return pet.defaultDesc
-        val resId = ctx.resources.getIdentifier(pet.descKey, "string", ctx.packageName)
+        val resId = when (pet.id) {
+            "clawd" -> org.telegram.messenger.R.string.RG_Pet_Clawd_Desc
+            "cat" -> org.telegram.messenger.R.string.RG_Pet_Cat_Desc
+            "chick" -> org.telegram.messenger.R.string.RG_Pet_Chick_Desc
+            "dog" -> org.telegram.messenger.R.string.RG_Pet_Dog_Desc
+            "slime" -> org.telegram.messenger.R.string.RG_Pet_Slime_Desc
+            "bunny" -> org.telegram.messenger.R.string.RG_Pet_Bunny_Desc
+            "hamster" -> org.telegram.messenger.R.string.RG_Pet_Hamster_Desc
+            "penguin" -> org.telegram.messenger.R.string.RG_Pet_Penguin_Desc
+            "frog" -> org.telegram.messenger.R.string.RG_Pet_Frog_Desc
+            else -> 0
+        }
         return if (resId != 0) LocaleController.getString(resId) else pet.defaultDesc
     }
 
     @JvmStatic
     fun localizedStateName(state: PetAnimState): String {
-        val key = when (state) {
-            PetAnimState.IDLE -> "RG_Pet_State_Idle"
-            PetAnimState.BLINK -> "RG_Pet_State_Blink"
-            PetAnimState.WALK -> "RG_Pet_State_Walk"
-            PetAnimState.SLEEP -> "RG_Pet_State_Sleep"
-            PetAnimState.HAPPY -> "RG_Pet_State_Happy"
-            PetAnimState.EATING -> "RG_Pet_State_Eating"
-            PetAnimState.JUMP -> "RG_Pet_State_Jump"
-            PetAnimState.LOVE -> "RG_Pet_State_Love"
-            PetAnimState.TEAR -> "RG_Pet_State_Tear"
+        val resId = when (state) {
+            PetAnimState.IDLE -> org.telegram.messenger.R.string.RG_Pet_State_Idle
+            PetAnimState.BLINK -> org.telegram.messenger.R.string.RG_Pet_State_Blink
+            PetAnimState.WALK -> org.telegram.messenger.R.string.RG_Pet_State_Walk
+            PetAnimState.SLEEP -> org.telegram.messenger.R.string.RG_Pet_State_Sleep
+            PetAnimState.HAPPY -> org.telegram.messenger.R.string.RG_Pet_State_Happy
+            PetAnimState.EATING -> org.telegram.messenger.R.string.RG_Pet_State_Eating
+            PetAnimState.JUMP -> org.telegram.messenger.R.string.RG_Pet_State_Jump
+            PetAnimState.LOVE -> org.telegram.messenger.R.string.RG_Pet_State_Love
+            PetAnimState.TEAR -> org.telegram.messenger.R.string.RG_Pet_State_Tear
         }
-        val ctx = ApplicationLoader.applicationContext ?: return state.key
-        val resId = ctx.resources.getIdentifier(key, "string", ctx.packageName)
-        return if (resId != 0) LocaleController.getString(resId) else state.key.replaceFirstChar { it.uppercase() }
+        return LocaleController.getString(resId)
     }
 
     @JvmStatic

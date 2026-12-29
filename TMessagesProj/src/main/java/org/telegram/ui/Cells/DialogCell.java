@@ -173,6 +173,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private RLottieDrawable lastDrawTranslationDrawable;
     private int lastDrawSwipeMessageStringId;
     public boolean swipeCanceled;
+    private boolean swipeRightThresholdPassed;
+    private static Drawable swipeRightReadIcon;
+    private static Drawable swipeRightPinIcon;
+    private static Drawable swipeRightUnpinIcon;
+    private static TextPaint swipeRightLabelPaint;
+    private static final PorterDuffColorFilter SWIPE_WHITE_FILTER = new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
+    private String lastSwipeRightLabelRaw;
+    private CharSequence lastSwipeRightLabelFit;
+    private int lastSwipeRightLabelWidth;
     public static final int SENT_STATE_NOTHING = -1;
     public static final int SENT_STATE_PROGRESS = 0;
     public static final int SENT_STATE_SENT = 1;
@@ -4107,44 +4116,100 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
         int backgroundColor = 0;
         if (translationX > 0 && currentDialogFolderId == 0 && !promoDialog) {
+            final int w = getMeasuredWidth();
+            final int h = getMeasuredHeight();
+            final boolean isUnreadNow = unreadCount > 0 || markUnread;
+            final boolean isPinnedNow = getIsPinned();
+            final int actionColor = isUnreadNow ? 0xFF007AFF : 0xFF34C759;
+            final float revealW = Math.min(w, translationX + dp(14));
+            final float threshold = Math.min(w * 0.45f, dp(96));
+            final boolean passed = translationX >= threshold;
+            if (passed && !swipeRightThresholdPassed) {
+                swipeRightThresholdPassed = true;
+                try {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                } catch (Throwable ignored) {}
+            } else if (!passed && swipeRightThresholdPassed && translationX < threshold - dp(8)) {
+                swipeRightThresholdPassed = false;
+            }
+
+            if (swipeRightLabelPaint == null) {
+                swipeRightLabelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                swipeRightLabelPaint.setColor(Color.WHITE);
+                swipeRightLabelPaint.setTextAlign(Paint.Align.CENTER);
+                swipeRightLabelPaint.setTextSize(dp(11.5f));
+                swipeRightLabelPaint.setTypeface(AndroidUtilities.bold());
+            } else {
+                swipeRightLabelPaint.setTextSize(dp(11.5f));
+                swipeRightLabelPaint.setTypeface(AndroidUtilities.bold());
+            }
+
+            Drawable icon;
+            String rawLabel;
+            if (isUnreadNow) {
+                if (swipeRightReadIcon == null) {
+                    Drawable d = ContextCompat.getDrawable(getContext(), R.drawable.msg_markread);
+                    if (d != null) {
+                        swipeRightReadIcon = d.mutate();
+                        swipeRightReadIcon.setColorFilter(SWIPE_WHITE_FILTER);
+                    }
+                }
+                icon = swipeRightReadIcon;
+                rawLabel = getString(R.string.RG_Swipe_Read);
+            } else if (isPinnedNow) {
+                if (swipeRightUnpinIcon == null) {
+                    Drawable d = ContextCompat.getDrawable(getContext(), R.drawable.msg_unpin);
+                    if (d != null) {
+                        swipeRightUnpinIcon = d.mutate();
+                        swipeRightUnpinIcon.setColorFilter(SWIPE_WHITE_FILTER);
+                    }
+                }
+                icon = swipeRightUnpinIcon;
+                rawLabel = getString(R.string.RG_Swipe_Unpin);
+            } else {
+                if (swipeRightPinIcon == null) {
+                    Drawable d = ContextCompat.getDrawable(getContext(), R.drawable.msg_pin);
+                    if (d != null) {
+                        swipeRightPinIcon = d.mutate();
+                        swipeRightPinIcon.setColorFilter(SWIPE_WHITE_FILTER);
+                    }
+                }
+                icon = swipeRightPinIcon;
+                rawLabel = getString(R.string.RG_Swipe_Pin);
+            }
+
             canvas.save();
             canvas.translate(0, -translateY);
-            canvas.clipRect(0, 0, Math.min(getMeasuredWidth(), translationX + dp(14)), getMeasuredHeight());
-            final int h = getMeasuredHeight();
-            final float pillH = dp(40);
-            final float pillW = dp(58);
-            final float gap = dp(8);
-            final float topY = (h - pillH) * 0.5f - dp(6);
-            final float rPill = pillH * 0.5f;
-            final boolean isUnreadNow = unreadCount > 0 || markUnread;
-            final float left1 = dp(10);
-            rect.set(left1, topY, left1 + pillW, topY + pillH);
-            Theme.dialogs_pinnedPaint.setColor(0xFF6E6E73);
-            canvas.drawRoundRect(rect, rPill, rPill, Theme.dialogs_pinnedPaint);
-            Drawable readIcon = isUnreadNow ? Theme.dialogs_swipeReadDrawable : Theme.dialogs_swipeUnreadDrawable;
-            if (readIcon != null) {
-                int iw = Math.min(dp(24), readIcon.getIntrinsicWidth());
-                int ih = Math.min(dp(24), readIcon.getIntrinsicHeight());
-                int cx = (int) rect.centerX(), cy = (int) rect.centerY();
-                readIcon.setBounds(cx - iw / 2, cy - ih / 2, cx + iw / 2, cy + ih / 2);
-                readIcon.draw(canvas);
+            canvas.clipRect(0, 0, revealW, h);
+
+            Theme.dialogs_pinnedPaint.setColor(actionColor);
+            canvas.drawRect(0, 0, revealW, h, Theme.dialogs_pinnedPaint);
+
+            final float slotW = dp(86);
+            final float cx = Math.min(Math.max(translationX * 0.5f, dp(36)), slotW * 0.5f + dp(8));
+            final float progress = Math.min(1f, translationX / dp(64));
+            final float pop = passed ? 1.08f : (0.78f + 0.22f * progress);
+            final int iconSize = dp(24);
+            final int iconCy = (int) (h * 0.5f - dp(9));
+
+            if (icon != null) {
+                canvas.save();
+                canvas.scale(pop, pop, cx, iconCy);
+                icon.setAlpha((int) (255 * Math.min(1f, progress * 1.25f)));
+                icon.setBounds((int) cx - iconSize / 2, iconCy - iconSize / 2, (int) cx + iconSize / 2, iconCy + iconSize / 2);
+                icon.draw(canvas);
+                canvas.restore();
             }
-            String readLabel = getString(isUnreadNow ? R.string.MarkAsRead : R.string.MarkAsUnread);
-            canvas.drawText(readLabel, rect.centerX(), rect.bottom + dp(13), Theme.dialogs_archiveTextPaintSmall);
-            final float left2 = left1 + pillW + gap;
-            rect.set(left2, topY, left2 + pillW, topY + pillH);
-            Theme.dialogs_pinnedPaint.setColor(0xFF34C759);
-            canvas.drawRoundRect(rect, rPill, rPill, Theme.dialogs_pinnedPaint);
-            Drawable pinIcon = getIsPinned() ? Theme.dialogs_swipeUnpinDrawable : Theme.dialogs_swipePinDrawable;
-            if (pinIcon != null) {
-                int iw = Math.min(dp(24), pinIcon.getIntrinsicWidth());
-                int ih = Math.min(dp(24), pinIcon.getIntrinsicHeight());
-                int cx = (int) rect.centerX(), cy = (int) rect.centerY();
-                pinIcon.setBounds(cx - iw / 2, cy - ih / 2, cx + iw / 2, cy + ih / 2);
-                pinIcon.draw(canvas);
+
+            final int maxLabelW = (int) Math.max(dp(40), Math.min(slotW, revealW - dp(12)));
+            if (!TextUtils.equals(rawLabel, lastSwipeRightLabelRaw) || lastSwipeRightLabelWidth != maxLabelW || lastSwipeRightLabelFit == null) {
+                lastSwipeRightLabelRaw = rawLabel;
+                lastSwipeRightLabelWidth = maxLabelW;
+                lastSwipeRightLabelFit = TextUtils.ellipsize(rawLabel, swipeRightLabelPaint, maxLabelW, TextUtils.TruncateAt.END);
             }
-            String pinLabel = getString(getIsPinned() ? R.string.SwipeUnpin : R.string.SwipePin);
-            canvas.drawText(pinLabel, rect.centerX(), rect.bottom + dp(13), Theme.dialogs_archiveTextPaintSmall);
+            swipeRightLabelPaint.setAlpha((int) (255 * Math.max(0f, (progress - 0.15f) / 0.85f)));
+            canvas.drawText(lastSwipeRightLabelFit, 0, lastSwipeRightLabelFit.length(), cx, h * 0.5f + dp(19), swipeRightLabelPaint);
+
             canvas.restore();
         } else if (translationX != 0 || cornerProgress != 0.0f) {
             canvas.save();
@@ -4317,12 +4382,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 canvas.restore();
             }
             canvas.restore();
-        } else if (translationDrawable != null) {
-            translationDrawable.stop();
-            translationDrawable.setProgress(0.0f);
-            translationDrawable.setCallback(null);
-            translationDrawable = null;
-            translationAnimationStarted = false;
+        } else {
+            swipeRightThresholdPassed = false;
+            if (translationDrawable != null) {
+                translationDrawable.stop();
+                translationDrawable.setProgress(0.0f);
+                translationDrawable.setCallback(null);
+                translationDrawable = null;
+                translationAnimationStarted = false;
+            }
         }
 
         if (translationX != 0) {

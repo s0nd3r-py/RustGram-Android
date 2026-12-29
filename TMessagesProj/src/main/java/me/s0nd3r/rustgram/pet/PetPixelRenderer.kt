@@ -63,12 +63,14 @@ class PetPixelRenderer {
         bottomY: Float,
         pixelSize: Float,
         facingRight: Boolean = false,
-        alphaPct: Int = 100
+        alphaPct: Int = 100,
+        scaleY: Float = 1f
     ) {
         val px = if (pixelSize >= 2f) floor(pixelSize) else max(1f, pixelSize)
+        val sy = scaleY.coerceIn(0.6f, 1.4f)
         val originX = floor(centerX - (baseWidth * px) * 0.5f)
-        val originY = floor(bottomY - baseHeight * px)
-        drawAnchored(canvas, frame, baseWidth, baseHeight, originX, originY, px, facingRight, alphaPct)
+        val originY = floor(bottomY - baseHeight * px * sy)
+        drawAnchored(canvas, frame, baseWidth, baseHeight, originX, originY, px, facingRight, alphaPct, sy)
     }
 
     private fun drawAnchored(
@@ -80,7 +82,8 @@ class PetPixelRenderer {
         originY: Float,
         pixelSize: Float,
         facingRight: Boolean,
-        alphaPct: Int
+        alphaPct: Int,
+        scaleY: Float = 1f
     ) {
         val clampedAlpha = alphaPct.coerceIn(0, 100)
         if (clampedAlpha <= 0) return
@@ -89,6 +92,7 @@ class PetPixelRenderer {
         val oy = frame.offsetY
         val ax = frame.anchorX
         val ay = frame.anchorY
+        val rowH = pixelSize * scaleY
 
         for (i in spans.indices) {
             val sp = spans[i]
@@ -106,12 +110,12 @@ class PetPixelRenderer {
             val drawX = if (facingRight) baseWidth - (relX + sp.w) else relX
 
             val left = originX + drawX * pixelSize
-            val top = originY + relY * pixelSize
+            val top = originY + relY * rowH
             canvas.drawRect(
                 left,
                 top,
                 left + sp.w * pixelSize,
-                top + pixelSize,
+                top + rowH + 0.01f,
                 paint
             )
         }

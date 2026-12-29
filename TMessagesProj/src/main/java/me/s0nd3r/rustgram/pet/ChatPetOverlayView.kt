@@ -163,7 +163,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private val colorsIntBuf: IntBuffer = colorsByteBuf.asIntBuffer()
 
     private val metaByteBuf: ByteBuffer =
-        ByteBuffer.allocateDirect(24 * 4).order(ByteOrder.nativeOrder())
+        ByteBuffer.allocateDirect(30 * 4).order(ByteOrder.nativeOrder())
     private val metaFloatBuf: FloatBuffer = metaByteBuf.asFloatBuffer()
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -803,9 +803,10 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         return when (physState) {
             1 -> PetAnimState.WALK // Walk
             2, 3, 4, 13 -> PetAnimState.JUMP // Jump / Fall / Parachute / Spin
-            5 -> PetAnimState.SLEEP // Sleep
+            5 -> PetAnimState.SLEEP // Sleep (with nightcap + Zzz)
             6, 7, 16, 17 -> PetAnimState.HAPPY // Dance / Wave / Celebrate / Social
-            else -> PetAnimState.IDLE
+            8 -> PetAnimState.HAPPY // Carried
+            else -> PetAnimState.IDLE // Idle / Laptop / Inspect / Read / Coffee / Peek / Stretch
         }
     }
 
@@ -840,6 +841,50 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             isSettledIdle -> CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100)
             else -> 100
         }
+
+        // Draw custom pet bodies FIRST so Rust-emitted props (nightcap, glasses, page, coffee,
+        // laptop glow, magnifier, parachute/umbrella) and particles (Zzz, hearts, notes, sparkles)
+        // layer cleanly ON TOP just like Clawd.
+        val spritePx = (resolvePixelSize() * 1.9f).coerceAtLeast(2f)
+        if (hasCustomCompanion) {
+            val set = companionSpriteController.pet.spriteSetFor(false)
+            val facingLeft = metaFloatBuf.get(22) > 0.5f
+            val cx = metaFloatBuf.get(27).takeIf { it > 0f } ?: ((compHitLeft + compHitRight) * 0.5f)
+            val by = metaFloatBuf.get(28).takeIf { it > 0f } ?: compHitBottom
+            val sy = metaFloatBuf.get(29).takeIf { it in 0.5f..1.5f } ?: 1f
+            spriteRenderer.drawAtBottomCenter(
+                canvas = canvas,
+                frame = companionSpriteController.currentFrame(),
+                baseWidth = set.baseWidth,
+                baseHeight = set.baseHeight,
+                centerX = cx,
+                bottomY = by,
+                pixelSize = spritePx,
+                facingRight = !facingLeft,
+                alphaPct = idlePct,
+                scaleY = sy
+            )
+        }
+        if (hasCustomPrimary) {
+            val set = primarySpriteController.pet.spriteSetFor(false)
+            val facingLeft = metaFloatBuf.get(21) > 0.5f
+            val cx = metaFloatBuf.get(24).takeIf { it > 0f } ?: ((hitLeft + hitRight) * 0.5f)
+            val by = metaFloatBuf.get(25).takeIf { it > 0f } ?: hitBottom
+            val sy = metaFloatBuf.get(26).takeIf { it in 0.5f..1.5f } ?: 1f
+            spriteRenderer.drawAtBottomCenter(
+                canvas = canvas,
+                frame = primarySpriteController.currentFrame(),
+                baseWidth = set.baseWidth,
+                baseHeight = set.baseHeight,
+                centerX = cx,
+                bottomY = by,
+                pixelSize = spritePx,
+                facingRight = !facingLeft,
+                alphaPct = idlePct,
+                scaleY = sy
+            )
+        }
+
         for (i in 0 until lastRectCount) {
             val base = i * 4
             var col = colorsIntBuf.get(i)
@@ -855,38 +900,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 rectsFloatBuf.get(base + 2),
                 rectsFloatBuf.get(base + 3),
                 pixelPaint
-            )
-        }
-
-        val spritePx = (resolvePixelSize() * 1.9f).coerceAtLeast(2f)
-        if (hasCustomCompanion) {
-            val set = companionSpriteController.pet.spriteSetFor(false)
-            val facingLeft = metaFloatBuf.get(22) > 0.5f
-            spriteRenderer.drawAtBottomCenter(
-                canvas = canvas,
-                frame = companionSpriteController.currentFrame(),
-                baseWidth = set.baseWidth,
-                baseHeight = set.baseHeight,
-                centerX = (compHitLeft + compHitRight) * 0.5f,
-                bottomY = compHitBottom,
-                pixelSize = spritePx,
-                facingRight = !facingLeft,
-                alphaPct = idlePct
-            )
-        }
-        if (hasCustomPrimary) {
-            val set = primarySpriteController.pet.spriteSetFor(false)
-            val facingLeft = metaFloatBuf.get(21) > 0.5f
-            spriteRenderer.drawAtBottomCenter(
-                canvas = canvas,
-                frame = primarySpriteController.currentFrame(),
-                baseWidth = set.baseWidth,
-                baseHeight = set.baseHeight,
-                centerX = (hitLeft + hitRight) * 0.5f,
-                bottomY = hitBottom,
-                pixelSize = spritePx,
-                facingRight = !facingLeft,
-                alphaPct = idlePct
             )
         }
     }

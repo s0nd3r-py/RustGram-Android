@@ -400,6 +400,14 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
         out_meta[22] = if res.companion_facing_left { 1.0 } else { 0.0 };
         out_meta[23] = res.companion_state as f32;
     }
+    if out_meta.len() >= 30 {
+        out_meta[24] = res.primary_center_x;
+        out_meta[25] = res.primary_bottom_y;
+        out_meta[26] = res.primary_scale_y;
+        out_meta[27] = res.companion_center_x;
+        out_meta[28] = res.companion_bottom_y;
+        out_meta[29] = res.companion_scale_y;
+    }
 
     res.rect_count as jint
 }

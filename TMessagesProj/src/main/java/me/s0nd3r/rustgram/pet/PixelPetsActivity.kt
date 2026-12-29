@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -30,45 +29,44 @@ import org.telegram.ui.LaunchActivity
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 
 /**
- * Native Telegram/Apple-styled Pixel Pets picker & manager.
- *
- * Allows previewing real animations across all supported states before confirming,
- * saving immediately per account, and monitoring Cloudflare Worker sync state.
+ * Clean Telegram-native Pixel Pets picker.
+ * Shows live animated pets with full behavior parity — no telemetry bars or state-picker chips.
  */
 class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterDelegate {
 
     private var previewPetId: String = PetRegistry.DEFAULT_PET_ID
     private var savedPetId: String = PetRegistry.DEFAULT_PET_ID
-    private var previewState: PetAnimState = PetAnimState.IDLE
     private var hostResumed: Boolean = false
 
+    private var heroStage: FrameLayout? = null
     private var heroPetView: PixelPetView? = null
     private var heroTitleView: TextView? = null
     private var heroDescView: TextView? = null
-    private var heroDefaultBadge: TextView? = null
-    private var heroStage: FrameLayout? = null
-    private var stateChipsRow: LinearLayout? = null
-    private var syncDot: View? = null
-    private var syncLabel: TextView? = null
-    private var syncRetryBtn: TextView? = null
     private var confirmBtn: TextView? = null
+
+    private var errorBar: LinearLayout? = null
+    private var errorText: TextView? = null
+
     private var galleryContainer: LinearLayout? = null
     private var statusBox: LinearLayout? = null
     private var statusProgress: ProgressBar? = null
     private var statusText: TextView? = null
     private var statusRetryBtn: TextView? = null
+
     private val galleryPetViews = ArrayList<PixelPetView>()
     private val cardViews = LinkedHashMap<String, CardHolder>()
 
     private class CardHolder(
         val root: LinearLayout,
         val petView: PixelPetView,
-        val checkBadge: ImageView
+        val checkBadge: FrameLayout,
+        val checkIcon: ImageView,
+        val nameView: TextView
     )
 
     private val syncListener: (Long, PetSyncState, String?) -> Unit = { ownerUid, state, error ->
         if (ownerUid == getUserConfig().clientUserId || ownerUid == 0L) {
-            updateSyncUi(state, error)
+            updateErrorBar(state, error)
         }
     }
 
@@ -77,7 +75,6 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         val self = PetSyncManager.getSelfPet(currentAccount)
         savedPetId = self.id
         previewPetId = self.id
-        previewState = if (self.supports(PetAnimState.BLINK)) PetAnimState.BLINK else PetAnimState.IDLE
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramPetsUpdated)
         PetSyncManager.addSyncListener(syncListener)
         PetRegistry.loadAsync(force = false) {
@@ -106,7 +103,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         setPetsActive(true)
         refreshHero()
         refreshCardSelectionStyles()
-        updateSyncUi(PetSyncManager.getSyncState(), PetSyncManager.getLastSyncError())
+        updateErrorBar(PetSyncManager.getSyncState(), PetSyncManager.getLastSyncError())
     }
 
     override fun onPause() {
@@ -169,14 +166,18 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
 
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(14f), dp(16f), dp(28f))
+            setPadding(dp(16f), dp(12f), dp(16f), dp(28f))
         }
 
-        content.addView(buildHeroCard(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 18f))
+        // Subtle retry bar — hidden unless an actual sync failure or offline queue exists
+        content.addView(buildErrorBar(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+
+        // Clean Telegram-native preview card (no status dot, no state chips)
+        content.addView(buildHeroCard(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 20f))
 
         val sectionLabel = TextView(context).apply {
             text = getString(R.string.RG_Pets_Available)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
             typeface = AndroidUtilities.bold()
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueHeader))
             setPadding(dp(6f), 0, dp(6f), dp(8f))
@@ -187,7 +188,10 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(20f), dp(28f), dp(20f), dp(28f))
-            background = cardBg(getThemedColor(Theme.key_windowBackgroundWhite), dp(16f).toFloat(), getThemedColor(Theme.key_divider))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16f).toFloat()
+                setColor(getThemedColor(Theme.key_windowBackgroundWhite))
+            }
             visibility = View.GONE
         }
         val progress = ProgressBar(context)
@@ -221,15 +225,13 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             orientation = LinearLayout.VERTICAL
         }
         galleryContainer = gallery
-        content.addView(gallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 16f))
-
-        content.addView(buildSettingsLinkRow(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        content.addView(gallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         val footer = TextView(context).apply {
             text = getString(R.string.RG_Pets_Hint_Sync)
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText4))
-            setPadding(dp(8f), dp(12f), dp(8f), 0)
+            setPadding(dp(6f), dp(14f), dp(6f), 0)
             setLineSpacing(dp(2f).toFloat(), 1f)
         }
         content.addView(footer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
@@ -239,115 +241,92 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         fragmentView = root
 
         refreshCatalogUi()
-        updateSyncUi(PetSyncManager.getSyncState(), PetSyncManager.getLastSyncError())
+        updateErrorBar(PetSyncManager.getSyncState(), PetSyncManager.getLastSyncError())
         return root
+    }
+
+    private fun buildErrorBar(context: Context): View {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f), dp(10f), dp(10f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(getThemedColor(Theme.key_windowBackgroundWhite))
+            }
+            visibility = View.GONE
+        }
+        val text = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val retry = TextView(context).apply {
+            text = getString(R.string.RG_Pets_Retry)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            typeface = AndroidUtilities.bold()
+            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText4))
+            setPadding(dp(10f), dp(4f), dp(6f), dp(4f))
+            background = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2)
+            setOnClickListener {
+                PetSyncManager.flushPendingSync(currentAccount)
+            }
+        }
+        bar.addView(text, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL))
+        bar.addView(retry, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 8, 0, 0, 0))
+        errorBar = bar
+        errorText = text
+        return bar
     }
 
     private fun buildHeroCard(context: Context): View {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18f), dp(16f), dp(18f), dp(18f))
-            background = cardBg(getThemedColor(Theme.key_windowBackgroundWhite), dp(18f).toFloat(), getThemedColor(Theme.key_divider))
-        }
-
-        // Top sync status bar
-        val syncRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val dot = View(context).apply {
+            setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
+                cornerRadius = dp(16f).toFloat()
+                setColor(getThemedColor(Theme.key_windowBackgroundWhite))
             }
         }
-        val sLabel = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
-            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val sRetry = TextView(context).apply {
-            text = getString(R.string.RG_Pets_Retry)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
-            typeface = AndroidUtilities.bold()
-            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText4))
-            setPadding(dp(8f), dp(2f), dp(4f), dp(2f))
-            visibility = View.GONE
-            setOnClickListener {
-                PetSyncManager.flushPendingSync(currentAccount)
-            }
-        }
-        syncRow.addView(dot, LayoutHelper.createLinear(8, 8, Gravity.CENTER_VERTICAL, 0, 0, 7, 0))
-        syncRow.addView(sLabel, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL))
-        syncRow.addView(sRetry, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
-        syncDot = dot
-        syncLabel = sLabel
-        syncRetryBtn = sRetry
-        card.addView(syncRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
-        // Preview stage
+        // Quiet borderless animated stage — tap the pet for a playful reaction
         val stage = FrameLayout(context)
         val petView = PixelPetView(context, preferMini = false, ignoreConcurrencyLimit = true).apply {
             setHostActive(hostResumed)
             setTapToReact(true)
         }
-        stage.addView(petView, LayoutHelper.createFrame(112, 92, Gravity.CENTER))
+        stage.addView(petView, LayoutHelper.createFrame(108, 92, Gravity.CENTER))
         heroStage = stage
         heroPetView = petView
         card.addView(stage, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 132, 0f, 0f, 0f, 14f))
 
-        // Title + default badge row
-        val titleRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
         val title = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20f)
             typeface = AndroidUtilities.bold()
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
-        val defBadge = TextView(context).apply {
-            text = getString(R.string.RG_Pets_DefaultBadge)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
-            typeface = AndroidUtilities.bold()
-            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
-            visibility = View.GONE
-        }
-        titleRow.addView(title, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
-        titleRow.addView(defBadge, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 8, 0, 0, 0))
         heroTitleView = title
-        heroDefaultBadge = defBadge
-        card.addView(titleRow, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 4))
+        card.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 4))
 
         val desc = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
             gravity = Gravity.CENTER
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
         }
         heroDescView = desc
-        card.addView(desc, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+        card.addView(desc, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 16f))
 
-        // State chips strip (strictly populated with pet.supportedStates)
-        val chipScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val chips = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
-        }
-        stateChipsRow = chips
-        chipScroll.addView(chips, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        card.addView(chipScroll, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 14))
-
-        // Confirm button
         val btn = TextView(context).apply {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
             typeface = AndroidUtilities.bold()
-            setPadding(dp(24f), dp(12f), dp(24f), dp(12f))
             setOnClickListener { confirmSelection() }
         }
         confirmBtn = btn
@@ -356,39 +335,12 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         return card
     }
 
-    private fun buildSettingsLinkRow(context: Context): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16f), dp(14f), dp(14f), dp(14f))
-            background = cardBg(getThemedColor(Theme.key_windowBackgroundWhite), dp(16f).toFloat(), getThemedColor(Theme.key_divider))
-            foreground = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2)
-            setOnClickListener { presentFragment(PixelPetsSettingsActivity()) }
-        }
-        val icon = ImageView(context).apply {
-            setImageResource(R.drawable.msg_settings)
-            colorFilter = PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon), PorterDuff.Mode.SRC_IN)
-        }
-        val label = TextView(context).apply {
-            text = getString(R.string.RG_Pets_Settings)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f)
-            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
-        }
-        val arrow = ImageView(context).apply {
-            setImageResource(R.drawable.msg_arrowright)
-            colorFilter = PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.SRC_IN)
-        }
-        row.addView(icon, LayoutHelper.createLinear(24, 24, Gravity.CENTER_VERTICAL, 0, 0, 14, 0))
-        row.addView(label, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL))
-        row.addView(arrow, LayoutHelper.createLinear(20, 20, Gravity.CENTER_VERTICAL))
-        return row
-    }
-
     private fun confirmSelection() {
         if (previewPetId == savedPetId) return
         val ok = PetSyncManager.selectPet(currentAccount, previewPetId)
         if (ok) {
             savedPetId = previewPetId
+            heroPetView?.triggerReaction()
             refreshHero()
             refreshCardSelectionStyles()
             (parentActivity as? LaunchActivity)?.refreshGlobalPetOverlay()
@@ -421,7 +373,6 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             box?.visibility = View.GONE
         }
 
-        // Rebuild gallery only when pet list actually changes.
         if (cardViews.keys != pets.mapTo(LinkedHashSet()) { it.id }) {
             gallery.removeAllViews()
             galleryPetViews.forEach { it.setHostActive(false) }
@@ -430,7 +381,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
 
             val screenDp = AndroidUtilities.displaySize.x / AndroidUtilities.density
             val cols = if (screenDp < 340f) 2 else 3
-            val gap = dp(10f)
+            val gap = dp(8f)
 
             var idx = 0
             while (idx < pets.size) {
@@ -471,34 +422,34 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             setOnClickListener {
                 if (previewPetId != pet.id) {
                     previewPetId = pet.id
-                    previewState = if (pet.supports(previewState)) previewState
-                    else if (pet.supports(PetAnimState.BLINK)) PetAnimState.BLINK
-                    else PetAnimState.IDLE
                     refreshHero()
                     refreshCardSelectionStyles()
-                } else {
-                    heroPetView?.triggerReaction()
                 }
+                heroPetView?.triggerReaction()
             }
         }
 
         val frame = FrameLayout(context)
         val petView = PixelPetView(context, preferMini = true, ignoreConcurrencyLimit = false).apply {
-            setPet(pet, if (pet.supports(PetAnimState.WALK)) PetAnimState.IDLE else PetAnimState.IDLE)
+            setPet(pet, PetAnimState.IDLE)
             setHostActive(hostResumed)
         }
-        val check = ImageView(context).apply {
-            setImageResource(R.drawable.round_check2)
-            colorFilter = PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon), PorterDuff.Mode.SRC_IN)
+        val checkBadge = FrameLayout(context).apply {
             visibility = View.GONE
         }
+        val checkIcon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageResource(R.drawable.round_check2)
+        }
+        checkBadge.addView(checkIcon, LayoutHelper.createFrame(14, 14, Gravity.CENTER))
+
         frame.addView(petView, LayoutHelper.createFrame(52, 46, Gravity.CENTER))
-        frame.addView(check, LayoutHelper.createFrame(18, 18, Gravity.TOP or Gravity.RIGHT))
+        frame.addView(checkBadge, LayoutHelper.createFrame(20, 20, Gravity.TOP or Gravity.RIGHT))
         card.addView(frame, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 54, 0f, 0f, 0f, 6f))
 
         val name = TextView(context).apply {
             text = PetRegistry.localizedName(pet)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
             typeface = AndroidUtilities.bold()
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
             maxLines = 1
@@ -507,66 +458,20 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
         }
         card.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
-        return CardHolder(card, petView, check)
+        return CardHolder(card, petView, checkBadge, checkIcon, name)
     }
 
     private fun refreshHero() {
-        val ctx = context ?: return
         val pet = PetRegistry.getOrDefault(previewPetId)
-        if (!pet.supports(previewState)) {
-            previewState = if (pet.supports(PetAnimState.IDLE)) PetAnimState.IDLE else pet.supportedStates.first()
-        }
-        heroPetView?.setPet(pet, previewState)
+        val defaultState = if (pet.supports(PetAnimState.BLINK)) PetAnimState.BLINK else PetAnimState.IDLE
+        heroPetView?.setPet(pet, defaultState)
         heroTitleView?.text = PetRegistry.localizedName(pet)
         heroDescView?.text = PetRegistry.localizedDesc(pet)
 
         val stageTint = ColorUtils.setAlphaComponent(pet.accentColor, 26)
-        val stageStroke = ColorUtils.setAlphaComponent(pet.accentColor, 60)
         heroStage?.background = GradientDrawable().apply {
-            cornerRadius = dp(14f).toFloat()
+            cornerRadius = dp(12f).toFloat()
             setColor(stageTint)
-            setStroke(dp(1f), stageStroke)
-        }
-
-        heroDefaultBadge?.apply {
-            visibility = if (pet.isDefault) View.VISIBLE else View.GONE
-            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8f).toFloat()
-                setColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon), 28))
-            }
-        }
-
-        // Rebuild interactive state chips strictly from real supported states.
-        stateChipsRow?.let { chips ->
-            chips.removeAllViews()
-            val accent = getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon)
-            val surface = getThemedColor(Theme.key_windowBackgroundGray)
-            val activeText = Color.WHITE
-            val inactiveText = getThemedColor(Theme.key_windowBackgroundWhiteGrayText)
-            for (st in pet.supportedStates) {
-                val active = st == previewState
-                val chip = TextView(ctx).apply {
-                    text = PetRegistry.localizedStateName(st)
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
-                    typeface = if (active) AndroidUtilities.bold() else AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
-                    setTextColor(if (active) activeText else inactiveText)
-                    setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(12f).toFloat()
-                        setColor(if (active) accent else surface)
-                    }
-                    setOnClickListener {
-                        previewState = st
-                        heroPetView?.setAnimState(st)
-                        refreshHero()
-                    }
-                }
-                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dp(6f)
-                }
-                chips.addView(chip, lp)
-            }
         }
 
         val isSaved = pet.id == savedPetId
@@ -576,7 +481,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
                 isEnabled = false
                 setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(14f).toFloat()
+                    cornerRadius = dp(12f).toFloat()
                     setColor(getThemedColor(Theme.key_windowBackgroundGray))
                 }
             } else {
@@ -585,7 +490,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
                 val accent = getThemedColor(Theme.key_featuredStickers_addButton)
                 setTextColor(Color.WHITE)
                 background = Theme.createSimpleSelectorRoundRectDrawable(
-                    dp(14f), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f)
+                    dp(12f), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f)
                 )
             }
         }
@@ -593,53 +498,39 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
 
     private fun refreshCardSelectionStyles() {
         val surface = getThemedColor(Theme.key_windowBackgroundWhite)
-        val divider = getThemedColor(Theme.key_divider)
-        val accent = getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon)
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
         for ((id, holder) in cardViews) {
             val isPreview = id == previewPetId
             val isSaved = id == savedPetId
             holder.root.background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
                 setColor(surface)
-                setStroke(if (isPreview) dp(2f) else 1, if (isPreview) accent else divider)
+                if (isPreview) {
+                    setStroke(dp(2f), accent)
+                }
             }
+            holder.checkBadge.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accent)
+            }
+            holder.checkIcon.colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
             holder.checkBadge.visibility = if (isSaved) View.VISIBLE else View.GONE
             holder.petView.refreshSettings()
+            holder.nameView.text = PetRegistry.localizedName(PetRegistry.getOrDefault(id))
         }
     }
 
-    private fun updateSyncUi(state: PetSyncState, error: String?) {
-        val selfSettings = PetSyncManager.getSelfPetSettings(currentAccount)
+    private fun updateErrorBar(state: PetSyncState, error: String?) {
         val pending = CherrygramAppearanceConfig.forOwnerUid(
             getUserConfig().clientUserId.coerceAtLeast(1L)
         ).petSyncPending
-        val effective = when {
-            state == PetSyncState.IDLE && pending -> PetSyncState.OFFLINE
-            state == PetSyncState.IDLE && selfSettings.version > 0 -> PetSyncState.SYNCED
-            else -> state
+        val show = state == PetSyncState.ERROR || state == PetSyncState.OFFLINE || (state == PetSyncState.IDLE && pending)
+        errorBar?.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            errorText?.text = when (state) {
+                PetSyncState.ERROR -> getString(R.string.RG_Pets_Sync_Error)
+                else -> getString(R.string.RG_Pets_Sync_Offline)
+            }
         }
-        val (textRes, dotColor, showRetry) = when (effective) {
-            PetSyncState.LOADING -> Triple(R.string.RG_Pets_Sync_Loading, 0xFF8E8E93.toInt(), false)
-            PetSyncState.SAVING -> Triple(R.string.RG_Pets_Sync_Saving, 0xFFF5A623.toInt(), false)
-            PetSyncState.SYNCING -> Triple(R.string.RG_Pets_Sync_Syncing, 0xFF3390EC.toInt(), false)
-            PetSyncState.SYNCED -> Triple(R.string.RG_Pets_Sync_Synced, 0xFF34C759.toInt(), false)
-            PetSyncState.OFFLINE -> Triple(R.string.RG_Pets_Sync_Offline, 0xFFF5A623.toInt(), true)
-            PetSyncState.ERROR -> Triple(R.string.RG_Pets_Sync_Error, 0xFFFF3B30.toInt(), true)
-            PetSyncState.IDLE -> Triple(R.string.RG_Pets_Sync_Idle, 0xFF8E8E93.toInt(), pending)
-        }
-        (syncDot?.background as? GradientDrawable)?.setColor(dotColor)
-        syncLabel?.text = if (effective == PetSyncState.ERROR && !error.isNullOrBlank()) {
-            "${getString(textRes)} ($error)"
-        } else {
-            getString(textRes)
-        }
-        syncRetryBtn?.visibility = if (showRetry) View.VISIBLE else View.GONE
     }
-
-    private fun cardBg(fill: Int, radius: Float, stroke: Int): GradientDrawable =
-        GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(fill)
-            setStroke(1, stroke)
-        }
 }

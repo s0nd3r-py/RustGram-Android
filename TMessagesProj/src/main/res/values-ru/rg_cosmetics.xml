@@ -6,7 +6,7 @@
     <string name="RG_CosmeticsStyle">Оформление</string>
     <string name="RG_CosmeticsName">Стиль имени</string>
     <string name="RG_CosmeticsParticles">Эффекты баннера</string>
-    <string name="RG_CosmeticsDefaultShape">Форма аватаров по умолчанию</string>
+    <string name="RG_CosmeticsDefaultShape">Форма аватаров</string>
     <string name="RG_CosmeticsPublish">Опубликовать стиль</string>
     <string name="RG_CosmeticsDraft">Черновик</string>
     <string name="RG_CosmeticsSupport">Проверить поддержку</string>

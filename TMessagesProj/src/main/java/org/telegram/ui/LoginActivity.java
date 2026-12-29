@@ -1548,7 +1548,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     public void setPage(@ViewNumber int page, boolean animated, Bundle params, boolean back) {
         boolean needFloatingButton = page == VIEW_PHONE_INPUT || page == VIEW_REGISTER || page == VIEW_PASSWORD ||
-                page == VIEW_NEW_PASSWORD_STAGE_1 || page == VIEW_NEW_PASSWORD_STAGE_2 || page == VIEW_ADD_EMAIL || page == VIEW_CODE_PHRASE || page == VIEW_CODE_WORD || page == VIEW_BOT_TOKEN;
+                page == VIEW_NEW_PASSWORD_STAGE_1 || page == VIEW_NEW_PASSWORD_STAGE_2 || page == VIEW_ADD_EMAIL || page == VIEW_CODE_PHRASE || page == VIEW_CODE_WORD;
         if (page == currentViewNum) {
             animated = false;
         }
@@ -1994,7 +1994,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private int chevronRightFilterColor, chevronRightSelectorColor;
         private CheckBoxCell syncContactsBox;
         private CheckBoxCell testBackendCheckBox;
-        private TextView botLoginButton;
+        private ButtonWithCounterView botLoginButton;
 
         @CountryState
         private int countryState = COUNTRY_STATE_NOT_SET_OR_VALID;
@@ -2536,18 +2536,18 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             addView(buttonsBox, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM, 22, 15, 22, 14));
 
             if (activityMode == MODE_LOGIN) {
-                botLoginButton = new TextView(context);
-                botLoginButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
-                botLoginButton.setTypeface(AndroidUtilities.bold());
-                botLoginButton.setGravity(Gravity.CENTER);
-                botLoginButton.setPadding(dp(18), 0, dp(18), 0);
+                botLoginButton = new ButtonWithCounterView(context, getResourceProvider()).setNeutral();
+                botLoginButton.setRound();
                 SpannableStringBuilder botSb = new SpannableStringBuilder();
-                botSb.append("+ ");
-                botSb.setSpan(new ColoredImageSpan(ContextCompat.getDrawable(getContext(), R.drawable.msg_bot)), 0, 1, 0);
+                Drawable botIcon = ContextCompat.getDrawable(getContext(), R.drawable.msg_bot);
+                if (botIcon != null) {
+                    botSb.append("+ ");
+                    botSb.setSpan(new ColoredImageSpan(botIcon), 0, 1, 0);
+                }
                 botSb.append(getString(R.string.RG_BotLogin_Button));
-                botLoginButton.setText(botSb);
+                botLoginButton.setText(botSb, false);
                 botLoginButton.setOnClickListener(v -> setPage(VIEW_BOT_TOKEN, true, null, false));
-                addView(botLoginButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 40, Gravity.CENTER_HORIZONTAL, 22, 0, 22, 8));
+                addView(botLoginButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, Gravity.CENTER_HORIZONTAL, 22, 0, 22, 10));
             }
             /** RustGram finish */
 
@@ -2818,9 +2818,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 testBackendCheckBox.updateTextColor();
             }
             if (botLoginButton != null) {
-                int accent = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4);
-                botLoginButton.setTextColor(accent);
-                botLoginButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(20), Color.TRANSPARENT, Theme.multAlpha(accent, 0.12f)));
+                botLoginButton.updateColors();
             }
             updatePrivacyBoxColors();
 
@@ -11041,6 +11039,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private class BotTokenView extends SlideView {
+        private FrameLayout iconBadge;
         private ImageView iconView;
         private TextView titleView;
         private TextView subtitleView;
@@ -11049,6 +11048,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private ImageView pasteIcon;
         private ImageView visibilityButton;
         private TextView errorView;
+        private ButtonWithCounterView submitButton;
         private LinkSpanDrawable.LinksTextView botFatherLink;
 
         private boolean tokenVisible;
@@ -11060,24 +11060,26 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
 
+            iconBadge = new FrameLayout(context);
             iconView = new ImageView(context);
             iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             iconView.setImageResource(R.drawable.msg_bot);
-            addView(iconView, LayoutHelper.createLinear(48, 48, Gravity.CENTER_HORIZONTAL, 0, 28, 0, 14));
+            iconBadge.addView(iconView, LayoutHelper.createFrame(34, 34, Gravity.CENTER));
+            addView(iconBadge, LayoutHelper.createLinear(68, 68, Gravity.CENTER_HORIZONTAL, 0, 24, 0, 18));
 
             titleView = new TextView(context);
-            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
             titleView.setTypeface(AndroidUtilities.bold());
             titleView.setGravity(Gravity.CENTER);
             titleView.setText(getString(R.string.RG_BotLogin_Title));
             addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 8));
 
             subtitleView = new TextView(context);
-            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
             subtitleView.setGravity(Gravity.CENTER);
             subtitleView.setLineSpacing(dp(2), 1.0f);
             subtitleView.setText(getString(R.string.RG_BotLogin_Desc));
-            addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 28, 0, 28, 22));
+            addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 26));
 
             tokenOutlineView = new OutlineTextContainerView(context);
             tokenOutlineView.setText(getString(R.string.RG_BotLogin_Title));
@@ -11133,24 +11135,30 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             pasteIcon.setImageResource(R.drawable.msg_copy);
             pasteIcon.setContentDescription(getString(R.string.RG_BotLogin_Paste));
             pasteIcon.setOnClickListener(v -> pasteFromClipboard());
-            inputRow.addView(pasteIcon, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
+            inputRow.addView(pasteIcon, LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
 
             visibilityButton = new ImageView(context);
             visibilityButton.setScaleType(ImageView.ScaleType.CENTER);
-            visibilityButton.setImageResource(R.drawable.msg_message);
+            visibilityButton.setImageResource(R.drawable.msg_views);
             visibilityButton.setContentDescription(getString(R.string.RG_BotLogin_ShowToken));
             visibilityButton.setOnClickListener(v -> toggleTokenVisibility());
-            inputRow.addView(visibilityButton, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
+            inputRow.addView(visibilityButton, LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
 
             tokenOutlineView.addView(inputRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             tokenOutlineView.attachEditText(tokenField);
-            addView(tokenOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 0, 16, 10));
+            addView(tokenOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 22, 0, 22, 6));
 
             errorView = new TextView(context);
             errorView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-            errorView.setGravity(Gravity.CENTER);
+            errorView.setGravity(Gravity.START);
             errorView.setVisibility(GONE);
-            addView(errorView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 24, 6, 24, 4));
+            addView(errorView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 26, 4, 26, 4));
+
+            submitButton = new ButtonWithCounterView(context, getResourceProvider());
+            submitButton.setRound();
+            submitButton.setText(getString(R.string.Continue), false);
+            submitButton.setOnClickListener(v -> onNextPressed(null));
+            addView(submitButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER_HORIZONTAL, 22, 16, 22, 6));
 
             botFatherLink = new LinkSpanDrawable.LinksTextView(context);
             botFatherLink.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
@@ -11162,7 +11170,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
                     () -> Browser.openUrl(getContext(), BotAuthHelper.BOTFATHER_URL)
             ));
-            addView(botFatherLink, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 24, 14, 24, 24));
+            addView(botFatherLink, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 28, 12, 28, 24));
 
             updateColors();
         }
@@ -11179,9 +11187,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             int len = tokenField.length();
             tokenField.setSelection(Math.min(selStart, len), Math.min(selEnd, len));
             visibilityButton.setContentDescription(getString(tokenVisible ? R.string.RG_BotLogin_HideToken : R.string.RG_BotLogin_ShowToken));
+            visibilityButton.setAlpha(tokenVisible ? 1.0f : 0.65f);
             visibilityButton.setColorFilter(new PorterDuffColorFilter(
                     Theme.getColor(tokenVisible ? Theme.key_windowBackgroundWhiteInputFieldActivated : Theme.key_windowBackgroundWhiteHintText),
-                    PorterDuff.Mode.SRC_ATOP
+                    PorterDuff.Mode.SRC_IN
             ));
         }
 
@@ -11233,12 +11242,23 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
         }
 
+        private void setLoadingState(boolean isLoading) {
+            loading = isLoading;
+            if (submitButton != null) {
+                submitButton.setLoading(isLoading);
+                submitButton.setEnabled(!isLoading);
+            }
+            if (tokenField != null) {
+                tokenField.setEnabled(!isLoading);
+            }
+        }
+
         private void cancelActiveRequest() {
             if (activeRequest != null) {
                 activeRequest.cancel();
                 activeRequest = null;
             }
-            loading = false;
+            setLoadingState(false);
         }
 
         @Override
@@ -11306,7 +11326,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             int hint = Theme.getColor(Theme.key_windowBackgroundWhiteHintText);
             int ripple = Theme.getColor(Theme.key_listSelector);
 
-            iconView.setBackground(null);
+            iconBadge.setBackground(Theme.createCircleDrawable(dp(68), Theme.multAlpha(accent, 0.14f)));
             iconView.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
             titleView.setTextColor(textPrimary);
             subtitleView.setTextColor(textSecondary);
@@ -11317,15 +11337,19 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             tokenOutlineView.updateColor();
 
             pasteIcon.setBackground(Theme.createSelectorDrawable(ripple, 1));
-            pasteIcon.setColorFilter(new PorterDuffColorFilter(hint, PorterDuff.Mode.SRC_ATOP));
+            pasteIcon.setColorFilter(new PorterDuffColorFilter(hint, PorterDuff.Mode.SRC_IN));
 
             visibilityButton.setBackground(Theme.createSelectorDrawable(ripple, 1));
+            visibilityButton.setAlpha(tokenVisible ? 1.0f : 0.65f);
             visibilityButton.setColorFilter(new PorterDuffColorFilter(
                     tokenVisible ? Theme.getColor(Theme.key_windowBackgroundWhiteInputFieldActivated) : hint,
-                    PorterDuff.Mode.SRC_ATOP
+                    PorterDuff.Mode.SRC_IN
             ));
 
             errorView.setTextColor(Theme.getColor(Theme.key_text_RedRegular));
+            if (submitButton != null) {
+                submitButton.updateColors();
+            }
             botFatherLink.setTextColor(textSecondary);
             botFatherLink.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
         }
@@ -11345,16 +11369,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
             clearError();
-            loading = true;
-            showEditDoneProgress(true, true);
+            setLoadingState(true);
             AndroidUtilities.hideKeyboard(tokenField);
 
             activeRequest = BotAuthHelper.performBotLogin(currentAccount, token, new BotAuthHelper.Callback() {
                 @Override
                 public void onSuccess(TLRPC.TL_auth_authorization authorization) {
                     activeRequest = null;
-                    loading = false;
-                    showEditDoneProgress(false, true);
+                    setLoadingState(false);
                     clearTokenField();
 
                     int existing = BotAuthHelper.findExistingBotAccount(authorization.user.id, currentAccount);
@@ -11372,8 +11394,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 @Override
                 public void onError(BotAuthHelper.ErrorKind kind, String message, int floodWaitSeconds) {
                     activeRequest = null;
-                    loading = false;
-                    showEditDoneProgress(false, true);
+                    setLoadingState(false);
                     boolean shouldShake = kind == BotAuthHelper.ErrorKind.EMPTY_TOKEN
                             || kind == BotAuthHelper.ErrorKind.INVALID_TOKEN
                             || kind == BotAuthHelper.ErrorKind.REVOKED_TOKEN;
