@@ -256,7 +256,7 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
             }
             visibility = View.GONE
         }
-        val text = TextView(context).apply {
+        val msgView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
             maxLines = 2
@@ -273,10 +273,10 @@ class PixelPetsActivity : BaseFragment(), NotificationCenter.NotificationCenterD
                 PetSyncManager.flushPendingSync(currentAccount)
             }
         }
-        bar.addView(text, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL))
+        bar.addView(msgView, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL))
         bar.addView(retry, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 8, 0, 0, 0))
         errorBar = bar
-        errorText = text
+        errorText = msgView
         return bar
     }
 
