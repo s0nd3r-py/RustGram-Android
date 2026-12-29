@@ -88,6 +88,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int useSystemEmojiRow = 33;
     private final int useSystemFontsRow = 34;
     private final int clawdSectionRow = 35;
+    private final int pixelPetsPickerRow = 37;
+    private final int pixelPetsSettingsRow = 38;
     private boolean expandedVisualTweaks = false;
     private boolean expandedClawdSection = false;
     private static final int REQ_IMPORT_EMOJI = 7821;
@@ -307,6 +309,13 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 clawdPreviewView.updateState();
                 items.add(UItem.asCustom(clawdPreviewView, 168));
             }
+            items.add(UItem.asButton(pixelPetsPickerRow, R.drawable.msg_openprofile, getString(R.string.RG_Pets_Title),
+                            me.s0nd3r.rustgram.pet.PetRegistry.localizedName(me.s0nd3r.rustgram.pet.PetSyncManager.getSelfPet(currentAccount)))
+                    .slug("pixelPetsPicker")
+            );
+            items.add(UItem.asButton(pixelPetsSettingsRow, R.drawable.msg_settings, getString(R.string.RG_Pets_Settings), "")
+                    .slug("pixelPetsSettings")
+            );
             items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
                     .slug("clawdPetMode")
             );
@@ -485,6 +494,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             showAvatarShapeDialog(view);
         } else if (item.id == motionBlurTypeRow) {
             showMotionBlurDialog(view);
+        } else if (item.id == pixelPetsPickerRow) {
+            presentFragment(new me.s0nd3r.rustgram.pet.PixelPetsActivity());
+        } else if (item.id == pixelPetsSettingsRow) {
+            presentFragment(new me.s0nd3r.rustgram.pet.PixelPetsSettingsActivity());
         } else if (item.id == clawdModeRow) {
             showClawdModeDialog(view);
         } else if (item.id == clawdSizeRow) {

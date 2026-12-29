@@ -74,10 +74,25 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var hitBottom: Float = -1000f
     private var companionVisible: Boolean = false
     private var boundDialogId: Long = 0L
+    private var peerUserId: Long = 0L
+    private var isDialogListSurface: Boolean = false
     private var compHitLeft: Float = -1000f
     private var compHitTop: Float = -1000f
     private var compHitRight: Float = -1000f
     private var compHitBottom: Float = -1000f
+
+    private val spriteRenderer = PetPixelRenderer()
+    private val primarySpriteController = PetAnimationController(PetRegistry.defaultPet(), preferMini = false)
+    private val companionSpriteController = PetAnimationController(PetRegistry.defaultPet(), preferMini = false)
+    private var primaryPetId: String = PetRegistry.DEFAULT_PET_ID
+    private var companionPetId: String = PetRegistry.DEFAULT_PET_ID
+    private var lastRenderMaskPrimary: Boolean = true
+    private var lastRenderMaskCompanion: Boolean = true
+    private var lastPetSpriteStepNs: Long = 0L
+
+    private val petsObserver = org.telegram.messenger.NotificationCenter.NotificationCenterDelegate { _, _, _ ->
+        refreshSelectedPets()
+    }
 
     private var cachedUserTyping: Boolean = false
     private var cachedCompActive: Boolean = false
@@ -185,8 +200,10 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             if (needsDraw) {
                 invalidate()
             }
+            val ecoMode = CherrygramAppearanceConfig.petEcoMode
             val intervalNs = when {
-                isAnyDragging || abs(pendingScrollDy) >= 0.01f -> 0L
+                isAnyDragging || abs(pendingScrollDy) >= 0.01f -> if (ecoMode) FLING_STEP_INTERVAL_NS else 0L
+                ecoMode -> IDLE_STEP_INTERVAL_NS
                 scrollSettling -> FLING_STEP_INTERVAL_NS
                 isSettledIdle -> IDLE_STEP_INTERVAL_NS
                 else -> 0L
@@ -207,11 +224,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         bottomInset: () -> Float
     ) {
         linkedListView = listView
+        isDialogListSurface = false
         topInsetProvider = topInset
         bottomInsetProvider = bottomInset
         activeFilterProvider = {
             val m = CherrygramAppearanceConfig.clawdPetMode
-            m == CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE || m == CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY
+            CherrygramAppearanceConfig.showPetsInChats &&
+                (m == CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE || m == CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY)
         }
     }
 
@@ -223,9 +242,12 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         linkedListView = null
         previewContainer = null
         previewMessageCells = null
+        isDialogListSurface = true
         topInsetProvider = topInset
         bottomInsetProvider = bottomInset
-        activeFilterProvider = isActiveFilter
+        activeFilterProvider = {
+            CherrygramAppearanceConfig.showPetsInDialogs && isActiveFilter()
+        }
     }
 
     fun bindPreview(
@@ -285,10 +307,76 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     private fun effectiveCompanionActive(): Boolean {
         if (previewMode) return cachedCompActive
+        if (!CherrygramAppearanceConfig.showOtherUsersPets) return false
+        if (peerUserId > 0L) {
+            val peerSettings = PetSyncManager.getCachedSettingsFast(peerUserId)
+            if (peerSettings != null && !peerSettings.petEnabled) return false
+        }
         return if (requireRemotePeerForCompanion) {
             cachedCompActive && remotePeerJoined
         } else {
             cachedCompActive
+        }
+    }
+
+    fun setPeerUserId(uid: Long) {
+        if (peerUserId != uid) {
+            peerUserId = uid
+            refreshSelectedPets()
+        }
+    }
+
+    fun refreshSelectedPets() {
+        val ownPet = PetSyncManager.getSelfPet()
+        primaryPetId = ownPet.id
+        primarySpriteController.setPet(ownPet)
+        applyControllerConfig(primarySpriteController)
+
+        val compPet = if (peerUserId > 0L && !previewMode) {
+            PetSyncManager.getCachedPetFast(peerUserId)
+        } else {
+            ownPet
+        }
+        companionPetId = compPet.id
+        companionSpriteController.setPet(compPet)
+        applyControllerConfig(companionSpriteController)
+
+        syncNativeRenderMask()
+        if (nativeHandle != 0L) {
+            try {
+                RustNativeBridge.nativePetSetCompanion(
+                    nativeHandle,
+                    effectiveCompanionActive(),
+                    cachedCompTyping,
+                    cachedPairSeed,
+                    cachedIsLowerId,
+                    cachedServerTimeSec
+                )
+            } catch (_: Throwable) {
+            }
+        }
+        isSettledIdle = false
+        lastStepNs = 0L
+        invalidate()
+    }
+
+    private fun applyControllerConfig(ctrl: PetAnimationController) {
+        ctrl.animationsEnabled = CherrygramAppearanceConfig.petAnimationsEnabled
+        ctrl.speed = PetAnimSpeed.fromId(CherrygramAppearanceConfig.petAnimationSpeed)
+        ctrl.allowExtraAnimations = CherrygramAppearanceConfig.petExtraAnimations
+        ctrl.ecoMode = CherrygramAppearanceConfig.petEcoMode
+    }
+
+    private fun syncNativeRenderMask() {
+        val drawPrimary = primaryPetId == PetRegistry.DEFAULT_PET_ID
+        val drawCompanion = companionPetId == PetRegistry.DEFAULT_PET_ID
+        lastRenderMaskPrimary = drawPrimary
+        lastRenderMaskCompanion = drawCompanion
+        if (nativeHandle != 0L) {
+            try {
+                RustNativeBridge.nativePetSetRenderMask(nativeHandle, drawPrimary, drawCompanion)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -653,6 +741,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         hitTop = metaFloatBuf.get(1)
         hitRight = metaFloatBuf.get(2)
         hitBottom = metaFloatBuf.get(3)
+        val primaryPhysState = metaFloatBuf.get(9).toInt()
         isSettledIdle = metaFloatBuf.get(10) > 0.5f
         companionVisible = metaFloatBuf.get(11) > 0.5f
         if (companionVisible) {
@@ -667,12 +756,34 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             compHitBottom = -1000f
         }
 
+        val spriteDtMs = (dtSec * 1000f).toLong().coerceIn(1L, 120L)
+        var spriteChanged = false
+        if (!lastRenderMaskPrimary) {
+            applyControllerConfig(primarySpriteController)
+            val mapped = mapPhysicsStateToPetAnim(primaryPhysState)
+            if (primarySpriteController.state != mapped) {
+                primarySpriteController.setState(mapped)
+                spriteChanged = true
+            }
+            if (primarySpriteController.advance(spriteDtMs)) spriteChanged = true
+        }
+        if (companionVisible && !lastRenderMaskCompanion) {
+            applyControllerConfig(companionSpriteController)
+            val compPhysState = metaFloatBuf.get(23).toInt()
+            val mappedComp = mapPhysicsStateToPetAnim(compPhysState)
+            if (companionSpriteController.state != mappedComp) {
+                companionSpriteController.setState(mappedComp)
+                spriteChanged = true
+            }
+            if (companionSpriteController.advance(spriteDtMs)) spriteChanged = true
+        }
+
         var hash = newCount * 31 + hitLeft.toBits() + hitTop.toBits() * 7 + metaFloatBuf.get(9).toBits() * 13 +
             (if (companionVisible) compHitLeft.toBits() * 19 + compHitTop.toBits() * 23 else 0)
         if (newCount > 0) {
             hash = hash * 31 + rectsFloatBuf.get(0).toBits() + colorsIntBuf.get(0)
             val mid = (newCount / 2) * 4
-            hash = hash * 31 + rectsFloatBuf.get(mid).toBits() + colorsIntBuf.get(newCount / 2)
+            hash = hash * 31 + rectsFloatBuf.get(mid).toBits() + colorsIntBuf.get(mid / 4)
             val lastIdx = (newCount - 1) * 4
             hash = hash * 31 + rectsFloatBuf.get(lastIdx + 1).toBits() + colorsIntBuf.get(newCount - 1)
         }
@@ -681,11 +792,21 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         val overlaps = timestampCount > 0 && !isAnyDragging &&
             (coversTimestamp(hitLeft, hitTop, hitRight, hitBottom, margin) ||
                 companionVisible && coversTimestamp(compHitLeft, compHitTop, compHitRight, compHitBottom, margin))
-        val changed = overlaps != overTimestamp || newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
+        val changed = spriteChanged || overlaps != overTimestamp || newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
         overTimestamp = overlaps
         lastRectCount = newCount
         lastSubmittedHash = hash
         return changed
+    }
+
+    private fun mapPhysicsStateToPetAnim(physState: Int): PetAnimState {
+        return when (physState) {
+            1 -> PetAnimState.WALK // Walk
+            2, 3, 4, 13 -> PetAnimState.JUMP // Jump / Fall / Parachute / Spin
+            5 -> PetAnimState.SLEEP // Sleep
+            6, 7, 16, 17 -> PetAnimState.HAPPY // Dance / Wave / Celebrate / Social
+            else -> PetAnimState.IDLE
+        }
     }
 
     private fun drawShadowFromMeta(canvas: Canvas, baseIdx: Int) {
@@ -701,7 +822,12 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (!shouldRender() || lastRectCount <= 0) {
+        if (!shouldRender()) {
+            return
+        }
+        val hasCustomPrimary = !lastRenderMaskPrimary && hitRight > hitLeft
+        val hasCustomCompanion = companionVisible && !lastRenderMaskCompanion && compHitRight > compHitLeft
+        if (lastRectCount <= 0 && !hasCustomPrimary && !hasCustomCompanion) {
             return
         }
         if (companionVisible) {
@@ -729,6 +855,38 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 rectsFloatBuf.get(base + 2),
                 rectsFloatBuf.get(base + 3),
                 pixelPaint
+            )
+        }
+
+        val spritePx = (resolvePixelSize() * 1.9f).coerceAtLeast(2f)
+        if (hasCustomCompanion) {
+            val set = companionSpriteController.pet.spriteSetFor(false)
+            val facingLeft = metaFloatBuf.get(22) > 0.5f
+            spriteRenderer.drawAtBottomCenter(
+                canvas = canvas,
+                frame = companionSpriteController.currentFrame(),
+                baseWidth = set.baseWidth,
+                baseHeight = set.baseHeight,
+                centerX = (compHitLeft + compHitRight) * 0.5f,
+                bottomY = compHitBottom,
+                pixelSize = spritePx,
+                facingRight = !facingLeft,
+                alphaPct = idlePct
+            )
+        }
+        if (hasCustomPrimary) {
+            val set = primarySpriteController.pet.spriteSetFor(false)
+            val facingLeft = metaFloatBuf.get(21) > 0.5f
+            spriteRenderer.drawAtBottomCenter(
+                canvas = canvas,
+                frame = primarySpriteController.currentFrame(),
+                baseWidth = set.baseWidth,
+                baseHeight = set.baseHeight,
+                centerX = (hitLeft + hitRight) * 0.5f,
+                bottomY = hitBottom,
+                pixelSize = spritePx,
+                facingRight = !facingLeft,
+                alphaPct = idlePct
             )
         }
     }
@@ -812,7 +970,9 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!canRunTicker() || lastRectCount <= 0) {
+        val hasRenderablePet = lastRectCount > 0 || (!lastRenderMaskPrimary && hitRight > hitLeft) ||
+            (companionVisible && !lastRenderMaskCompanion && compHitRight > compHitLeft)
+        if (!canRunTicker() || !hasRenderablePet) {
             return false
         }
         val slopHit = AndroidUtilities.dp(12f).toFloat()
@@ -960,6 +1120,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                         if (cachedCompActive || cachedPairSeed != 0L) {
                             RustNativeBridge.nativePetSetCompanion(h, cachedCompActive, cachedCompTyping, cachedPairSeed, cachedIsLowerId, cachedServerTimeSec)
                         }
+                        syncNativeRenderMask()
                     }
                 }
             } catch (_: Throwable) {
@@ -986,6 +1147,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     private fun canRunTicker(): Boolean =
         hostActive && isSurfaceVisible() && shouldRender() &&
+            CherrygramAppearanceConfig.petAnimationsEnabled &&
             (!previewMode || CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF)
 
     private fun updateTickerVisibility() {
@@ -994,7 +1156,9 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         } else {
             stopTicker()
             // Keep the disabled settings preview visible at its configured alpha, without animating.
-            if (hostActive && previewMode && isSurfaceVisible() && shouldRender() && width > 0 && height > 0) {
+            if (hostActive && isSurfaceVisible() && shouldRender() && width > 0 && height > 0 &&
+                (previewMode || !CherrygramAppearanceConfig.petAnimationsEnabled)
+            ) {
                 ensureHandle()
                 stepSimulation(0.016f)
                 invalidate()
@@ -1037,6 +1201,10 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        PetRegistry.preloadAsync()
+        org.telegram.messenger.NotificationCenter.getGlobalInstance()
+            .addObserver(petsObserver, org.telegram.messenger.NotificationCenter.rustGramPetsUpdated)
+        refreshSelectedPets()
         updateTickerVisibility()
     }
 
@@ -1051,6 +1219,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        org.telegram.messenger.NotificationCenter.getGlobalInstance()
+            .removeObserver(petsObserver, org.telegram.messenger.NotificationCenter.rustGramPetsUpdated)
         stopTicker()
         velocityTracker?.recycle()
         velocityTracker = null

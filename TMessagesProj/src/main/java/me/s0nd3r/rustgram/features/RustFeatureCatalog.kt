@@ -143,7 +143,13 @@ object RustFeatureCatalog {
         list += toggle("round_profile_actions", Category.CORE_UI, "Скруглённые кнопки действий в профиле", "", "profile buttons", { CherrygramAppearanceConfig.roundProfileActions }, { CherrygramAppearanceConfig.roundProfileActions = it })
         list += toggle("show_accounts_drawer", Category.CORE_UI, "Быстрые аккаунты в боковом меню", "", "accounts drawer аккаунты", { CherrygramAppearanceConfig.showAccounts }, { CherrygramAppearanceConfig.showAccounts = it })
 
-        // 2. CLAWD PETS (10)
+        // 2. CLAWD & PIXEL PETS
+        list += action("pixel_pets_picker", Category.PETS, "Pixel Pets", "Выбор питомца из claude-pets и Clawd с синхронизацией", "pixel pets cat dog frog bunny hamster penguin slime clawd питомцы", handler = {
+            it.presentFragment(me.s0nd3r.rustgram.pet.PixelPetsActivity())
+        })
+        list += action("pixel_pets_settings", Category.PETS, "Настройки Pixel Pets", "Отображение, скорость анимации, экономный режим", "pixel pets settings animation eco настройки питомцы", handler = {
+            it.presentFragment(me.s0nd3r.rustgram.pet.PixelPetsSettingsActivity())
+        })
         list += settingLink("pet_realtime_sync", Category.PETS, R.string.RG_ClawdPet_RealtimeSync, "pet websocket sync clawd", "petRealtimeSync") { CherrygramAppearanceConfig.petRealtimeSync }
         list += toggle("pet_low_fps_guard", Category.PETS, "Авто-пауза пета при низком FPS / скролле", "", "pet fps battery", { RustControlCenterConfig.autoHidePetOnLowFps }, { RustControlCenterConfig.autoHidePetOnLowFps = it })
         list += toggle("pet_high_bounce", Category.PETS, "Усиленный отскок при броске пета", "Экспериментальный физический импульс", "pet bounce physics", { RustControlCenterConfig.expPetHighBounce }, { RustControlCenterConfig.expPetHighBounce = it })

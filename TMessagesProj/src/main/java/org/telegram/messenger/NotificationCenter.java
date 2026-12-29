@@ -1303,6 +1303,7 @@ public class NotificationCenter {
     public static final int localPremiumChanged = totalEvents++;
     public static final int cgUpdateCenterTitle = totalEvents++;
     public static final int rustGramCosmeticsUpdated = totalEvents++;
+    public static final int rustGramPetsUpdated = totalEvents++;
     /** RustGram finish */
 
 }

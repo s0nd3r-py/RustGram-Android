@@ -1,4 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  ALLOWED_PET_IDS,
+  BoundedRateLimiter,
+  UserPetRecord,
+  applyPetUpdate,
+  defaultPetRecord,
+  parsePetUpdateRequest,
+  petEtag,
+} from "./pets";
+
+const petWriteLimiter = new BoundedRateLimiter(20, 60_000, 4096);
+const petReadLimiter = new BoundedRateLimiter(120, 60_000, 4096);
 
 export interface Env {
   PET_ROOM: DurableObjectNamespace<PetRoomDO>;
@@ -257,6 +269,13 @@ export class UserStateDO extends DurableObject<Env> {
         cosmetics_json TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS user_pets (
+        user_id TEXT PRIMARY KEY,
+        pet_id TEXT NOT NULL DEFAULT 'clawd',
+        pet_enabled INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+      );
     `);
     this.initialized = true;
   }
@@ -297,15 +316,37 @@ export class UserStateDO extends DurableObject<Env> {
     }
   }
 
+  private readPet(userId: string): UserPetRecord | null {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec<{ pet_id: string; pet_enabled: number; updated_at: number; version: number }>(
+        "SELECT pet_id, pet_enabled, updated_at, version FROM user_pets WHERE user_id = ? LIMIT 1",
+        userId
+      )
+      .toArray();
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    const petId = typeof r.pet_id === "string" && ALLOWED_PET_IDS.has(r.pet_id) ? r.pet_id : "clawd";
+    return {
+      user_id: userId,
+      pet_id: petId,
+      pet_enabled: Number(r.pet_enabled) !== 0,
+      updated_at: Number(r.updated_at ?? 0),
+      version: Math.max(1, Number(r.version ?? 1)),
+    };
+  }
+
   private readProfile(userId: string, nowSec: number): {
     banner: BannerPayload | null;
     presence: PresencePayload | null;
     badge: SupporterBadgePayload | null;
     cosmetics: CosmeticsPayload | null;
+    pet: UserPetRecord | null;
   } {
     this.ensureSchema();
     const badge = this.readBadge(userId);
     const cosmetics = this.readCosmetics(userId);
+    const pet = this.readPet(userId);
     const rows = this.ctx.storage.sql
       .exec<{ banner_json: string | null; presence_json: string | null; presence_expires_at: number }>(
         "SELECT banner_json, presence_json, presence_expires_at FROM user_profiles WHERE user_id = ? LIMIT 1",
@@ -313,7 +354,7 @@ export class UserStateDO extends DurableObject<Env> {
       )
       .toArray();
     if (rows.length === 0) {
-      return { banner: null, presence: null, badge, cosmetics };
+      return { banner: null, presence: null, badge, cosmetics, pet };
     }
     const row = rows[0];
     let banner: BannerPayload | null = null;
@@ -335,7 +376,7 @@ export class UserStateDO extends DurableObject<Env> {
         presence = null;
       }
     }
-    return { banner, presence, badge, cosmetics };
+    return { banner, presence, badge, cosmetics, pet };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -353,7 +394,84 @@ export class UserStateDO extends DurableObject<Env> {
         presence: data.presence,
         badge: data.badge,
         cosmetics: data.cosmetics,
+        pet: data.pet ?? defaultPetRecord(uid),
       });
+    }
+
+    if (request.method === "GET" && url.pathname.startsWith("/pets/")) {
+      const uid = url.pathname.slice("/pets/".length);
+      const record = this.readPet(uid) ?? defaultPetRecord(uid);
+      return jsonResponse({ ok: true, pet: record }, 200, { ETag: petEtag(record) });
+    }
+
+    if (request.method === "PUT" && url.pathname.startsWith("/pets/")) {
+      const uid = url.pathname.slice("/pets/".length);
+      let raw: unknown;
+      try {
+        raw = await request.json();
+      } catch {
+        return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+      }
+      const existing = this.readPet(uid);
+      const parsed = parsePetUpdateRequest(raw, uid, existing);
+      if (!parsed.ok) {
+        return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      }
+      const updated = applyPetUpdate(uid, existing, parsed.value, nowSec);
+      if (!updated.ok) {
+        return jsonResponse(
+          { ok: false, error: updated.error, pet: updated.current },
+          updated.status,
+          { ETag: petEtag(updated.current) }
+        );
+      }
+      if (updated.changed) {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO user_pets (user_id, pet_id, pet_enabled, updated_at, version)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             pet_id = excluded.pet_id,
+             pet_enabled = excluded.pet_enabled,
+             updated_at = excluded.updated_at,
+             version = excluded.version`,
+          uid,
+          updated.record.pet_id,
+          updated.record.pet_enabled ? 1 : 0,
+          updated.record.updated_at,
+          updated.record.version
+        );
+      }
+      return jsonResponse({ ok: true, pet: updated.record }, 200, { ETag: petEtag(updated.record) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/pets-batch") {
+      const body = (await request.json()) as { user_ids?: string[] };
+      const ids = Array.isArray(body.user_ids) ? body.user_ids : [];
+      const items: Record<string, UserPetRecord> = {};
+      if (ids.length > 0) {
+        const placeholders = ids.map(() => "?").join(",");
+        const rows = this.ctx.storage.sql
+          .exec<{ user_id: string; pet_id: string; pet_enabled: number; updated_at: number; version: number }>(
+            `SELECT user_id, pet_id, pet_enabled, updated_at, version FROM user_pets WHERE user_id IN (${placeholders})`,
+            ...ids
+          )
+          .toArray();
+        const found = new Map<string, UserPetRecord>();
+        for (const r of rows) {
+          const petId = typeof r.pet_id === "string" && ALLOWED_PET_IDS.has(r.pet_id) ? r.pet_id : "clawd";
+          found.set(r.user_id, {
+            user_id: r.user_id,
+            pet_id: petId,
+            pet_enabled: Number(r.pet_enabled) !== 0,
+            updated_at: Number(r.updated_at ?? 0),
+            version: Math.max(1, Number(r.version ?? 1)),
+          });
+        }
+        for (const id of ids) {
+          items[id] = found.get(id) ?? defaultPetRecord(id);
+        }
+      }
+      return jsonResponse({ ok: true, items });
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/cosmetics/")) {
@@ -798,7 +916,8 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gradient-1, X-Gradient-2, X-Scale, X-Offset-X, X-Offset-Y",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, If-None-Match, If-Match, X-Gradient-1, X-Gradient-2, X-Scale, X-Offset-X, X-Offset-Y",
+          "Access-Control-Expose-Headers": "ETag",
         },
       });
     }
@@ -1045,6 +1164,147 @@ export default {
           );
           if (res.ok) {
             const parsed = (await res.json()) as { items?: Record<string, CosmeticsPayload> };
+            if (parsed.items) {
+              Object.assign(items, parsed.items);
+            }
+          }
+        })
+      );
+      return jsonResponse({ ok: true, items }, 200, { "Cache-Control": "no-store" });
+    }
+
+    if (request.method === "GET" && (path === "/pets/me" || path === "/v1/pets/me")) {
+      const uid = await verifySessionToken(request, env.JWT_SECRET);
+      if (!uid) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const rl = petReadLimiter.check(`u:${uid}`);
+      if (!rl.allowed) {
+        return jsonResponse({ ok: false, error: "Too many requests" }, 429, {
+          "Retry-After": String(rl.retryAfterSec),
+        });
+      }
+      const stub = shardStubForUser(env, uid);
+      const res = await stub.fetch(new Request(`https://user-state.internal/pets/${uid}`, { method: "GET" }));
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "no-store");
+      headers.set("Access-Control-Expose-Headers", "ETag");
+      return new Response(res.body, { status: res.status, headers });
+    }
+
+    if (request.method === "PUT" && (path === "/pets/me" || path === "/v1/pets/me")) {
+      const uid = await verifySessionToken(request, env.JWT_SECRET);
+      if (!uid) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const rl = petWriteLimiter.check(`w:${uid}`);
+      if (!rl.allowed) {
+        return jsonResponse({ ok: false, error: "Too many requests" }, 429, {
+          "Retry-After": String(rl.retryAfterSec),
+        });
+      }
+      const body = await request.text();
+      if (body.length > 2048) {
+        return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+      }
+      const stub = shardStubForUser(env, uid);
+      const res = await stub.fetch(
+        new Request(`https://user-state.internal/pets/${uid}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body,
+        })
+      );
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "no-store");
+      headers.set("Access-Control-Expose-Headers", "ETag");
+      return new Response(res.body, { status: res.status, headers });
+    }
+
+    if (request.method === "GET" && (path.startsWith("/pets/users/") || path.startsWith("/v1/pets/users/"))) {
+      const prefix = path.startsWith("/v1/pets/users/") ? "/v1/pets/users/" : "/pets/users/";
+      const targetId = path.slice(prefix.length).trim();
+      if (!isValidUserId(targetId) || targetId === "0") {
+        return jsonResponse({ ok: false, error: "Invalid user_id" }, 400);
+      }
+      const clientKey = request.headers.get("CF-Connecting-IP") ?? "anon";
+      const rl = petReadLimiter.check(`ip:${clientKey}`);
+      if (!rl.allowed) {
+        return jsonResponse({ ok: false, error: "Too many requests" }, 429, {
+          "Retry-After": String(rl.retryAfterSec),
+        });
+      }
+      const stub = shardStubForUser(env, targetId);
+      const res = await stub.fetch(new Request(`https://user-state.internal/pets/${targetId}`, { method: "GET" }));
+      const etag = res.headers.get("ETag");
+      const ifNoneMatch = request.headers.get("If-None-Match");
+      if (etag && ifNoneMatch && ifNoneMatch.trim() === etag) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: etag,
+            "Cache-Control": "public, max-age=60",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Expose-Headers": "ETag",
+          },
+        });
+      }
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "public, max-age=60");
+      headers.set("Access-Control-Expose-Headers", "ETag");
+      return new Response(res.body, { status: res.status, headers });
+    }
+
+    if (request.method === "POST" && (path === "/pets/batch" || path === "/v1/pets/batch")) {
+      const clientKey = request.headers.get("CF-Connecting-IP") ?? "anon";
+      const rl = petReadLimiter.check(`ip:${clientKey}`);
+      if (!rl.allowed) {
+        return jsonResponse({ ok: false, error: "Too many requests" }, 429, {
+          "Retry-After": String(rl.retryAfterSec),
+        });
+      }
+      let body: { user_ids?: Array<string | number> };
+      try {
+        body = (await request.json()) as { user_ids?: Array<string | number> };
+      } catch {
+        return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+      }
+      const rawIds = Array.isArray(body.user_ids) ? body.user_ids : [];
+      const uniqueIds: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of rawIds) {
+        const s = String(raw).trim();
+        if (isValidUserId(s) && s !== "0" && !seen.has(s)) {
+          seen.add(s);
+          uniqueIds.push(s);
+          if (uniqueIds.length >= 100) break;
+        }
+      }
+      const byShard = new Map<bigint, string[]>();
+      for (const id of uniqueIds) {
+        let shard = 0n;
+        try {
+          shard = BigInt(id) % DO_SHARDS;
+        } catch {
+          shard = 0n;
+        }
+        const list = byShard.get(shard);
+        if (list) list.push(id);
+        else byShard.set(shard, [id]);
+      }
+      const items: Record<string, UserPetRecord> = {};
+      await Promise.all(
+        Array.from(byShard.entries()).map(async ([shard, ids]) => {
+          const stub = env.USER_STATE.get(env.USER_STATE.idFromName(`dir-${shard.toString()}`), { locationHint: "eeur" });
+          const res = await stub.fetch(
+            new Request("https://user-state.internal/pets-batch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user_ids: ids }),
+            })
+          );
+          if (res.ok) {
+            const parsed = (await res.json()) as { items?: Record<string, UserPetRecord> };
             if (parsed.items) {
               Object.assign(items, parsed.items);
             }

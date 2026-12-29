@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/pets.test.mjs",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

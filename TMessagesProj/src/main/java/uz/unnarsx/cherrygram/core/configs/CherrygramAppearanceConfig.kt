@@ -125,6 +125,32 @@ object CherrygramAppearanceConfig {
                 .apply()
         }
 
+        // Per-account Pixel Pet selection (belongs to Telegram account, synced to Cloudflare Worker).
+        var selectedPetId: String
+            get() = sharedPreferences.getString(scopedKey("RG_SelectedPetId_v1"), "clawd")
+                ?.takeIf { it.isNotBlank() } ?: "clawd"
+            set(value) = sharedPreferences.edit().putString(scopedKey("RG_SelectedPetId_v1"), value).apply()
+
+        var accountPetEnabled: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_AccountPetEnabled_v1"), true)
+            set(value) = sharedPreferences.edit().putBoolean(scopedKey("RG_AccountPetEnabled_v1"), value).apply()
+
+        var petServerVersion: Int
+            get() = sharedPreferences.getInt(scopedKey("RG_PetServerVersion_v1"), 0)
+            set(value) = sharedPreferences.edit().putInt(scopedKey("RG_PetServerVersion_v1"), value).apply()
+
+        var petUpdatedAt: Long
+            get() = sharedPreferences.getLong(scopedKey("RG_PetUpdatedAt_v1"), 0L)
+            set(value) = sharedPreferences.edit().putLong(scopedKey("RG_PetUpdatedAt_v1"), value).apply()
+
+        var petSyncPending: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PetSyncPending_v1"), false)
+            set(value) = sharedPreferences.edit().putBoolean(scopedKey("RG_PetSyncPending_v1"), value).apply()
+
+        var petSyncedOrigin: String
+            get() = sharedPreferences.getString(scopedKey("RG_PetSyncedOrigin_v1"), "").orEmpty()
+            set(value) = sharedPreferences.edit().putString(scopedKey("RG_PetSyncedOrigin_v1"), value).apply()
+
         // Old boolean toggles are deliberately insufficient. Approval names a specific HTTPS
         // origin and the Telegram user who accepted it. Neither is restored from a preset.
         private fun approved(key: String, origin: String): Boolean =
@@ -528,6 +554,24 @@ object CherrygramAppearanceConfig {
     val petRealtimeSync: Boolean
         get() = activeAccountUid().let { it > 0L && forOwnerUid(it).petRealtimeSync }
     var petIdleOpacityPct by sharedPreferences.int("RG_PetIdleOpacity_v1", 100)
+
+    // Local Pixel Pets display/animation/performance settings (never modify what peers see).
+    var showPetsInProfile by sharedPreferences.boolean("RG_Pets_ShowProfile_v1", true)
+    var showPetsInChats by sharedPreferences.boolean("RG_Pets_ShowChats_v1", true)
+    var showPetsInDialogs by sharedPreferences.boolean("RG_Pets_ShowDialogs_v1", true)
+    var showOtherUsersPets by sharedPreferences.boolean("RG_Pets_ShowOthers_v1", true)
+
+    var petAnimationsEnabled by sharedPreferences.boolean("RG_Pets_AnimEnabled_v1", true)
+    const val PET_SPEED_STANDARD = 0
+    const val PET_SPEED_SLOW = 1
+    const val PET_SPEED_FAST = 2
+    var petAnimationSpeed by sharedPreferences.int("RG_Pets_AnimSpeed_v1", PET_SPEED_STANDARD)
+    var petExtraAnimations by sharedPreferences.boolean("RG_Pets_ExtraAnims_v1", true)
+    var petRespectReduceMotion by sharedPreferences.boolean("RG_Pets_ReduceMotion_v1", true)
+
+    var petEcoMode by sharedPreferences.boolean("RG_Pets_EcoMode_v1", false)
+    var petPauseOffscreen by sharedPreferences.boolean("RG_Pets_PauseOffscreen_v1", true)
+    var petMaxConcurrentAnims by sharedPreferences.int("RG_Pets_MaxConcurrent_v1", 6)
 
     /** Profile Banner & Live Presence start (strictly scoped per active account UID) */
     const val BANNER_MODE_AUTO = 0

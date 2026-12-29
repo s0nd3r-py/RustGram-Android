@@ -104,6 +104,8 @@ public class CGSettingsSearch {
         row("motionBlur", R.string.RG_MotionBlur, R.string.RG_InterfaceTweaks);
         row("switchColor", R.string.RG_SwitchColor, R.string.RG_InterfaceTweaks);
         row("dividers", R.string.AP_DisableDividers, R.string.RG_InterfaceTweaks);
+        row("pixelPetsPicker", R.string.RG_Pets_Title, R.string.RG_ClawdPet_Header);
+        row("pixelPetsSettings", R.string.RG_Pets_Settings, R.string.RG_ClawdPet_Header);
         row("clawdPetMode", R.string.RG_ClawdPet_Mode, R.string.RG_ClawdPet_Header);
         row("clawdPetSize", R.string.RG_ClawdPet_Size, R.string.RG_ClawdPet_Header);
         row("clawdPetColor", R.string.RG_ClawdPet_Color, R.string.RG_ClawdPet_Header);
