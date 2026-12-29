@@ -546,13 +546,13 @@ object PetSyncManager {
         stillAllowed: () -> Boolean
     ): HttpResult? {
         if (!stillAllowed()) return null
-        val token = RustPresenceSync.ensureSessionTokenForOwnerBlocking(ownerUid, origin) ?: return null
+        val token = RustPresenceSync.ensureWorkerSessionTokenBlocking(ownerUid, origin) ?: return null
         if (!stillAllowed()) return null
         val res = rawHttp(origin, method, path, bodyJson, token, emptyMap()) ?: return null
         if (res.code != 401) return res
         if (!stillAllowed()) return null
-        RustPresenceSync.invalidateSessionTokenForOwner(ownerUid, origin, token)
-        val fresh = RustPresenceSync.ensureSessionTokenForOwnerBlocking(ownerUid, origin) ?: return res
+        RustPresenceSync.invalidateWorkerSessionToken(ownerUid, origin, token)
+        val fresh = RustPresenceSync.ensureWorkerSessionTokenBlocking(ownerUid, origin) ?: return res
         if (fresh == token || !stillAllowed()) return res
         return rawHttp(origin, method, path, bodyJson, fresh, emptyMap())
     }

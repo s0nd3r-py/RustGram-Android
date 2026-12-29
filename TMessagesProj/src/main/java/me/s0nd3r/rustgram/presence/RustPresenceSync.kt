@@ -168,7 +168,11 @@ object RustPresenceSync {
         if (ownerUid > 0L) invalidateSessionTokenForOwner(ownerUid)
     }
 
-    internal fun invalidateSessionTokenForOwner(ownerUid: Long, origin: String = getWorkerUrl(), rejected: String? = null) {
+    internal fun invalidateWorkerSessionToken(ownerUid: Long, origin: String = getWorkerUrl(), rejected: String? = null) {
+        invalidateSessionTokenForOwner(ownerUid, origin, rejected)
+    }
+
+    private fun invalidateSessionTokenForOwner(ownerUid: Long, origin: String = getWorkerUrl(), rejected: String? = null) {
         val prefs = CherrygramAppearanceConfig.forOwnerUid(ownerUid)
         val token = rejected ?: prefs.workerToken(origin)
         if (token.isEmpty()) return
@@ -245,7 +249,11 @@ object RustPresenceSync {
         return ensureSessionTokenForOwnerBlocking(UserConfig.getInstance(account).clientUserId)
     }
 
-    internal fun ensureSessionTokenForOwnerBlocking(myUid: Long, origin: String = getWorkerUrl()): String? {
+    internal fun ensureWorkerSessionTokenBlocking(myUid: Long, origin: String = getWorkerUrl()): String? {
+        return ensureSessionTokenForOwnerBlocking(myUid, origin)
+    }
+
+    private fun ensureSessionTokenForOwnerBlocking(myUid: Long, origin: String = getWorkerUrl()): String? {
         if (myUid <= 0L || origin.isEmpty() || getWorkerUrl() != origin) return null
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
         val cached = prefs.workerToken(origin)
