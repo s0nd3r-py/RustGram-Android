@@ -919,7 +919,8 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                 items.add(UItem.asShadow(null));
             }
 
-            if (!CherrygramAppearanceConfig.INSTANCE.getShowIDDC()
+            if ((me != null && !TextUtils.isEmpty(me.phone))
+                    || CherrygramAppearanceConfig.INSTANCE.getShowIDDC()
                     || CherrygramAppearanceConfig.INSTANCE.getProfileBirthDatePreview()
                     || CherrygramAppearanceConfig.INSTANCE.getProfileBusinessPreview()
             ) {

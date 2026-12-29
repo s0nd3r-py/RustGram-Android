@@ -173,7 +173,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                     items.add(UItem.asHeader(getString(R.string.CG_LowMemoryWarning)));
                     items.add(
                             UItem.asIntSlideView(
-                                    1,
+                                    20,
                                     CherrygramCoreConfig.isDevBuild() ? 10 : 85,
                                     (int) CherrygramExperimentalConfig.INSTANCE.getOomHandlerPopupThreshold(),
                                     97,

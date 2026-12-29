@@ -341,12 +341,22 @@ object CherrygramAppearanceConfig {
         }
     }
 
-    @Synchronized
+    @Volatile
+    private var migratedBannerUid: Long = 0L
+
     private fun migrateLegacyBannerKeysIfNeeded(uid: Long) {
+        if (uid <= 0L || migratedBannerUid == uid) return
+        migrateLegacyBannerKeysLocked(uid)
+    }
+
+    @Synchronized
+    private fun migrateLegacyBannerKeysLocked(uid: Long) {
+        if (migratedBannerUid == uid) return
         // The unscoped legacy set belongs to one historical account, not every
         // future occupant of slot 0. Persist the claim together with the copy.
         val ownerKey = "RG_LegacyBannerOwnerUid_v1"
-        val editor = sharedPreferences.edit()
+        val flag = "RG_AcctScopedMigrated_v1_u$uid"
+        var editor: android.content.SharedPreferences.Editor? = null
         val ownerUid = if (sharedPreferences.contains(ownerKey)) {
             sharedPreferences.getLong(ownerKey, -1L)
         } else {
@@ -359,15 +369,16 @@ object CherrygramAppearanceConfig {
                 1 -> historicalOwners.first()
                 else -> -1L // Ambiguous history: retain legacy bytes without copying.
             }
-            editor.putLong(ownerKey, inferredOwner)
+            editor = sharedPreferences.edit().putLong(ownerKey, inferredOwner)
             inferredOwner
         }
-        val flag = "RG_AcctScopedMigrated_v1_u$uid"
         if (ownerUid != uid || sharedPreferences.getBoolean(flag, false)) {
-            editor.apply()
+            editor?.apply()
+            migratedBannerUid = uid
             return
         }
-        editor.putBoolean(flag, true)
+        val writer = editor ?: sharedPreferences.edit()
+        writer.putBoolean(flag, true)
         val keys = arrayOf(
             "RG_WorkerTokUid_v1", "RG_WorkerToken_v1",
             "RG_BannerMode_v1", "RG_BannerGrad1_v1", "RG_BannerGrad2_v1",
@@ -383,15 +394,16 @@ object CherrygramAppearanceConfig {
             val target = "${k}_u$uid"
             if (!sharedPreferences.contains(target) && sharedPreferences.contains(k)) {
                 when (val v = sharedPreferences.all[k]) {
-                    is String -> editor.putString(target, v)
-                    is Int -> editor.putInt(target, v)
-                    is Long -> editor.putLong(target, v)
-                    is Float -> editor.putFloat(target, v)
-                    is Boolean -> editor.putBoolean(target, v)
+                    is String -> writer.putString(target, v)
+                    is Int -> writer.putInt(target, v)
+                    is Long -> writer.putLong(target, v)
+                    is Float -> writer.putFloat(target, v)
+                    is Boolean -> writer.putBoolean(target, v)
                 }
             }
         }
-        editor.apply()
+        writer.apply()
+        migratedBannerUid = uid
     }
 
     /** Header start */
@@ -437,17 +449,43 @@ object CherrygramAppearanceConfig {
     var oneUI_SwitchStyle: Boolean
         get() = sharedPreferences.getBoolean("AP_OneUI_SwitchStyle_v2", InterfaceStyle.isMiuix())
         set(value) = sharedPreferences.edit().putBoolean("AP_OneUI_SwitchStyle_v2", value).apply()
+    @Volatile private var cachedDisableDividers: Boolean = false
+    @Volatile private var cachedDisableDividersGen: Int = -1
     var disableDividers: Boolean
-        get() = sharedPreferences.getBoolean("AP_DisableDividers_v2", InterfaceStyle.isMiuix())
-        set(value) = sharedPreferences.edit().putBoolean("AP_DisableDividers_v2", value).apply()
+        get() {
+            val gen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+            if (cachedDisableDividersGen == gen) return cachedDisableDividers
+            val v = sharedPreferences.getBoolean("AP_DisableDividers_v2", InterfaceStyle.isMiuix())
+            cachedDisableDividers = v
+            cachedDisableDividersGen = gen
+            return v
+        }
+        set(value) {
+            cachedDisableDividers = value
+            cachedDisableDividersGen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+            sharedPreferences.edit().putBoolean("AP_DisableDividers_v2", value).apply()
+        }
 
     const val GLARE_EFFECTS_DISABLE = 0
     const val GLARE_EFFECTS_DEFAULT = 1
     const val GLARE_EFFECTS_STROKE = 2
+    @Volatile private var cachedGlareEffectsType: Int = GLARE_EFFECTS_DEFAULT
+    @Volatile private var cachedGlareEffectsTypeGen: Int = -1
     var glareEffectsType: Int
-        get() = sharedPreferences.getInt("AP_GlareEffect",
-            if (InterfaceStyle.isModern()) GLARE_EFFECTS_DISABLE else GLARE_EFFECTS_DEFAULT)
-        set(value) = sharedPreferences.edit().putInt("AP_GlareEffect", value).apply()
+        get() {
+            val gen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+            if (cachedGlareEffectsTypeGen == gen) return cachedGlareEffectsType
+            val v = sharedPreferences.getInt("AP_GlareEffect",
+                if (InterfaceStyle.isModern()) GLARE_EFFECTS_DISABLE else GLARE_EFFECTS_DEFAULT)
+            cachedGlareEffectsType = v
+            cachedGlareEffectsTypeGen = gen
+            return v
+        }
+        set(value) {
+            cachedGlareEffectsType = value
+            cachedGlareEffectsTypeGen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+            sharedPreferences.edit().putInt("AP_GlareEffect", value).apply()
+        }
 
     const val UI_STYLE_DEFAULT = 0
     const val UI_STYLE_MIUIX = 1
@@ -484,9 +522,22 @@ object CherrygramAppearanceConfig {
             .putInt("RG_PaletteAccent_v1_$style", accent)
             .putBoolean("RG_PaletteEnabled_v1_$style", id.isNotEmpty()).apply()
     }
+    @Volatile private var cachedCustomFont: Int = RustFontController.FONT_UNBOUNDED
+    @Volatile private var cachedCustomFontGen: Int = -1
     var customFont: Int
-        get() = sharedPreferences.getInt("RG_CustomFont_v3", RustFontController.FONT_UNBOUNDED)
-        set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v3", value).apply()
+        get() {
+            val gen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+            if (cachedCustomFontGen == gen) return cachedCustomFont
+            val v = sharedPreferences.getInt("RG_CustomFont_v3", RustFontController.FONT_UNBOUNDED)
+            cachedCustomFont = v
+            cachedCustomFontGen = gen
+            return v
+        }
+        set(value) {
+            cachedCustomFont = value
+            cachedCustomFontGen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+            sharedPreferences.edit().putInt("RG_CustomFont_v3", value).apply()
+        }
     var switchColorPreset: Int
         get() = sharedPreferences.getInt("RG_SwitchColor_v1", 0)
         set(value) = sharedPreferences.edit().putInt("RG_SwitchColor_v1", value).apply()

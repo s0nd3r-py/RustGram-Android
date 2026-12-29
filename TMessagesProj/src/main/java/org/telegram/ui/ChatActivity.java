@@ -7824,7 +7824,6 @@ public class ChatActivity extends BaseFragment implements
         petOverlayView.setAccentProvider(() -> getThemedColor(Theme.key_chats_actionBackground));
         syncClawdCompanionState();
         petOverlayView.refreshVisibility();
-        contentView.addView(petOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         if (getDialogId() != getUserConfig().getClientUserId() && !CherrygramMessagesConfig.INSTANCE.getDisableReactionsOverlay()) {
             selectionReactionsOverlay = new ChatSelectionReactionMenuOverlay(this, context);
@@ -9699,6 +9698,9 @@ public class ChatActivity extends BaseFragment implements
             createSearchHashtagViewsIfNeeded();
         }
 
+        if (petOverlayView != null) {
+            contentView.addView(petOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
         contentView.addView(fireworksOverlay = new FireworksOverlay(context), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         if (!DialogObject.isEncryptedDialog(getDialogId()) && (chatMode == MODE_DEFAULT || chatMode == MODE_SAVED) && !isInsideContainer && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -20465,6 +20467,7 @@ public class ChatActivity extends BaseFragment implements
             return child != null && (child == backgroundView
                 || child == blurredView || child == searchViewPager
                 || child == fireworksOverlay || child == chatActivityFadeView
+                || child == petOverlayView
                 || child == messagesSearchListContainer
                 || child == topicsPanel // its dim over the cutout too, the panel under the navigation bar
                 || child instanceof SimpleActionBarMenuOverlay // over the header too: the menus grow out of its buttons

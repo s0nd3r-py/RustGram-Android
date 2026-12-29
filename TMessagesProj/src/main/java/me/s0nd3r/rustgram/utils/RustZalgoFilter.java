@@ -22,7 +22,7 @@ public final class RustZalgoFilter {
     }
 
     public static boolean canFilter(CharSequence text) {
-        if (!CherrygramCoreConfig.INSTANCE.getFilterZalgo() || TextUtils.isEmpty(text)) {
+        if (!CherrygramCoreConfig.INSTANCE.getFilterZalgo() || TextUtils.isEmpty(text) || !hasPotentialZalgo(text)) {
             return false;
         }
         RustUnicodeStage.RangeResult nativeResult = RustUnicodeStage.findZalgoRanges(text.toString());
@@ -32,13 +32,26 @@ public final class RustZalgoFilter {
         return findReplacementRanges(text) != null;
     }
 
+    private static boolean hasPotentialZalgo(CharSequence text) {
+        final int len = text.length();
+        for (int i = 0; i < len; i++) {
+            if (text.charAt(i) >= 0x0300) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static CharSequence filterSpannable(CharSequence text) {
-        if (!CherrygramCoreConfig.INSTANCE.getFilterZalgo() || TextUtils.isEmpty(text)) {
+        if (!CherrygramCoreConfig.INSTANCE.getFilterZalgo() || TextUtils.isEmpty(text) || !hasPotentialZalgo(text)) {
             return text;
         }
         RustUnicodeStage.RangeResult nativeResult = RustUnicodeStage.findZalgoRanges(text.toString());
         ArrayList<int[]> ranges;
         if (nativeResult.nativeAvailable) {
+            if (nativeResult.ranges.length == 0) {
+                return text;
+            }
             ranges = toRanges(nativeResult.ranges);
         } else {
             ranges = findReplacementRanges(text);

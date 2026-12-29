@@ -134,7 +134,7 @@ public class GeminiPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.CP_GeminiAI_Temperature)));
         items.add(
                 UItem.asIntSlideView(
-                        1,
+                        4,
                         1,
                         CherrygramMessagesConfig.INSTANCE.getGeminiTemperatureValue(),
                         10,

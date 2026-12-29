@@ -106,7 +106,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     );
 
     private static final Set<String> VISUAL_TWEAKS_SECTION_SLUGS = Set.of(
-            "centerTitle", "hideSearchBar", "avatarShape", "snowflakes",
+            "centerTitle", "hideSearchBar", "snowflakes",
             "particleStyle", "motionBlur", "switchColor", "dividers"
     );
 
@@ -482,23 +482,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             presentFragment(new me.s0nd3r.rustgram.pet.PixelPetsActivity());
         } else if (item.id == pixelPetsSettingsRow) {
             presentFragment(new me.s0nd3r.rustgram.pet.PixelPetsSettingsActivity());
-        } else if (item.id == clawdModeRow) {
-            showClawdModeDialog(view);
-        } else if (item.id == clawdSizeRow) {
-            showClawdSizeDialog(view);
-        } else if (item.id == clawdColorRow) {
-            showClawdColorDialog(view);
-        } else if (item.id == clawdCompanionRow) {
-            showClawdCompanionDialog(view);
-        } else if (item.id == clawdRealtimeRow) {
-            if (!me.s0nd3r.rustgram.presence.RustPresenceSync.petSupportsSync()
-                    && !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync()) {
-                scrollToRow(me.s0nd3r.rustgram.presence.RustPresenceSync.petSupportsChat()
-                        ? "clawdCompanionMode" : "clawdPetMode", null);
-                return;
-            }
-            BaseCGPreferencesEntry screen = (BaseCGPreferencesEntry) CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
-            screen.scrollToRow("petRealtimeSync", null);
         }
     }
 
@@ -738,11 +721,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         if (CherrygramAppearanceConfig.INSTANCE.getCenterTitle()) active++;
         if (CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled()) active++;
         if (getSnowflakesModeIndex() != 0) active++;
+        if (CherrygramAppearanceConfig.INSTANCE.getFallingParticleStyle() != CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) active++;
         if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) active++;
         if (CherrygramAppearanceConfig.INSTANCE.getSwitchColorPreset() != 0) active++;
         if (CherrygramAppearanceConfig.INSTANCE.getDisableDividers()) active++;
         if (active == 0) return getString(R.string.RG_Summary_Off);
-        return formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 6);
+        return formatString("RG_Summary_CountRatio", R.string.RG_Summary_CountRatio, active, 7);
     }
 
     private String getSwitchColorTitle(int preset) {

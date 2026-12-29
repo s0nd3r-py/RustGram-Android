@@ -106,14 +106,28 @@ public class CGSettingsSearch {
         row("dividers", R.string.AP_DisableDividers, R.string.RG_InterfaceTweaks);
         row("pixelPetsPicker", R.string.RG_Pets_Title, R.string.RG_ClawdPet_Header);
         row("pixelPetsSettings", R.string.RG_Pets_Settings, R.string.RG_ClawdPet_Header);
-        row("clawdPetMode", R.string.RG_ClawdPet_Mode, R.string.RG_ClawdPet_Header);
-        row("clawdPetSize", R.string.RG_ClawdPet_Size, R.string.RG_ClawdPet_Header);
-        row("clawdPetColor", R.string.RG_ClawdPet_Color, R.string.RG_ClawdPet_Header);
-        row("clawdCompanionMode", R.string.RG_ClawdPet_Companion, R.string.RG_ClawdPet_Header);
-        row("clawdRealtimeSync", R.string.RG_ClawdPet_RealtimeSync, R.string.RG_ClawdPet_Header);
         row("glareEffects", R.string.CP_StrokeOnViews, R.string.AP_Header_Appearance);
         row("glareEffectsType", R.string.AP_StrokeOnViews_Type, R.string.CP_StrokeOnViews);
 
+        screen("rg_pixel_pets_settings", R.string.RG_Pets_Settings, R.drawable.msg_openprofile);
+        row("petsEnabled", R.string.RG_Pets_Enable, R.string.RG_Pets_Section_General);
+        row("pixelPetsPicker", R.string.RG_Pets_Title, R.string.RG_Pets_Section_General);
+        row("petsShowProfile", R.string.RG_Pets_ShowProfile, R.string.RG_Pets_Section_General);
+        row("petsShowChats", R.string.RG_Pets_ShowChats, R.string.RG_Pets_Section_General);
+        row("petsShowDialogs", R.string.RG_Pets_ShowDialogs, R.string.RG_Pets_Section_General);
+        row("petsShowOthers", R.string.RG_Pets_ShowOthers, R.string.RG_Pets_Section_General);
+        row("clawdPetSize", R.string.RG_ClawdPet_Size, R.string.RG_Pets_Section_General);
+        row("clawdPetColor", R.string.RG_ClawdPet_Color, R.string.RG_Pets_Section_General);
+        row("clawdCompanionMode", R.string.RG_ClawdPet_Companion, R.string.RG_Pets_Section_General);
+        row("petsAnimEnabled", R.string.RG_Pets_AnimEnabled, R.string.RG_Pets_Section_Animation);
+        row("petsAnimSpeed", R.string.RG_Pets_AnimSpeed, R.string.RG_Pets_Section_Animation);
+        row("petsExtraAnims", R.string.RG_Pets_ExtraAnims, R.string.RG_Pets_Section_Animation);
+        row("petsReduceMotion", R.string.RG_Pets_ReduceMotion, R.string.RG_Pets_Section_Animation);
+        row("petsEcoMode", R.string.RG_Pets_EcoMode, R.string.RG_Pets_Section_Performance);
+        row("petsPauseOffscreen", R.string.RG_Pets_PauseOffscreen, R.string.RG_Pets_Section_Performance);
+        row("petsMaxConcurrent", R.string.RG_Pets_MaxConcurrent, R.string.RG_Pets_Section_Performance);
+
+        screen("rg_icons", R.string.RGPluginPacks, R.drawable.settings_palette_filled_solar);
         screen(DeepLinksRepo.CG_App_Icon, R.string.AppIcon, R.drawable.settings_palette_filled_solar);
 
         screen(DeepLinksRepo.CG_Folders, R.string.CP_Filters_Header, R.drawable.settings_palette_filled_solar);
@@ -159,7 +173,7 @@ public class CGSettingsSearch {
         row("adaptiveWidth", R.string.AP_CenterTitle_AdaptiveWidth, R.string.RG_Header_ChatAppearance);
         row("unreadBadge", R.string.CP_UnreadBadgeOnBackButton, R.string.RG_Header_ChatAppearance);
         row("unreadBadgeIOS", R.string.CP_UnreadBadgeOnBackButton_IOS, R.string.RG_Header_ChatAppearance);
-        row("chatMenuShortcuts", R.string.CP_ChatMenuShortcuts, R.string.RG_Header_ChatAppearance);
+        row("chatMenuShortcuts", R.string.CP_ChatMenuShortcuts, R.string.RG_Header_ChatTools);
         row("rg_chat_effects", R.string.RG_ChatEffects, R.string.FilterChats, R.string.RG_Summary_ChatEffectsSub);
         row("bottomBar", R.string.CP_BottomBar, R.string.RG_Header_ChatAppearance);
         row("iosInputField", R.string.CP_iOSMessageInputField, R.string.RG_Header_ChatAppearance);
@@ -177,14 +191,13 @@ public class CGSettingsSearch {
         row("copyMsgIdShortcut", R.string.RG_CopyMsgIdShortcut, R.string.RG_Header_ChatActions);
         row("replaceEditedIcon", R.string.RG_ReplaceEditedWithIcon, R.string.RG_Header_ChatActions);
         row("hideKeyboard", R.string.CP_HideKbdOnScroll, null);
-        row("voiceStudio", R.string.RG_VoiceStudio, R.string.CP_Header_Record);
         row("multiMic", R.string.CP_RecordMultiMic, R.string.CP_Header_Record);
         row("recordInStereo", R.string.CP_RecordInStereo, R.string.CP_Header_Record);
         row("muteSystemSounds", R.string.CP_MuteSystemSounds, R.string.CP_Header_Record);
         row("voiceAutoPlay", R.string.CP_VoiceMessagesAutoPlay, R.string.CP_Header_Record);
-        row("playVideoOnVolumeClick", R.string.CP_PlayVideo, R.string.CP_Header_Record);
-        row("videoAutoPause", R.string.CP_AutoPauseVideo, R.string.CP_Header_Record);
-        row("maxVideoQuality", R.string.CP_MaxVideoQuality, R.string.CP_Header_Record);
+        row("playVideoOnVolumeClick", R.string.CP_PlayVideo, null);
+        row("videoAutoPause", R.string.CP_AutoPauseVideo, null);
+        row("maxVideoQuality", R.string.CP_MaxVideoQuality, null);
         row("doubleTapToSeek", R.string.CP_VideoSeekDuration, null);
         row("notificationSound", R.string.NotificationsSound, R.string.SettingsNotifications);
         row("inChatVibration", R.string.CP_VibrateInChats, R.string.SettingsNotifications);
@@ -194,7 +207,7 @@ public class CGSettingsSearch {
         row("directShare", R.string.DirectShare, R.string.RG_Header_MessageLook);
         row("wideLayout", R.string.CP_WideMessagesLayout, R.string.RG_Header_MessageLook);
         row("hideTimeOnStickers", R.string.CP_TimeOnStick, R.string.RG_Header_MessageLook);
-        row("vttProvider", R.string.CP_GeminiAI_VoiceTranscriptionProvider, R.string.RG_Header_MessageLook);
+        row("vttProvider", R.string.CP_GeminiAI_VoiceTranscriptionProvider, null);
         row("leftButtonAction", R.string.CP_LeftBottomButtonAction, R.string.RG_Header_ChatActions);
         row("doubleTapAction", R.string.CP_DoubleTapAction, R.string.RG_Header_ChatActions);
         row("slideAction", R.string.CG_MsgSlideAction, R.string.RG_Header_ChatActions);
@@ -330,6 +343,7 @@ public class CGSettingsSearch {
         row("miniAppEngine", R.string.RG_MiniAppEngine, R.string.RG_MiniApp_Header);
         row("geckoModule", R.string.RG_GeckoModule_Title, R.string.RG_MiniApp_Header);
         screen("rg_plugins", R.string.RG_Plugins_Title, R.drawable.menu_feature_code);
+        screen("rg_plugin_catalog", R.string.RGPluginCatalog, R.drawable.menu_feature_code);
         screen("rg_bot_studio", R.string.RG_BotStudio_Title, R.drawable.msg_bot);
         screen("rg_chat_effects", R.string.RG_ChatEffects, R.drawable.msg_premium_liststar);
         row("localPremium", R.string.RG_LocalPremium, null);

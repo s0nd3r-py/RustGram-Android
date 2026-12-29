@@ -287,7 +287,7 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void resetMainTabsOrder() {
-        CherrygramAppearanceConfig.INSTANCE.setMainTabsOrder("SETTINGS,CHATS,!PROFILE,!CONTACTS,!CALLS,SEARCH");
+        CherrygramAppearanceConfig.INSTANCE.setMainTabsOrder("CALLS,NEWS,CHATS,SETTINGS,!CONTACTS,!PROFILE,!SEARCH");
         CherrygramAppearanceConfig.INSTANCE.setShowSearchInTabs(true);
         tabs.clear();
         tabs.addAll(MainTabsManager.INSTANCE.getAllTabs());

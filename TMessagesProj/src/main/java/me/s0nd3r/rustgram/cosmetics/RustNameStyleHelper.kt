@@ -103,6 +103,8 @@ object RustNameStyleHelper {
         return span.recolorPreview(style, layout)
     }
 
+    private val scratchMetricsPaint = ThreadLocal.withInitial { TextPaint() }
+
     private inline fun nameGradient(style: UserCosmetics, width: () -> Float): Shader? {
         val end = style.nameColor2
         if (end == 0 || style.nameColor == end) return null
@@ -116,7 +118,9 @@ object RustNameStyleHelper {
         if (cosmetics == null || text.isEmpty()) return text
         if (face == null && cosmetics.nameColor == 0) return text
         val gradient = nameGradient(cosmetics) {
-            val metrics = TextPaint(paint).also { if (face != null) it.typeface = face }
+            val metrics = scratchMetricsPaint.get()!!
+            metrics.set(paint)
+            if (face != null) metrics.typeface = face
             minOf(Layout.getDesiredWidth(text, metrics), maxWidth.toFloat())
         }
         return SpannableString(text).apply {

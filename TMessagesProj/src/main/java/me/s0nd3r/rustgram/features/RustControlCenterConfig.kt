@@ -470,6 +470,7 @@ object RustControlCenterConfig {
             }
         }
         editor.apply()
+        uz.unnarsx.cherrygram.preferences.SharedPrefsCache.invalidate()
         if (notify && applied > 0) notifyUiChanged()
         return applied
     }

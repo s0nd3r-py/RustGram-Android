@@ -75,9 +75,12 @@ fn initialize_tokio_runtime<'a>(
     if let Some(rt) = cell.get() {
         return Ok(rt);
     }
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(4, 6))
+        .unwrap_or(4);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .thread_name("rustgram-io")
-        .worker_threads(4)
+        .worker_threads(workers)
         .enable_all()
         .build()
         .map_err(|e| RustGramError::Runtime {

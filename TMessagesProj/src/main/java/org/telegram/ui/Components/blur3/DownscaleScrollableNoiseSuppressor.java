@@ -105,6 +105,10 @@ public class DownscaleScrollableNoiseSuppressor {
         }
     }
 
+    public int getRenderNodesCount() {
+        return rectRenderNodesCount;
+    }
+
     /** How many pixels of the screen are in a pixel of what {@link #drawInline} draws; on the grid of the screen, positions are on a 16 px one. */
     public int getDownsample(int index) {
         if (!isLiquidGlassEnabled || rectRenderNodesCount == 0) {

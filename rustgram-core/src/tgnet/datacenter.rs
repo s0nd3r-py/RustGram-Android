@@ -15,7 +15,7 @@ use super::connection::Connection;
 use super::defines::{
     char2int, tcp_address_flag, ConnectionType, HandshakeType, TcpAddress, PFS_ENABLED,
     PROXY_CONNECTIONS_COUNT, DOWNLOAD_CONNECTIONS_COUNT, UPLOAD_CONNECTIONS_COUNT,
-    USE_IPV6_ONLY,
+    USE_IPV4_IPV6_RANDOM, USE_IPV6_ONLY,
 };
 use super::handshake::{parse_rsa_public_key_pem, HandshakeCompleted, HandshakeStateMachine};
 use super::mtproto_scheme::{TlFutureSalt, TlFutureSalts, TlHelpConfigSimple};
@@ -607,6 +607,8 @@ impl Datacenter {
     pub fn has_media_address(&self, ip_strategy: i32) -> bool {
         if ip_strategy == USE_IPV6_ONLY {
             !self.addresses_ipv6_download.is_empty()
+        } else if ip_strategy == USE_IPV4_IPV6_RANDOM {
+            !self.addresses_ipv4_download.is_empty() || !self.addresses_ipv6_download.is_empty()
         } else {
             !self.addresses_ipv4_download.is_empty()
         }
@@ -623,10 +625,19 @@ impl Datacenter {
         allow_pending_key: i32,
         ip_strategy: i32,
     ) -> Option<(&[u8], i64)> {
+        let media = conn_type.is_media() && self.has_media_address(ip_strategy);
+        self.get_auth_key_for_media(media, perm, allow_pending_key)
+    }
+
+    pub fn get_auth_key_for_media(
+        &self,
+        media: bool,
+        perm: bool,
+        allow_pending_key: i32,
+    ) -> Option<(&[u8], i64)> {
         if self.is_cdn_datacenter || perm || !PFS_ENABLED {
             return self.auth_key_perm.as_deref().map(|k| (k, self.auth_key_perm_id));
         }
-        let media = conn_type.is_media() && self.has_media_address(ip_strategy);
         if (allow_pending_key & 1) != 0 {
             for h in &self.handshakes {
                 if (media && h.handshake_type == HandshakeType::MediaTemp)

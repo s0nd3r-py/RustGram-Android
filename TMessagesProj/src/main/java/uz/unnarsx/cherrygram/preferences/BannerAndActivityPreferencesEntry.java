@@ -323,8 +323,9 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 RustPresenceSync.disconnectPetRoom(null);
                 updateRows(true);
             } else if (!RustPresenceSync.petSupportsSync()) {
-                BaseCGPreferencesEntry appearance = (BaseCGPreferencesEntry) CherrygramPreferencesNavigator.INSTANCE.createAppearance(this);
-                appearance.scrollToRow(RustPresenceSync.petSupportsChat() ? "clawdCompanionMode" : "clawdPetMode", null);
+                me.s0nd3r.rustgram.pet.PixelPetsSettingsActivity pets = new me.s0nd3r.rustgram.pet.PixelPetsSettingsActivity();
+                presentFragment(pets);
+                pets.scrollToRow(RustPresenceSync.petSupportsChat() ? "clawdCompanionMode" : "petsEnabled", null);
             } else {
                 confirmSharing(R.string.RG_ClawdPet_RealtimeSync, R.string.RG_CompactSyncPets, null, origin -> {
                     if (RustPresenceSync.petSupportsSync()) owner.approvePetSync(origin);

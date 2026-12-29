@@ -64,10 +64,15 @@ object RustAnimatedWallpaper {
         return File(File(ctx.filesDir, "custom_assets"), "animated_wallpaper.$ext")
     }
 
+    @Volatile private var cachedHasFile: Boolean? = null
+
     @JvmStatic
     fun hasWallpaperFile(): Boolean {
+        cachedHasFile?.let { return it }
         val ctx = ApplicationLoader.applicationContext ?: return false
-        return getWallpaperFile(ctx).isFile
+        val value = getWallpaperFile(ctx).isFile
+        cachedHasFile = value
+        return value
     }
 
     @JvmStatic
@@ -137,6 +142,7 @@ object RustAnimatedWallpaper {
             .putFloat(KEY_DIM, 0.18f)
             .apply()
         cachedEnabled = false
+        cachedHasFile = false
         versionCounter++
     }
 
@@ -192,6 +198,7 @@ object RustAnimatedWallpaper {
                 .putFloat(KEY_OFFSET_Y, 0.0f)
                 .apply()
             cachedEnabled = true
+            cachedHasFile = true
             versionCounter++
             true
         } catch (t: Throwable) {

@@ -67,7 +67,7 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
         val currentPet = PetSyncManager.getSelfPet(currentAccount)
 
         items.add(UItem.asHeader(getString(R.string.RG_Pets_Section_General)))
-        items.add(UItem.asCheck(enableRow, getString(R.string.RG_Pets_Enable)).setChecked(enabled).slug("petsEnabled"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(enableRow, getString(R.string.RG_Pets_Enable)).setChecked(enabled).slug("petsEnabled"))
         items.add(
             UItem.asButton(
                 selectedPetRow,
@@ -76,25 +76,25 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
                 PetRegistry.localizedName(currentPet)
             ).slug("pixelPetsPicker")
         )
-        items.add(UItem.asCheck(showProfileRow, getString(R.string.RG_Pets_ShowProfile)).setChecked(cfg.showPetsInProfile).slug("petsShowProfile"))
-        items.add(UItem.asCheck(showChatsRow, getString(R.string.RG_Pets_ShowChats)).setChecked(cfg.showPetsInChats).slug("petsShowChats"))
-        items.add(UItem.asCheck(showDialogsRow, getString(R.string.RG_Pets_ShowDialogs)).setChecked(cfg.showPetsInDialogs).slug("petsShowDialogs"))
-        items.add(UItem.asCheck(showOthersRow, getString(R.string.RG_Pets_ShowOthers)).setChecked(cfg.showOtherUsersPets).slug("petsShowOthers"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(showProfileRow, getString(R.string.RG_Pets_ShowProfile)).setChecked(cfg.showPetsInProfile).slug("petsShowProfile"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(showChatsRow, getString(R.string.RG_Pets_ShowChats)).setChecked(cfg.showPetsInChats).slug("petsShowChats"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(showDialogsRow, getString(R.string.RG_Pets_ShowDialogs)).setChecked(cfg.showPetsInDialogs).slug("petsShowDialogs"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(showOthersRow, getString(R.string.RG_Pets_ShowOthers)).setChecked(cfg.showOtherUsersPets).slug("petsShowOthers"))
         items.add(UItem.asButton(sizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), sizeText()).slug("clawdPetSize"))
         items.add(UItem.asButton(colorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), colorText()).slug("clawdPetColor"))
         items.add(UItem.asButton(companionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), companionText()).slug("clawdCompanionMode"))
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.RG_Pets_Section_Animation)))
-        items.add(UItem.asCheck(animEnabledRow, getString(R.string.RG_Pets_AnimEnabled)).setChecked(cfg.petAnimationsEnabled).slug("petsAnimEnabled"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(animEnabledRow, getString(R.string.RG_Pets_AnimEnabled)).setChecked(cfg.petAnimationsEnabled).slug("petsAnimEnabled"))
         items.add(UItem.asButton(animSpeedRow, R.drawable.msg_speed, getString(R.string.RG_Pets_AnimSpeed), speedText()).slug("petsAnimSpeed"))
-        items.add(UItem.asCheck(extraAnimsRow, getString(R.string.RG_Pets_ExtraAnims)).setChecked(cfg.petExtraAnimations).slug("petsExtraAnims"))
-        items.add(UItem.asCheck(reduceMotionRow, getString(R.string.RG_Pets_ReduceMotion)).setChecked(cfg.petRespectReduceMotion).slug("petsReduceMotion"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(extraAnimsRow, getString(R.string.RG_Pets_ExtraAnims)).setChecked(cfg.petExtraAnimations).slug("petsExtraAnims"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(reduceMotionRow, getString(R.string.RG_Pets_ReduceMotion)).setChecked(cfg.petRespectReduceMotion).slug("petsReduceMotion"))
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.RG_Pets_Section_Performance)))
-        items.add(UItem.asCheck(ecoModeRow, getString(R.string.RG_Pets_EcoMode)).setChecked(cfg.petEcoMode).slug("petsEcoMode"))
-        items.add(UItem.asCheck(pauseOffscreenRow, getString(R.string.RG_Pets_PauseOffscreen)).setChecked(cfg.petPauseOffscreen).slug("petsPauseOffscreen"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(ecoModeRow, getString(R.string.RG_Pets_EcoMode)).setChecked(cfg.petEcoMode).slug("petsEcoMode"))
+        items.add(uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.asSwitchCG(pauseOffscreenRow, getString(R.string.RG_Pets_PauseOffscreen)).setChecked(cfg.petPauseOffscreen).slug("petsPauseOffscreen"))
         items.add(UItem.asButton(maxConcurrentRow, R.drawable.msg_media, getString(R.string.RG_Pets_MaxConcurrent), cfg.petMaxConcurrentAnims.toString()).slug("petsMaxConcurrent"))
         items.add(UItem.asShadow(null))
 
@@ -114,6 +114,9 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
             enableRow -> {
                 val enable = cfg.clawdPetMode == CherrygramAppearanceConfig.CLAWD_MODE_OFF
                 cfg.clawdPetMode = if (enable) CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE else CherrygramAppearanceConfig.CLAWD_MODE_OFF
+                if (!enable) {
+                    stopPetSharing()
+                }
                 val uid = getUserConfig().clientUserId
                 if (uid > 0L) {
                     PetSyncManager.selectPet(currentAccount, cfg.forOwnerUid(uid).selectedPetId, enable)
@@ -155,6 +158,9 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
                 )
                 PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Companion), cfg.clawdCompanionMode, ctx) { idx ->
                     cfg.clawdCompanionMode = idx
+                    if (idx == CherrygramAppearanceConfig.CLAWD_COMPANION_OFF) {
+                        stopPetSharing()
+                    }
                     notifyChanged()
                 }
             }
@@ -177,7 +183,7 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
             maxConcurrentRow -> {
                 val values = intArrayOf(2, 4, 6, 12)
                 val titles = ArrayList<String>(values.map { it.toString() })
-                val cur = values.indexOf(cfg.petMaxConcurrentAnims).coerceAtLeast(2)
+                val cur = values.indexOf(cfg.petMaxConcurrentAnims).coerceAtLeast(0)
                 PopupHelper.show(titles, getString(R.string.RG_Pets_MaxConcurrent), cur, ctx) { idx ->
                     cfg.petMaxConcurrentAnims = values[idx]
                     notifyChanged()
@@ -194,10 +200,14 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
         }
     }
 
+    private fun stopPetSharing() {
+        CherrygramAppearanceConfig.revokePublishingApprovals(petsOnly = true)
+        me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(null)
+    }
+
     private fun notifyChanged() {
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.rustGramPetsUpdated, emptySet<Long>())
         (parentActivity as? LaunchActivity)?.refreshGlobalPetOverlay()
-        updateRows(true)
     }
 
     private fun sizeText(): String = when (CherrygramAppearanceConfig.clawdPetSize) {

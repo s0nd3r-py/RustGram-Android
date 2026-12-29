@@ -9061,7 +9061,7 @@ public class Theme {
      * and not published yet ({@link ThemeAccent#fillAccentColors}).
      */
     private static int getColorFromTable(SparseIntArray currentColors, int key, boolean[] isDefault) {
-        if (CherrygramAppearanceConfig.INSTANCE.getDisableDividers() && (key_divider == key || key_chats_separator == key)) {
+        if ((key_divider == key || key_chats_separator == key) && CherrygramAppearanceConfig.INSTANCE.getDisableDividers()) {
             return 0x00ffffff;
         }
         if (serviceBitmapShader != null && (key_chat_serviceText == key || key_chat_serviceLink == key || key_chat_serviceIcon == key

@@ -28,25 +28,40 @@ object RustCustomIconManager {
 
     // Swap the cache on replacement so an older in-flight decode cannot repopulate it.
     @Volatile private var thumbnails = LruCache<Int, Bitmap>(2)
+    @Volatile private var cachedActive: Boolean? = null
+    @Volatile private var cachedStamp: Long = Long.MIN_VALUE
 
     private fun iconFile(context: Context) = File(context.filesDir, "custom_assets/custom_app_icon.png")
 
+    private fun invalidateCache() {
+        cachedActive = null
+        cachedStamp = Long.MIN_VALUE
+    }
+
     @JvmStatic
     fun isCustomIconActive(): Boolean {
+        cachedActive?.let { return it }
         val ctx = ApplicationLoader.applicationContext ?: return false
-        return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+        val value = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+        cachedActive = value
+        return value
     }
 
     @JvmStatic
     fun iconStamp(): Long {
+        val current = cachedStamp
+        if (current != Long.MIN_VALUE) return current
         val ctx = ApplicationLoader.applicationContext ?: return 0L
         val file = iconFile(ctx)
-        return if (file.isFile) (file.lastModified() * 31L + file.length()) else 0L
+        val value = if (file.isFile) (file.lastModified() * 31L + file.length()) else 0L
+        cachedStamp = value
+        return value
     }
 
     @JvmStatic
     fun setCustomIconActive(enabled: Boolean) {
         val ctx = ApplicationLoader.applicationContext ?: return
+        cachedActive = enabled
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ENABLED, enabled).apply()
         uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.invalidateNotificationIcons()
@@ -59,6 +74,7 @@ object RustCustomIconManager {
             val file = iconFile(ctx)
             if (file.exists() && !file.delete()) return false
             thumbnails = LruCache(2)
+            invalidateCache()
             setCustomIconActive(false)
             true
         } catch (_: Exception) {
@@ -85,6 +101,7 @@ object RustCustomIconManager {
                 decoded.recycle()
             }
             thumbnails = LruCache(2)
+            invalidateCache()
             setCustomIconActive(true)
             true
         } catch (_: Exception) {

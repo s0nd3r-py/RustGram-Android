@@ -124,45 +124,47 @@ public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        boolean requireDonate = false;
+        final boolean filterEnabled = CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters();
 
         items.add(UItem.asHeader(getString(R.string.General)));
         items.add(SettingsHelper.asSwitchCG(enableFilterRow, getString(R.string.CP_Message_Filtering_Filter), getString(R.string.CP_Message_Filtering_Filter_Desc))
-                .setChecked(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters())
+                .setChecked(filterEnabled)
                 .slug("enableMessageFilter")
         );
-        outlineEditText = new OutlineEditText(getContext(), getResourceProvider());
-        outlineEditText.setPadding(dp(16), dp(12), dp(16), dp(12));
-        outlineEditText.setEnabled(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters(), null);
-        outlineEditText.getEditText().setEnabled(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters() && !requireDonate);
-        outlineEditText.getEditText().addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+        if (outlineEditText == null) {
+            outlineEditText = new OutlineEditText(getContext(), getResourceProvider());
+            outlineEditText.setPadding(dp(16), dp(12), dp(16), dp(12));
+            outlineEditText.getEditText().addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
-            @Override
-            public void afterTextChanged(Editable s) {
-                checkDone(false);
-            }
-        });
-        outlineEditText.getEditText().setSingleLine(false);
-        outlineEditText.setHint(getString(R.string.CP_Message_Filtering_Field));
-        outlineEditText.getEditText().setText(CherrygramMessagesConfig.INSTANCE.getMsgFiltersElements());
-        outlineEditText.setMinimumHeight(200);
-        outlineEditText.getEditText().setPadding(dp(16), dp(12), dp(16), dp(12));
+                @Override
+                public void afterTextChanged(Editable s) {
+                    checkDone(false);
+                }
+            });
+            outlineEditText.getEditText().setSingleLine(false);
+            outlineEditText.setHint(getString(R.string.CP_Message_Filtering_Field));
+            outlineEditText.getEditText().setText(CherrygramMessagesConfig.INSTANCE.getMsgFiltersElements());
+            outlineEditText.setMinimumHeight(dp(100));
+            outlineEditText.getEditText().setPadding(dp(16), dp(12), dp(16), dp(12));
+        }
+        outlineEditText.setEnabled(filterEnabled, null);
+        outlineEditText.getEditText().setEnabled(filterEnabled);
         items.add(SettingsHelper.asCustomWithBackground(outlineEditText));
         items.add(UItem.asShadow(getString(R.string.CP_Message_Filtering_Field_Desc)));
 
         items.add(SettingsHelper.asSwitchCG(detectTranslitRow, getString(R.string.CP_Message_Filtering_Translit), getString(R.string.CP_Message_Filtering_Translit_Desc))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getMsgFiltersDetectTranslit())
-                .setEnabled(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters())
+                .setEnabled(filterEnabled)
                 .slug("translitDetection")
         );
         items.add(SettingsHelper.asSwitchCG(exactWordMatchRow, getString(R.string.CP_Message_Filtering_Exact_Words), getString(R.string.CP_Message_Filtering_Exact_Words_Desc))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getMsgFiltersMatchExactWord())
-                .setEnabled(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters())
+                .setEnabled(filterEnabled)
                 .slug("exactWordMatch")
         );
 
@@ -181,23 +183,27 @@ public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
         if (expandedExclusionsSettings) {
             items.add(UItem.asShadow(null));
             items.add(UItem.asButton(exclusionsRow, R.drawable._menu_stream_comments_off_24, getString(R.string.CP_Message_Filtering_Exclusions), String.valueOf(MessagesFilterHelper.INSTANCE.getExcludedChatsCount()))
-                    .setEnabled(CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters())
+                    .setEnabled(filterEnabled)
                     .slug("exclusions")
             );
             items.add(SettingsHelper.asSwitchCG(excludeUsersRow, getString(R.string.CP_Message_Filtering_Exclusions_Users))
                     .setChecked(CherrygramMessagesConfig.INSTANCE.getExcludeUsers())
+                    .setEnabled(filterEnabled)
                     .slug("excludeUsers")
             );
             items.add(SettingsHelper.asSwitchCG(excludeBotsRow, getString(R.string.CP_Message_Filtering_Exclusions_Bots))
                     .setChecked(CherrygramMessagesConfig.INSTANCE.getExcludeBots())
+                    .setEnabled(filterEnabled)
                     .slug("excludeBots")
             );
             items.add(SettingsHelper.asSwitchCG(excludeGroupsRow, getString(R.string.CP_Message_Filtering_Exclusions_Groups))
                     .setChecked(CherrygramMessagesConfig.INSTANCE.getExcludeGroups())
+                    .setEnabled(filterEnabled)
                     .slug("excludeGroups")
             );
             items.add(SettingsHelper.asSwitchCG(excludeChannelsRow, getString(R.string.CP_Message_Filtering_Exclusions_Channels))
                     .setChecked(CherrygramMessagesConfig.INSTANCE.getExcludeChannels())
+                    .setEnabled(filterEnabled)
                     .slug("excludeChannels")
             );
         }

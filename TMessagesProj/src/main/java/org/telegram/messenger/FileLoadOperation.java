@@ -303,7 +303,7 @@ public class FileLoadOperation {
             downloadChunkSizeBig = 1024 * 512;
             maxDownloadRequests = 8;
             maxDownloadRequestsBig = 8;
-        } else if (CherrygramCoreConfig.INSTANCE.getDownloadSpeedBoost() == CherrygramCoreConfig.BOOST_EXTREME) {
+        } else if (CherrygramCoreConfig.INSTANCE.getDownloadSpeedBoost() == CherrygramCoreConfig.BOOST_EXTREME && !forceSmallChunk) {
             downloadChunkSizeBig = 1024 * 1024;
             maxDownloadRequests = 12;
             maxDownloadRequestsBig = 12;

@@ -1980,16 +1980,17 @@ impl ConnectionsManagerActor {
         conn.was_connected = false;
         conn.has_some_data_since_last_connect = false;
 
+        let adaptive_timeout = conn.current_timeout_secs.max(0) as u64;
         let timeout_secs: u64 = match conn_type {
-            ConnectionType::Proxy => 5,
+            ConnectionType::Proxy => adaptive_timeout.clamp(6, 10),
             ConnectionType::Push => {
-                if conn.is_trying_next_port { 20 } else { 30 }
+                if conn.is_trying_next_port { adaptive_timeout.max(20).min(30) } else { 30 }
             }
             ConnectionType::Upload => {
-                if network_slow { 40 } else { 25 }
+                if network_slow { 40 } else { adaptive_timeout.clamp(25, 40) }
             }
             _ => {
-                if conn.is_trying_next_port { 8 } else { 12 }
+                if network_slow { 24 } else { adaptive_timeout.clamp(12, 20) }
             }
         };
 
@@ -2360,9 +2361,8 @@ impl ConnectionsManagerActor {
                     dc.next_address_or_port(cur_addr_flags);
                     if dc.repeat_checking_addresses {
                         dc.repeat_checking_addresses = false;
-                        if self.ip_strategy == USE_IPV4_ONLY || self.ip_strategy == USE_IPV6_ONLY {
-                            self.ip_strategy = USE_IPV4_IPV6_RANDOM;
-                        }
+                        // Keep explicit IPv4-only strategy from Android instead of randomly
+                        // probing IPv6 on networks where IPv6 stalls or lacks download endpoints.
                     }
                     if let Some(c) = dc.connections.get_mut(conn_type, conn_num) {
                         c.failed_connection_count = 0;
@@ -2474,7 +2474,13 @@ impl ConnectionsManagerActor {
                 return;
             }
             let is_cdn = self.datacenters.get(&dc_id).map_or(false, |dc| dc.is_cdn_datacenter);
-            let is_media = matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download);
+            let is_media = self.datacenters.get(&dc_id).map_or(false, |dc| {
+                !dc.is_cdn_datacenter
+                    && dc.has_media_address(self.ip_strategy)
+                    && dc.connections
+                        .get(conn_type, conn_num)
+                        .map_or(matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download), |c| c.is_media_connection)
+            });
             if code == -444
                 && conn_type == ConnectionType::Generic
                 && !self.proxy_address.is_empty()
@@ -2940,7 +2946,11 @@ impl ConnectionsManagerActor {
                         salt: created.server_salt,
                     };
                     if let Some(dc) = self.datacenters.get_mut(&dc_id) {
-                        dc.add_server_salt(salt, conn_type.is_media());
+                        let is_media = dc
+                            .connections
+                            .get(conn_type, conn_num)
+                            .map_or(conn_type.is_media() && dc.has_media_address(self.ip_strategy), |c| c.is_media_connection);
+                        dc.add_server_salt(salt, is_media);
                         if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
                             conn.session.add_processed_session(created.unique_id);
                         }
@@ -3072,9 +3082,10 @@ impl ConnectionsManagerActor {
                 let req_mid = salts.req_msg_id;
                 if let Some(pos) = self.running_requests.iter().position(|r| r.responds_to_message_id(req_mid)) {
                     let req = self.running_requests.remove(pos);
-                    let media = matches!(req.base_connection_type(), ConnectionType::GenericMedia | ConnectionType::Download);
+                    let base_media = matches!(req.base_connection_type(), ConnectionType::GenericMedia | ConnectionType::Download);
                     let now_sec = self.current_time();
                     if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        let media = base_media && dc.has_media_address(self.ip_strategy);
                         dc.merge_server_salts(&salts, media, now_sec);
                     }
                     self.save_config();
@@ -3123,7 +3134,11 @@ impl ConnectionsManagerActor {
                     }
                 }
                 BadMsgNotification::BadServerSalt { bad_msg_id, .. } => {
-                    let media = conn_type.is_media();
+                    let media = self.datacenters.get(&dc_id).map_or(false, |dc| {
+                        dc.connections
+                            .get(conn_type, conn_num)
+                            .map_or(conn_type.is_media() && dc.has_media_address(self.ip_strategy), |c| c.is_media_connection)
+                    });
                     self.request_salts_for_datacenter(dc_id, media, conn_type == ConnectionType::Temp);
                     let real_id = if message_id != 0 {
                         message_id
@@ -3447,7 +3462,13 @@ impl ConnectionsManagerActor {
                 discard_response = true;
                 req.min_start_time = (now_mono / 1000) as i32 + 1;
                 req.start_time = 0;
-                let media = req.is_media_request();
+                let has_media = self.datacenters.get(&dc_id).map_or(false, |dc| {
+                    !dc.is_cdn_datacenter && dc.has_media_address(self.ip_strategy)
+                });
+                let conn_media = self.datacenters.get(&dc_id).and_then(|dc| {
+                    dc.connections.get(conn_type, req.connection_num()).map(|c| c.is_media_connection)
+                });
+                let media = has_media && conn_media.unwrap_or_else(|| req.is_media_request());
                 rehandshake = Some(if media { HandshakeType::MediaTemp } else { HandshakeType::Temp });
             } else if code == 403 && err_text.contains("INTEGRITY_CHECK_CLASSIC_") {
                 discard_response = true;
@@ -4908,7 +4929,6 @@ impl ConnectionsManagerActor {
             }
         }
         let cur_time_ms = self.now_millis() + i64::from(self.time_difference) * 1000;
-        let ip_strategy = self.ip_strategy;
         let now_sec = self.current_time();
 
         // Chunk messages (~3 KB per MTProto frame/container).
@@ -4953,7 +4973,7 @@ impl ConnectionsManagerActor {
 
                     let dc = self.datacenters.get_mut(&dc_id)?;
                     let salt = dc.get_server_salt(is_media, now_sec);
-                    let (auth_key, auth_key_id) = dc.get_auth_key(conn_type, false, 1, ip_strategy)?;
+                    let (auth_key, auth_key_id) = dc.get_auth_key_for_media(is_media, false, 1)?;
                     dc.encrypt_packet(
                         auth_key,
                         auth_key_id,

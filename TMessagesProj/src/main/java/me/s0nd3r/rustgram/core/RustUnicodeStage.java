@@ -136,42 +136,59 @@ public final class RustUnicodeStage {
         }
     }
 
+    private static final RangeResult EMPTY_RANGES = new RangeResult(true, new int[0]);
+    private static final RangeResult UNAVAILABLE_RANGES = new RangeResult(false, null);
+
     public static RangeResult findZalgoRanges(String source) {
-        if (source == null || source.length() == 0) {
-            return new RangeResult(true, new int[0]);
+        if (source == null || source.isEmpty()) {
+            return EMPTY_RANGES;
+        }
+        final int len = source.length();
+        boolean hasHigh = false;
+        for (int i = 0; i < len; i++) {
+            if (source.charAt(i) >= 0x0300) {
+                hasHigh = true;
+                break;
+            }
+        }
+        if (!hasHigh) {
+            return EMPTY_RANGES;
         }
         if (!ensureNativeLoaded()) {
-            return new RangeResult(false, null);
+            return UNAVAILABLE_RANGES;
         }
         try {
             // Classify with the platform Unicode version. Keep one slot per UTF-16 unit
             // so the native scanner can return indices directly into the original text.
             char[] classes = null;
-            for (int i = 0; i < source.length(); ) {
+            for (int i = 0; i < len; ) {
+                char c = source.charAt(i);
+                if (c < 0x0300) {
+                    i++;
+                    continue;
+                }
                 int cp = source.codePointAt(i);
                 int width = Character.charCount(cp);
-                if (cp >= 0x0300) {
-                    int type = Character.getType(cp);
-                    if (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK) {
-                        if (classes == null) classes = new char[source.length()];
-                        classes[i] = source.charAt(i);
-                        if (width == 2) classes[i + 1] = source.charAt(i + 1);
-                    } else if (cp == 0x061C || cp == 0x200E || cp == 0x200F
-                            || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069)) {
-                        if (classes == null) classes = new char[source.length()];
-                        classes[i] = (char) cp;
-                    }
+                int type = Character.getType(cp);
+                if (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK) {
+                    if (classes == null) classes = new char[len];
+                    classes[i] = c;
+                    if (width == 2) classes[i + 1] = source.charAt(i + 1);
+                } else if (cp == 0x061C || cp == 0x200E || cp == 0x200F
+                        || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069)) {
+                    if (classes == null) classes = new char[len];
+                    classes[i] = (char) cp;
                 }
                 i += width;
             }
-            if (classes == null) return new RangeResult(true, new int[0]);
+            if (classes == null) return EMPTY_RANGES;
             int[] ranges = nativeFindZalgoRanges(classes);
-            if (!validEncodedRanges(ranges, source.length())) {
-                return new RangeResult(false, null);
+            if (!validEncodedRanges(ranges, len)) {
+                return UNAVAILABLE_RANGES;
             }
-            return new RangeResult(true, ranges);
+            return ranges.length == 0 ? EMPTY_RANGES : new RangeResult(true, ranges);
         } catch (Throwable ignored) {
-            return new RangeResult(false, null);
+            return UNAVAILABLE_RANGES;
         }
     }
 

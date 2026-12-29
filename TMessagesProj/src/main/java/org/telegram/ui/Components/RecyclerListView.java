@@ -2855,6 +2855,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             stoppedAllHeavyOperations = false;
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.startAllHeavyOperations, 512);
         }
+        me.s0nd3r.rustgram.core.RustEventDispatcher.setScrolling(false);
     }
 
     public void addOverlayView(View view, FrameLayout.LayoutParams layoutParams) {
