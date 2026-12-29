@@ -343,15 +343,21 @@ object CherrygramAppearanceConfig {
 
     @Volatile
     private var migratedBannerUid: Long = 0L
+    @Volatile
+    private var migratedBannerGen: Int = -1
 
     private fun migrateLegacyBannerKeysIfNeeded(uid: Long) {
-        if (uid <= 0L || migratedBannerUid == uid) return
-        migrateLegacyBannerKeysLocked(uid)
+        if (uid <= 0L) return
+        val gen = uz.unnarsx.cherrygram.preferences.SharedPrefsCache.generation
+        if (migratedBannerUid == uid && migratedBannerGen == gen &&
+            sharedPreferences.contains("RG_LegacyBannerOwnerUid_v1")) return
+        migrateLegacyBannerKeysLocked(uid, gen)
     }
 
     @Synchronized
-    private fun migrateLegacyBannerKeysLocked(uid: Long) {
-        if (migratedBannerUid == uid) return
+    private fun migrateLegacyBannerKeysLocked(uid: Long, gen: Int) {
+        if (migratedBannerUid == uid && migratedBannerGen == gen &&
+            sharedPreferences.contains("RG_LegacyBannerOwnerUid_v1")) return
         // The unscoped legacy set belongs to one historical account, not every
         // future occupant of slot 0. Persist the claim together with the copy.
         val ownerKey = "RG_LegacyBannerOwnerUid_v1"
@@ -373,6 +379,7 @@ object CherrygramAppearanceConfig {
         val needMigrate = ownerUid == uid && !sharedPreferences.getBoolean(flag, false)
         if (!ownerMissing && !needMigrate) {
             migratedBannerUid = uid
+            migratedBannerGen = gen
             return
         }
         val writer = sharedPreferences.edit()
@@ -382,6 +389,7 @@ object CherrygramAppearanceConfig {
         if (!needMigrate) {
             writer.apply()
             migratedBannerUid = uid
+            migratedBannerGen = gen
             return
         }
         writer.putBoolean(flag, true)
@@ -410,6 +418,7 @@ object CherrygramAppearanceConfig {
         }
         writer.apply()
         migratedBannerUid = uid
+        migratedBannerGen = gen
     }
 
     /** Header start */
