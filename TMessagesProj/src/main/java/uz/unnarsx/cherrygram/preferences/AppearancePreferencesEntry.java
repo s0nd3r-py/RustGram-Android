@@ -284,13 +284,13 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        // 6. Clawd Pet (collapsible accordion to keep Appearance concise)
+        // 6. Pixel Pets (concise accordion — full options live in PixelPetsSettingsActivity)
         items.add(
                 SettingsHelper.asExpandableSwitch(
                         clawdSectionRow,
                         R.drawable.msg_openprofile,
-                        getString(R.string.RG_ClawdPet_Header),
-                        getClawdModeValueText()
+                        getString(R.string.RG_Pets_Title),
+                        me.s0nd3r.rustgram.pet.PetRegistry.localizedName(me.s0nd3r.rustgram.pet.PetSyncManager.getSelfPet(currentAccount))
                 )
                 .setCollapsed(!expandedClawdSection)
                 .setClickCallback(v -> {
@@ -309,28 +309,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 clawdPreviewView.updateState();
                 items.add(UItem.asCustom(clawdPreviewView, 168));
             }
-            items.add(UItem.asButton(pixelPetsPickerRow, R.drawable.msg_openprofile, getString(R.string.RG_Pets_Title),
+            items.add(UItem.asButton(pixelPetsPickerRow, R.drawable.msg_openprofile, getString(R.string.RG_Pets_PickPet),
                             me.s0nd3r.rustgram.pet.PetRegistry.localizedName(me.s0nd3r.rustgram.pet.PetSyncManager.getSelfPet(currentAccount)))
                     .slug("pixelPetsPicker")
             );
-            items.add(UItem.asButton(pixelPetsSettingsRow, R.drawable.msg_settings, getString(R.string.RG_Pets_Settings), "")
+            items.add(UItem.asButton(pixelPetsSettingsRow, R.drawable.msg_settings, getString(R.string.RG_Pets_Settings), getClawdModeValueText())
                     .slug("pixelPetsSettings")
-            );
-            items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
-                    .slug("clawdPetMode")
-            );
-            items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
-                    .slug("clawdPetSize")
-            );
-            items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
-                    .slug("clawdPetColor")
-            );
-            items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
-                    .slug("clawdCompanionMode")
-            );
-            items.add(UItem.asButton(clawdRealtimeRow, R.drawable.msg_retry_solar, getString(R.string.RG_ClawdPet_RealtimeSync),
-                            getString(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync() ? R.string.NotificationsOn : R.string.NotificationsOff))
-                    .slug("clawdRealtimeSync")
             );
         }
         items.add(UItem.asShadow(null));

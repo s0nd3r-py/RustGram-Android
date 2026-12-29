@@ -2360,7 +2360,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 setOverScrollMode(View.OVER_SCROLL_ALWAYS);
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                if (!parentPage.itemTouchhelper.isIdle() && parentPage.swipeController.swipingFolder) {
+                if (!parentPage.itemTouchhelper.isIdle() && parentPage.swipeController.swipingFolder
+                        && (parentPage.swipeController.currentItemViewHolder == null
+                        || parentPage.swipeController.currentItemViewHolder.itemView.getTranslationX() < 0)) {
                     parentPage.swipeController.swipeFolderBack = true;
                     if (parentPage.itemTouchhelper.checkHorizontalSwipe(null, ItemTouchHelper.LEFT) != 0) {
                         if (parentPage.swipeController.currentItemViewHolder != null) {
@@ -2709,7 +2711,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     ArrayList<Long> selectedDialogs = new ArrayList<>();
                     selectedDialogs.add(dialogId);
                     canReadCount = dialog.unread_count > 0 || dialog.unread_mark ? 1 : 0;
-                    performSelectedDialogsAction(selectedDialogs, canReadCount > 0 ? read : pin, true, false);
+                    if (canReadCount > 0) {
+                        performSelectedDialogsAction(selectedDialogs, read, true, false);
+                    } else {
+                        boolean pinned = isDialogPinned(dialog);
+                        canPinCount = pinned ? 0 : 1;
+                        performSelectedDialogsAction(selectedDialogs, pin, true, false);
+                    }
                     return;
                 }
 

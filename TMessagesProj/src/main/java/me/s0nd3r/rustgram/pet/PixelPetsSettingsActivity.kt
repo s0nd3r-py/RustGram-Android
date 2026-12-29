@@ -98,8 +98,11 @@ class PixelPetsSettingsActivity : BaseCGPreferencesEntry(), NotificationCenter.N
         items.add(UItem.asButton(maxConcurrentRow, R.drawable.msg_media, getString(R.string.RG_Pets_MaxConcurrent), cfg.petMaxConcurrentAnims.toString()).slug("petsMaxConcurrent"))
         items.add(UItem.asShadow(null))
 
-        items.add(UItem.asHeader(getString(R.string.RG_Pets_Section_Sync)))
-        items.add(UItem.asButton(syncNowRow, R.drawable.msg_retry_solar, getString(R.string.RG_Pets_SyncNow), syncStateText()).slug("petsSyncNow"))
+        val pending = cfg.forOwnerUid(getUserConfig().clientUserId.coerceAtLeast(1L)).petSyncPending
+        val syncState = PetSyncManager.getSyncState()
+        if (pending || syncState == PetSyncState.ERROR || syncState == PetSyncState.OFFLINE) {
+            items.add(UItem.asButton(syncNowRow, R.drawable.msg_retry_solar, getString(R.string.RG_Pets_SyncNow), syncStateText()).slug("petsSyncNow"))
+        }
         items.add(UItem.asButton(resetClawdRow, R.drawable.msg_reset, getString(R.string.RG_Pets_ResetClawd), "").slug("petsResetClawd"))
         items.add(UItem.asShadow(getString(R.string.RG_Pets_Hint_Sync)))
     }

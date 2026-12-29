@@ -194,23 +194,39 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = dp(heightDp);
 
-        if (lastWidth != 0 && lastWidth != width && valueText != null) {
-            valueTextView.setText(TextUtils.ellipsize(valueText, valueTextView.getPaint(), AndroidUtilities.displaySize.x / 2.5f, TextUtils.TruncateAt.END), false);
+        final boolean hasValueText = valueTextView.getVisibility() == VISIBLE && !TextUtils.isEmpty(valueText);
+        final boolean hasSpoilerValue = valueSpoilersTextView.getVisibility() == VISIBLE && !TextUtils.isEmpty(valueSpoilersTextView.getText());
+        final boolean hasAnyValue = hasValueText || hasSpoilerValue;
+        final int maxValueWidth = Math.max(dp(72), (int) (width * 0.44f));
+
+        if (valueText != null && (lastWidth != width || valueTextView.width() > maxValueWidth)) {
+            valueTextView.setText(TextUtils.ellipsize(valueText, valueTextView.getPaint(), maxValueWidth, TextUtils.TruncateAt.END), false);
         }
         lastWidth = width;
 
+        // Avoid noisy horizontal marquee colliding with value text on wide fonts (e.g. Unbounded)
+        textView.setScrollNonFitText(!hasAnyValue);
+        textView.setEllipsizeByGradient(hasAnyValue ? 16 : 0);
+
+        final int titleStartDp = imageView.getVisibility() == VISIBLE ? offsetFromImage : leftPadding;
+        final int titleRightReserveDp = hasAnyValue ? leftPadding + 16 : leftPadding;
+
         int valueWidth;
         if (prioritizeTitleOverValue) {
-            textView.measure(MeasureSpec.makeMeasureSpec(width - dp(71 + leftPadding), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
-            subtitleView.measure(MeasureSpec.makeMeasureSpec(width - dp(71 + leftPadding), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
-            valueTextView.measure(MeasureSpec.makeMeasureSpec(width - dp(103 + leftPadding) - textView.getTextWidth(), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
-            valueSpoilersTextView.measure(MeasureSpec.makeMeasureSpec(width - dp(103 + leftPadding) - textView.getTextWidth(), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            int maxTitleW = Math.max(0, width - dp(titleStartDp + titleRightReserveDp));
+            textView.measure(MeasureSpec.makeMeasureSpec(maxTitleW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            subtitleView.measure(MeasureSpec.makeMeasureSpec(maxTitleW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            int availValueW = Math.max(0, width - dp(titleStartDp + titleRightReserveDp) - textView.getTextWidth());
+            valueTextView.measure(MeasureSpec.makeMeasureSpec(availValueW, LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            valueSpoilersTextView.measure(MeasureSpec.makeMeasureSpec(availValueW, LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
         } else {
-            valueTextView.measure(MeasureSpec.makeMeasureSpec(width - dp(leftPadding), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
-            valueSpoilersTextView.measure(MeasureSpec.makeMeasureSpec(width - dp(leftPadding), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
-            valueWidth = Math.max(valueTextView.width(), valueSpoilersTextView.getTextWidth());
-            textView.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width - dp(71 + leftPadding) - valueWidth), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
-            subtitleView.measure(MeasureSpec.makeMeasureSpec(width - dp(71 + leftPadding) - valueWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            int measureValueMax = Math.max(0, Math.min(maxValueWidth, width - dp(leftPadding)));
+            valueTextView.measure(MeasureSpec.makeMeasureSpec(hasValueText ? measureValueMax : Math.max(0, width - dp(leftPadding)), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            valueSpoilersTextView.measure(MeasureSpec.makeMeasureSpec(hasSpoilerValue ? measureValueMax : Math.max(0, width - dp(leftPadding)), LocaleController.isRTL ? MeasureSpec.AT_MOST : MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            valueWidth = Math.max(hasValueText ? Math.min(valueTextView.width(), measureValueMax) : 0, hasSpoilerValue ? Math.min(valueSpoilersTextView.getTextWidth(), measureValueMax) : 0);
+            int maxTitleW = Math.max(0, width - dp(titleStartDp + titleRightReserveDp) - valueWidth);
+            textView.measure(MeasureSpec.makeMeasureSpec(maxTitleW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
+            subtitleView.measure(MeasureSpec.makeMeasureSpec(maxTitleW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
         }
         if (imageView.getVisibility() == VISIBLE) {
             imageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));

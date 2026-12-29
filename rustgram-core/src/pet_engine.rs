@@ -92,6 +92,12 @@ pub struct PetStepOutput {
     pub primary_facing_left: bool,
     pub companion_facing_left: bool,
     pub companion_state: i32,
+    pub primary_center_x: f32,
+    pub primary_bottom_y: f32,
+    pub primary_scale_y: f32,
+    pub companion_center_x: f32,
+    pub companion_bottom_y: f32,
+    pub companion_scale_y: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -102,6 +108,9 @@ struct ActorRenderResult {
     hit_bottom: f32,
     shadow: PetShadow,
     is_settled: bool,
+    body_center_x: f32,
+    body_bottom_y: f32,
+    body_scale_y: f32,
 }
 
 pub struct PetActor {
@@ -1072,6 +1081,7 @@ impl PetActor {
         written: &mut usize,
         cap: usize,
         accent_argb: u32,
+        draw_body: bool,
     ) -> ActorRenderResult {
         let body_idx = match self.state {
             PetAnimationState::Walk => WALK_SEQUENCE[self.anim_index % WALK_SEQUENCE.len()],
@@ -1154,8 +1164,10 @@ impl PetActor {
             emit_frame_scaled(gear, gx, gy, px, 1.0, false, alpha_byte, palette, out_rects, out_colors, written, cap);
         }
 
-        // Main Clawd body
-        emit_frame_scaled(body_frame, origin_x, origin_y, px, scale_y, self.facing_left, alpha_byte, palette, out_rects, out_colors, written, cap);
+        // Main Clawd body (skipped for claude-pets species so Android draws their sprite under identical physics, props, and particles)
+        if draw_body {
+            emit_frame_scaled(body_frame, origin_x, origin_y, px, scale_y, self.facing_left, alpha_byte, palette, out_rects, out_colors, written, cap);
+        }
 
         // Laptop glow & layered props
         match self.state {
@@ -1264,6 +1276,9 @@ impl PetActor {
             hit_bottom: self.y,
             shadow,
             is_settled,
+            body_center_x: self.x + extra_x,
+            body_bottom_y: feet_pos_y,
+            body_scale_y: scale_y,
         }
     }
 }
@@ -2127,7 +2142,6 @@ impl PetWorldState {
         let mut written = 0usize;
         let cap = (out_rects.len() / 4).min(out_colors.len());
 
-        let comp_cap = if self.render_companion { cap } else { 0 };
         let comp_res = if self.companion_active {
             Some(self.companion.render_actor(
                 bubbles,
@@ -2137,14 +2151,14 @@ impl PetWorldState {
                 out_rects,
                 out_colors,
                 &mut written,
-                comp_cap,
+                cap,
                 0xFF7BE0A0,
+                self.render_companion,
             ))
         } else {
             None
         };
 
-        let prim_cap = if self.render_primary { cap } else { written };
         let prim_res = self.primary.render_actor(
             bubbles,
             floor_y,
@@ -2153,8 +2167,9 @@ impl PetWorldState {
             out_rects,
             out_colors,
             &mut written,
-            prim_cap,
+            cap,
             accent_argb,
+            self.render_primary,
         );
 
         let all_settled = prim_res.is_settled
@@ -2184,6 +2199,12 @@ impl PetWorldState {
             primary_facing_left: self.primary.facing_left,
             companion_facing_left: self.companion.facing_left,
             companion_state: self.companion.state as i32,
+            primary_center_x: prim_res.body_center_x,
+            primary_bottom_y: prim_res.body_bottom_y,
+            primary_scale_y: prim_res.body_scale_y,
+            companion_center_x: comp.body_center_x,
+            companion_bottom_y: comp.body_bottom_y,
+            companion_scale_y: comp.body_scale_y,
         }
     }
 }
@@ -2565,5 +2586,25 @@ mod tests {
 
         world.on_drag_end_target(false, 200.0, -300.0);
         assert_eq!(world.local_dragging_primary, false);
+    }
+
+    #[test]
+    fn custom_pet_keeps_props_and_particles_without_body() {
+        let mut world = PetWorldState::new(314);
+        let mut rects = [0.0f32; 1024 * 4];
+        let mut colors = [0i32; 1024];
+        world.primary.state = PetAnimationState::Sleep;
+        world.primary.appear_progress = 1.0;
+        world.primary.spawn_particle(1, 180.0, 480.0);
+
+        world.set_render_mask(true, true);
+        let with_body = world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 56.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+
+        world.set_render_mask(false, false);
+        let without_body = world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 56.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+
+        assert!(with_body.rect_count > without_body.rect_count, "body sprite should be omitted when render_primary is false");
+        assert!(without_body.rect_count > 0, "nightcap prop and Zzz particle must still emit for custom pets");
+        assert!(without_body.primary_scale_y > 0.5 && without_body.primary_scale_y < 1.5);
     }
 }
