@@ -3461,7 +3461,7 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
         vortexModeItem.setSubtext(modeLabel);
     }
 
-    private CharSequence buildStorageInfoText() {
+    private String buildStorageInfoText() {
         me.s0nd3r.rustgram.vortex.VortexStorageManager.VortexStatsSnapshot vs = vortexStats;
         boolean opt = me.s0nd3r.rustgram.vortex.VortexStorageManager.isOptimizedMode();
         if (vs != null && vs.available && (vs.savedBytes > 0 || vs.optimizedCount > 0)) {
