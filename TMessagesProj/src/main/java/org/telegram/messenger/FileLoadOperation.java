@@ -1104,8 +1104,11 @@ public class FileLoadOperation {
                 cacheFileFinal = new File(storePath, fileNameFinal);
             }
         }
-        boolean finalFileExist = DownloadFileCommit.hasKnownFile(cacheFileFinal, pathSaveData != null);
-        if (finalFileExist && (parentObject instanceof TLRPC.TL_theme || (totalBytesCount != 0 && !ungzip && totalBytesCount != cacheFileFinal.length())) && !delegate.isLocallyCreatedFile(cacheFileFinal.toString())) {
+        boolean managedInVortex = !DownloadFileCommit.hasKnownFile(cacheFileFinal, pathSaveData != null)
+                && pathSaveData == null
+                && me.s0nd3r.rustgram.vortex.VortexStorageManager.isManagedOptimized(cacheFileFinal);
+        boolean finalFileExist = DownloadFileCommit.hasKnownFile(cacheFileFinal, pathSaveData != null) || managedInVortex;
+        if (finalFileExist && !managedInVortex && (parentObject instanceof TLRPC.TL_theme || (totalBytesCount != 0 && !ungzip && totalBytesCount != cacheFileFinal.length())) && !delegate.isLocallyCreatedFile(cacheFileFinal.toString())) {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("debug_loading: delete existing file cause file size mismatch " + cacheFileFinal.getName() + " totalSize=" + totalBytesCount + " existingFileSize=" + cacheFileFinal.length());
             }
@@ -1726,6 +1729,13 @@ public class FileLoadOperation {
                         boolean theme = parentObject instanceof TLRPC.TL_theme;
                         cacheFileFinal = DownloadFileCommit.publish(source, cacheFileFinal, pathSaveData != null && !theme, theme);
                         if (pathSaveData != null) delegate.saveFilePath(pathSaveData, cacheFileFinal);
+                        if (!theme && me.s0nd3r.rustgram.vortex.VortexStorageManager.isOptimizedMode()) {
+                            int vDir = currentType == ConnectionsManager.FileTypePhoto ? FileLoader.MEDIA_DIR_IMAGE
+                                    : currentType == ConnectionsManager.FileTypeVideo ? FileLoader.MEDIA_DIR_VIDEO
+                                    : currentType == ConnectionsManager.FileTypeAudio ? FileLoader.MEDIA_DIR_AUDIO
+                                    : FileLoader.MEDIA_DIR_DOCUMENT;
+                            me.s0nd3r.rustgram.vortex.VortexStorageManager.onFileDownloaded(cacheFileFinal, vDir);
+                        }
                     } catch (Exception e) {
                         FileLog.e(e, !AndroidUtilities.isFilNotFoundException(e));
                         Utilities.stageQueue.postRunnable(() -> onFail(false, AndroidUtilities.isENOSPC(e) ? -1 : 0));

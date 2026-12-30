@@ -223,11 +223,14 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
     private static final int other_id = 2;
     private static final int clear_database_id = 3;
     private static final int reset_database_id = 4;
+    private static final int vortex_mode_id = 5;
     private boolean loadingDialogs;
     private SiblingRecyclerPagerLayout scrollCoordinator;
 
     private ActionBarMenuSubItem clearDatabaseItem;
     private ActionBarMenuSubItem resetDatabaseItem;
+    private ActionBarMenuSubItem vortexModeItem;
+    private volatile me.s0nd3r.rustgram.vortex.VortexStorageManager.VortexStatsSnapshot vortexStats;
     private void updateDatabaseItemSize() {
         if (clearDatabaseItem != null) {
             SpannableStringBuilder string = new SpannableStringBuilder();
@@ -274,7 +277,9 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             if (!BuildVars.DEBUG_VERSION && logsSize < 1024 * 1024 * 256) {
                 logsSize = 0;
             }
-            final long totalSize = lastTotalSizeCalculated = cacheSize + cacheTempSize + videoSize + audioSize + photoSize + documentsSize + musicSize + stickersCacheSize + storiesSize + logsSize;
+            me.s0nd3r.rustgram.vortex.VortexStorageManager.VortexStatsSnapshot vs = me.s0nd3r.rustgram.vortex.VortexStorageManager.getStatsSnapshot();
+            long vortexActual = vs.available ? vs.actualVaultBytes + vs.tempCacheBytes : 0;
+            final long totalSize = lastTotalSizeCalculated = cacheSize + cacheTempSize + videoSize + audioSize + photoSize + documentsSize + musicSize + stickersCacheSize + storiesSize + logsSize + vortexActual;
             lastTotalSizeCalculatedTime = System.currentTimeMillis();
             if (!canceled) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -386,6 +391,19 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             storiesSize = getDirectorySize(FileLoader.checkDirectory(FileLoader.MEDIA_DIR_STORIES), 0);
             if (canceled) {
                 return;
+            }
+            me.s0nd3r.rustgram.vortex.VortexStorageManager.VortexStatsSnapshot vs = me.s0nd3r.rustgram.vortex.VortexStorageManager.getStatsSnapshot();
+            vortexStats = vs;
+            if (vs.available) {
+                photoSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_PHOTO];
+                videoSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_VIDEO];
+                documentsSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_DOCUMENT];
+                musicSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_MUSIC];
+                audioSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_AUDIO];
+                storiesSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_STORIES];
+                stickersCacheSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_STICKERS];
+                cacheSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_PROFILE_CACHE];
+                cacheTempSize += vs.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_OTHER] + vs.tempCacheBytes;
             }
             totalSize = lastTotalSizeCalculated = cacheSize + cacheTempSize + videoSize + logsSize + audioSize + photoSize + documentsSize + musicSize + storiesSize + stickersCacheSize;
             lastTotalSizeCalculatedTime = System.currentTimeMillis();
@@ -771,9 +789,10 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             sectionsEndRow = itemInners.size();
             itemInners.add(new ItemInner(VIEW_TYPE_CLEAR_CACHE_BUTTON, null, null));
             itemInners.add(new ItemInner(VIEW_TYPE_KABOOM, null, null));
-            itemInners.add(ItemInner.asInfo(LocaleController.getString(R.string.StorageUsageInfo)));
+            itemInners.add(ItemInner.asInfo(buildStorageInfoText()));
         } else {
             itemInners.add(new ItemInner(VIEW_TYPE_KABOOM, null, null));
+            itemInners.add(ItemInner.asInfo(buildStorageInfoText()));
             sectionsEndRow = -1;
         }
 
@@ -1048,6 +1067,12 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             }
             if (file != null) {
                 cleanDirJava(file.getAbsolutePath(), documentsMusicType, null, updateProgress);
+                if (a != 9 && a != 8) {
+                    me.s0nd3r.rustgram.vortex.VortexStorageManager.purgeDirectory(file);
+                }
+            }
+            if (a == 8) {
+                me.s0nd3r.rustgram.vortex.VortexStorageManager.clearMaterializedCache();
             }
             clearDirI[0]++;
             next.run();
@@ -1078,6 +1103,7 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                 file = FileLoader.checkDirectory(FileLoader.MEDIA_DIR_FILES);
                 if (file != null) {
                     cleanDirJava(file.getAbsolutePath(), documentsMusicType, null, updateProgress);
+                    me.s0nd3r.rustgram.vortex.VortexStorageManager.purgeDirectory(file);
                 }
                 clearDirI[0]++;
                 next.run();
@@ -1114,6 +1140,19 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                 cacheEmojiSize = getDirectorySize(FileLoader.checkDirectory(FileLoader.MEDIA_DIR_CACHE), 3);
                 stickersCacheSize += cacheEmojiSize;
             }
+        }
+        me.s0nd3r.rustgram.vortex.VortexStorageManager.VortexStatsSnapshot vsAfter = me.s0nd3r.rustgram.vortex.VortexStorageManager.getStatsSnapshot();
+        vortexStats = vsAfter;
+        if (vsAfter.available) {
+            photoSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_PHOTO];
+            videoSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_VIDEO];
+            documentsSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_DOCUMENT];
+            musicSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_MUSIC];
+            audioSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_AUDIO];
+            storiesSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_STORIES];
+            stickersCacheSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_STICKERS];
+            cacheSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_PROFILE_CACHE];
+            cacheTempSize += vsAfter.perCategoryStoredBytes[me.s0nd3r.rustgram.vortex.VortexStorageManager.CAT_OTHER] + vsAfter.tempCacheBytes;
         }
         final boolean imagesClearedFinal = imagesCleared;
         totalSize = lastTotalSizeCalculated = cacheSize + cacheTempSize + logsSize + videoSize + audioSize + photoSize + documentsSize + musicSize + stickersCacheSize + storiesSize;
@@ -1247,6 +1286,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                     clearDatabase(false);
                 } else if (id == reset_database_id) {
                     clearDatabase(true);
+                } else if (id == vortex_mode_id) {
+                    showVortexModeDialog();
                 }
             }
         });
@@ -1256,6 +1297,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
         clearItem.getTextView().setTextColor(Theme.getColor(Theme.key_featuredStickers_addButton));
 
         ActionBarMenuItem otherItem = simpleActionBar.createMenu().addItem(other_id, R.drawable.ic_ab_other);
+        vortexModeItem = otherItem.addSubItem(vortex_mode_id, R.drawable.msg_settings, LocaleController.getString(R.string.RG_Vortex_MenuMode));
+        updateVortexModeItem();
         clearDatabaseItem = otherItem.addSubItem(clear_database_id, R.drawable.msg_delete, LocaleController.getString(R.string.ClearLocalDatabase));
         clearDatabaseItem.setIconColor(Theme.getColor(Theme.key_text_RedRegular));
         clearDatabaseItem.setTextColor(Theme.getColor(Theme.key_text_RedBold));
@@ -3407,6 +3450,141 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                     }
                 }
         );
+    }
+    private void updateVortexModeItem() {
+        if (vortexModeItem == null) {
+            return;
+        }
+        boolean opt = me.s0nd3r.rustgram.vortex.VortexStorageManager.isOptimizedMode();
+        String modeLabel = LocaleController.getString(opt ? R.string.RG_Vortex_ModeOptimized : R.string.RG_Vortex_ModeStandard);
+        vortexModeItem.setText(LocaleController.getString(R.string.RG_Vortex_MenuMode));
+        vortexModeItem.setSubtext(modeLabel);
+    }
+
+    private CharSequence buildStorageInfoText() {
+        me.s0nd3r.rustgram.vortex.VortexStorageManager.VortexStatsSnapshot vs = vortexStats;
+        boolean opt = me.s0nd3r.rustgram.vortex.VortexStorageManager.isOptimizedMode();
+        if (vs != null && vs.available && (vs.savedBytes > 0 || vs.optimizedCount > 0)) {
+            String pct = String.format(java.util.Locale.US, "%.1f", vs.getSavedPercent());
+            StringBuilder sb = new StringBuilder();
+            sb.append(LocaleController.formatString(
+                    R.string.RG_Vortex_InfoSavings,
+                    AndroidUtilities.formatFileSize(vs.savedBytes),
+                    pct,
+                    AndroidUtilities.formatFileSize(vs.actualVaultBytes),
+                    AndroidUtilities.formatFileSize(vs.logicalOptimizedBytes),
+                    vs.optimizedCount
+            ));
+            if (vs.dedupCount > 0) {
+                sb.append(LocaleController.formatString(R.string.RG_Vortex_InfoDedup, vs.dedupCount));
+            }
+            if (vs.pendingCount > 0) {
+                sb.append(LocaleController.formatString(R.string.RG_Vortex_InfoPending, vs.pendingCount));
+            }
+            if (vs.tempCacheBytes > 0) {
+                sb.append(LocaleController.formatString(R.string.RG_Vortex_InfoTempCache, AndroidUtilities.formatFileSize(vs.tempCacheBytes)));
+            }
+            if (vs.lowSpacePaused) {
+                sb.append(LocaleController.getString(R.string.RG_Vortex_InfoLowSpace));
+            }
+            sb.append("\n\n").append(LocaleController.getString(R.string.RG_Vortex_InfoFooter));
+            return sb.toString();
+        }
+        String base = LocaleController.getString(R.string.StorageUsageInfo);
+        if (opt) {
+            return LocaleController.getString(R.string.RG_Vortex_InfoOptimizedIdle) + "\n\n" + base;
+        }
+        return base + "\n\n" + LocaleController.getString(R.string.RG_Vortex_InfoStandardHint);
+    }
+
+    private void showVortexModeDialog() {
+        Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        int currentMode = me.s0nd3r.rustgram.vortex.VortexStorageManager.getMode();
+        final int[] selectedMode = new int[] { currentMode };
+        android.widget.LinearLayout container = new android.widget.LinearLayout(context);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        container.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(4), AndroidUtilities.dp(8), AndroidUtilities.dp(4));
+
+        org.telegram.ui.Cells.RadioColorCell optCell = new org.telegram.ui.Cells.RadioColorCell(context);
+        optCell.setCheckColor(Theme.getColor(Theme.key_radioBackground), Theme.getColor(Theme.key_dialogRadioBackgroundChecked));
+        String optTitle = LocaleController.getString(R.string.RG_Vortex_ModeOptimized) + " (" + LocaleController.getString(R.string.RG_Vortex_ModeOptimized_Badge) + ")";
+        optCell.setTextAndValue(optTitle, currentMode == me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_OPTIMIZED);
+        optCell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), 2));
+        container.addView(optCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        android.widget.TextView optDesc = new android.widget.TextView(context);
+        optDesc.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
+        optDesc.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
+        optDesc.setPadding(AndroidUtilities.dp(56), 0, AndroidUtilities.dp(20), AndroidUtilities.dp(10));
+        optDesc.setText(LocaleController.getString(R.string.RG_Vortex_ModeOptimized_Desc));
+        container.addView(optDesc, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        org.telegram.ui.Cells.RadioColorCell stdCell = new org.telegram.ui.Cells.RadioColorCell(context);
+        stdCell.setCheckColor(Theme.getColor(Theme.key_radioBackground), Theme.getColor(Theme.key_dialogRadioBackgroundChecked));
+        stdCell.setTextAndValue(LocaleController.getString(R.string.RG_Vortex_ModeStandard), currentMode == me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_STANDARD);
+        stdCell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), 2));
+        container.addView(stdCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        android.widget.TextView stdDesc = new android.widget.TextView(context);
+        stdDesc.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
+        stdDesc.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
+        stdDesc.setPadding(AndroidUtilities.dp(56), 0, AndroidUtilities.dp(20), AndroidUtilities.dp(8));
+        stdDesc.setText(LocaleController.getString(R.string.RG_Vortex_ModeStandard_Desc));
+        container.addView(stdDesc, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        Runnable refresh = () -> {
+            optCell.setChecked(selectedMode[0] == me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_OPTIMIZED, true);
+            stdCell.setChecked(selectedMode[0] == me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_STANDARD, true);
+        };
+        optCell.setOnClickListener(v -> {
+            selectedMode[0] = me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_OPTIMIZED;
+            refresh.run();
+        });
+        optDesc.setOnClickListener(v -> {
+            selectedMode[0] = me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_OPTIMIZED;
+            refresh.run();
+        });
+        stdCell.setOnClickListener(v -> {
+            selectedMode[0] = me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_STANDARD;
+            refresh.run();
+        });
+        stdDesc.setOnClickListener(v -> {
+            selectedMode[0] = me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_STANDARD;
+            refresh.run();
+        });
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
+        builder.setTitle(LocaleController.getString(R.string.RG_Vortex_DialogTitle));
+        builder.setView(container);
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        builder.setPositiveButton(LocaleController.getString(R.string.Save), (dialog, which) -> {
+            int nextMode = selectedMode[0];
+            if (nextMode == currentMode) {
+                return;
+            }
+            boolean enablingOpt = nextMode == me.s0nd3r.rustgram.vortex.VortexStorageManager.MODE_OPTIMIZED;
+            new AlertDialog.Builder(context)
+                    .setTitle(LocaleController.getString(enablingOpt ? R.string.RG_Vortex_ConfirmOptimized_Title : R.string.RG_Vortex_ConfirmStandard_Title))
+                    .setMessage(LocaleController.getString(enablingOpt ? R.string.RG_Vortex_ConfirmOptimized_Msg : R.string.RG_Vortex_ConfirmStandard_Msg))
+                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                    .setPositiveButton(LocaleController.getString(R.string.RG_Vortex_ConfirmAction), (d, w) -> {
+                        me.s0nd3r.rustgram.vortex.VortexStorageManager.setMode(nextMode);
+                        updateVortexModeItem();
+                        Utilities.globalQueue.postRunnable(() -> {
+                            vortexStats = me.s0nd3r.rustgram.vortex.VortexStorageManager.getStatsSnapshot();
+                            AndroidUtilities.runOnUIThread(() -> {
+                                if (!isFinished) {
+                                    updateRows();
+                                }
+                            });
+                        }, 300);
+                    })
+                    .show();
+        });
+        showDialog(builder.create());
     }
     /** RustGram finish */
 

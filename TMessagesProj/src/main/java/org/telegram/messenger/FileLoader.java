@@ -1489,10 +1489,10 @@ public class FileLoader extends BaseController {
         if (documentId != 0) {
             String path = getInstance(UserConfig.selectedAccount).getFileDatabase().getPath(documentId, dcId, type, useFileDatabaseQueue);
             if (path != null) {
-                return new File(path);
+                return me.s0nd3r.rustgram.vortex.VortexStorageManager.resolveForRead(new File(path));
             }
         }
-        return new File(dir, getAttachFileName(attach, ext));
+        return me.s0nd3r.rustgram.vortex.VortexStorageManager.resolveForRead(new File(dir, getAttachFileName(attach, ext)));
     }
 
     public FilePathDatabase getFileDatabase() {
