@@ -78,6 +78,7 @@ public class StorageDiagramView extends View implements NotificationCenter.Notif
         avatarDrawable.setScaleSize(1.5f);
         avatarImageReceiver = new ImageReceiver();
         avatarImageReceiver.setParentView(this);
+        avatarImageReceiver.setForceCircle(true);
 
         if (dialogId == CacheControlActivity.UNKNOWN_CHATS_DIALOG_ID) {
             dialogText = LocaleController.getString(R.string.CacheOtherChats);

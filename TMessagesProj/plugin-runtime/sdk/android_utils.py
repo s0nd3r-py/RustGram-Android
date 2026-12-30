@@ -22,3 +22,34 @@ def copy_to_clipboard(text):
 
 def R(fn):
     return fn
+
+
+class OnClickListener:
+    """Pure-Python ExteraGram-compatible click listener wrapper."""
+
+    def __init__(self, func):
+        if not callable(func):
+            raise TypeError('func must be callable')
+        self._func = func
+
+    def onClick(self, view=None):
+        return self._func(view)
+
+    def __call__(self, view=None):
+        return self._func(view)
+
+
+class OnLongClickListener:
+    """Pure-Python ExteraGram-compatible long-click listener wrapper."""
+
+    def __init__(self, func):
+        if not callable(func):
+            raise TypeError('func must be callable')
+        self._func = func
+
+    def onLongClick(self, view=None):
+        return bool(self._func(view))
+
+    def __call__(self, view=None):
+        return bool(self._func(view))
+

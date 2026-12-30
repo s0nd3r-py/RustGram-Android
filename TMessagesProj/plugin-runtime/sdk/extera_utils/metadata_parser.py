@@ -78,6 +78,13 @@ def get_metadata(source):
                         metadata[key] = str(node.value.value)
                     elif isinstance(node.value, ast.List) and key == 'requirements':
                         metadata[key] = ','.join(str(elt.value) for elt in node.value.elts if isinstance(elt, ast.Constant))
+                    elif isinstance(node.value, ast.List) and key == 'category':
+                        if len(node.value.elts) > 3 or not all(
+                            isinstance(elt, ast.Constant) and isinstance(elt.value, str) and elt.value.strip()
+                            for elt in node.value.elts
+                        ):
+                            raise ValueError('invalid category list')
+                        metadata[key] = ','.join(elt.value.strip() for elt in node.value.elts)
                     else:
                         raise ValueError('nonliteral metadata')
     if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{1,31}', metadata.get('id', '')):
@@ -117,7 +124,7 @@ def get_metadata(source):
                 capabilities.add('menu_item')
             elif fn_name == 'copy_to_clipboard':
                 capabilities.add('clipboard')
-            elif fn_name == 'send_message':
+            elif fn_name in ('send_message', 'send_text', 'send_photo', 'send_document', 'send_video', 'send_audio'):
                 capabilities.add('draft')
             elif fn_name in ('run_on_ui_thread', 'run_on_queue', 'set_timeout'):
                 capabilities.add('timer')

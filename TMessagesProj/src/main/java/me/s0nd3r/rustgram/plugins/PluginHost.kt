@@ -370,10 +370,14 @@ object PluginHost {
             "TL_messages_getHistory", "TL_messages_getDialogs", "TL_messages_getMessages",
             "TL_messages_getStickerSet", "TL_messages_getAllStickers", "TL_messages_getEmojiStickers",
             "TL_messages_getAvailableReactions", "TL_messages_getFeaturedStickers",
-            "TL_messages_readHistory", "TL_messages_sendMessage", "TL_messages_sendMedia",
-            "TL_messages_sendMultiMedia", "TL_messages_editMessage", "TL_messages_deleteMessages",
-            "TL_channels_getMessages", "TL_channels_readHistory", "TL_photos_getUserPhotos",
-            "TL_account_getWallPapers", "TL_account_getTheme", "TL_account_getThemes" ->
+            "TL_messages_readHistory", "TL_messages_readMessageContents", "TL_messages_sendMessage",
+            "TL_messages_sendMedia", "TL_messages_sendMultiMedia", "TL_messages_editMessage",
+            "TL_messages_deleteMessages", "TL_messages_forwardMessages", "TL_messages_sendReaction",
+            "TL_messages_setTyping", "TL_messages_setEncryptedTyping", "TL_messages_sendVote",
+            "TL_messages_search", "TL_channels_getMessages", "TL_channels_readHistory",
+            "TL_channels_joinChannel", "TL_channels_leaveChannel", "TL_photos_getUserPhotos",
+            "TL_account_updateStatus", "TL_account_getWallPapers", "TL_account_getTheme",
+            "TL_account_getThemes" ->
                 observe(if (complete) "post" else "pre", account, name, errorCode, -1)
         }
     }
@@ -388,8 +392,11 @@ object PluginHost {
             "TL_updateNewMessage", "TL_updateNewChannelMessage", "TL_updateNewScheduledMessage",
             "TL_updateEditMessage", "TL_updateEditChannelMessage", "TL_updateMessageReactions",
             "TL_updateDeleteMessages", "TL_updateDeleteChannelMessages", "TL_updateReadHistoryInbox",
-            "TL_updateReadHistoryOutbox", "TL_updateStickerSets", "TL_updateNewStickerSet",
-            "TL_updateTheme", "TL_updateDialogPinned", "TL_updatePinnedDialogs" ->
+            "TL_updateReadHistoryOutbox", "TL_updateReadChannelInbox", "TL_updateReadChannelOutbox",
+            "TL_updateMessageID", "TL_updateUserStatus", "TL_updateUserTyping",
+            "TL_updateChatUserTyping", "TL_updateChannelUserTyping", "TL_updateStickerSets",
+            "TL_updateNewStickerSet", "TL_updateTheme", "TL_updateDialogPinned",
+            "TL_updatePinnedDialogs" ->
                 observe("update", account, name, 0, -1)
         }
     }

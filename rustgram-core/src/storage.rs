@@ -188,15 +188,21 @@ pub(crate) fn open_identity_database(db_path: &str, identity: i64) -> RustResult
     Ok(conn)
 }
 
+#[cfg(target_pointer_width = "64")]
+const SQLITE_MMAP_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg(not(target_pointer_width = "64"))]
+const SQLITE_MMAP_BYTES: u64 = 16 * 1024 * 1024;
+
 fn configure_sqlite_pragmas(conn: &Connection) -> RustResult<()> {
-    conn.execute_batch(
+    conn.execute_batch(&format!(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
-         PRAGMA mmap_size = 268435456;
-         PRAGMA cache_size = -65536;
+         PRAGMA wal_autocheckpoint = 1000;
+         PRAGMA mmap_size = {SQLITE_MMAP_BYTES};
+         PRAGMA cache_size = -16384;
          PRAGMA temp_store = MEMORY;
-         PRAGMA busy_timeout = 5000;",
-    )?;
+         PRAGMA busy_timeout = 5000;"
+    ))?;
     Ok(())
 }
 
@@ -366,17 +372,16 @@ impl AccountStorage {
         init_schema(&writer_conn)?;
 
         let mut readers = Vec::with_capacity(4);
-        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_SHARED_CACHE;
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let reader_pragmas = format!(
+            "PRAGMA mmap_size = {SQLITE_MMAP_BYTES};
+             PRAGMA cache_size = -8192;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA busy_timeout = 5000;"
+        );
         for _ in 0..4 {
             let conn = Connection::open_with_flags(path, flags)?;
-            let _ = conn.execute_batch(
-                "PRAGMA mmap_size = 268435456;
-                 PRAGMA cache_size = -65536;
-                 PRAGMA temp_store = MEMORY;
-                 PRAGMA busy_timeout = 5000;",
-            );
+            let _ = conn.execute_batch(&reader_pragmas);
             readers.push(Mutex::new(conn));
         }
 
@@ -811,7 +816,7 @@ impl AccountStorage {
         let mut hits = Vec::new();
         if char_len >= 3 {
             if let Some(did) = dialog_id {
-                let mut stmt = conn.prepare(
+                let mut stmt = conn.prepare_cached(
                     "SELECT f.dialog_id, f.message_id, COALESCE(m.date, 0), f.text
                      FROM messages_fts f
                      LEFT JOIN messages_cache m ON m.dialog_id = f.dialog_id AND m.message_id = f.message_id
@@ -830,7 +835,7 @@ impl AccountStorage {
                     hits.push(row?);
                 }
             } else {
-                let mut stmt = conn.prepare(
+                let mut stmt = conn.prepare_cached(
                     "SELECT f.dialog_id, f.message_id, COALESCE(m.date, 0), f.text
                      FROM messages_fts f
                      LEFT JOIN messages_cache m ON m.dialog_id = f.dialog_id AND m.message_id = f.message_id
@@ -852,7 +857,7 @@ impl AccountStorage {
         } else {
             let like_pattern = format!("%{}%", trimmed.replace('%', "\\%").replace('_', "\\_"));
             if let Some(did) = dialog_id {
-                let mut stmt = conn.prepare(
+                let mut stmt = conn.prepare_cached(
                     "SELECT f.dialog_id, f.message_id, COALESCE(m.date, 0), f.text
                      FROM messages_fts f
                      LEFT JOIN messages_cache m ON m.dialog_id = f.dialog_id AND m.message_id = f.message_id
@@ -871,7 +876,7 @@ impl AccountStorage {
                     hits.push(row?);
                 }
             } else {
-                let mut stmt = conn.prepare(
+                let mut stmt = conn.prepare_cached(
                     "SELECT f.dialog_id, f.message_id, COALESCE(m.date, 0), f.text
                      FROM messages_fts f
                      LEFT JOIN messages_cache m ON m.dialog_id = f.dialog_id AND m.message_id = f.message_id

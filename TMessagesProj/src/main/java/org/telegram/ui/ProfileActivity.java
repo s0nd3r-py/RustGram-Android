@@ -15944,9 +15944,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 textCell.setTextAndIcon(LocaleController.getString(R.string.ChannelMembers), R.drawable.msg_groups, position != membersSectionRow - 1);
                             }
                         }
+                        if (ChatObject.isChannel(currentChat)) {
+                            textCell.setColorfulIcon(org.telegram.ui.Components.IconBackgroundColors.BLUE.top, org.telegram.ui.Components.IconBackgroundColors.BLUE.bottom, R.drawable.msg_groups);
+                        }
                     } else if (position == subscribersRequestsRow) {
                         if (chatInfo != null) {
                             textCell.setTextAndValueAndIcon(LocaleController.getString(R.string.SubscribeRequests), String.format("%d", chatInfo.requests_pending), R.drawable.msg_requests, position != membersSectionRow - 1);
+                            if (ChatObject.isChannel(currentChat)) {
+                                textCell.setColorfulIcon(org.telegram.ui.Components.IconBackgroundColors.CYAN.top, org.telegram.ui.Components.IconBackgroundColors.CYAN.bottom, R.drawable.msg_requests);
+                            }
                         }
                     } else if (position == administratorsRow) {
                         if (chatInfo != null) {
@@ -15954,8 +15960,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         } else {
                             textCell.setTextAndIcon(LocaleController.getString(R.string.ChannelAdministrators), R.drawable.msg_admins, position != membersSectionRow - 1);
                         }
+                        if (ChatObject.isChannel(currentChat)) {
+                            textCell.setColorfulIcon(org.telegram.ui.Components.IconBackgroundColors.GREEN.top, org.telegram.ui.Components.IconBackgroundColors.GREEN.bottom, R.drawable.msg_admins);
+                        }
                     } else if (position == settingsRow) {
                         textCell.setTextAndIcon(LocaleController.getString(R.string.ChannelAdminSettings), R.drawable.msg_customize, position != membersSectionRow - 1);
+                        if (ChatObject.isChannel(currentChat)) {
+                            textCell.setColorfulIcon(org.telegram.ui.Components.IconBackgroundColors.ORANGE.top, org.telegram.ui.Components.IconBackgroundColors.ORANGE.bottom, R.drawable.msg_customize);
+                        }
                     } else if (position == channelBalanceRow) {
                         final TL_stars.StarsAmount stars_balance = BotStarsController.getInstance(currentAccount).getBotStarsBalance(-chatId);
                         final long ton_balance = BotStarsController.getInstance(currentAccount).getTONBalance(-chatId);
@@ -15978,6 +15990,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             ssb.append("XTR ").append(formatStarsAmountShort(stars_balance));
                         }
                         textCell.setTextAndValueAndIcon(getString(R.string.ChannelStars), ChannelMonetizationLayout.replaceTON(StarsIntroActivity.replaceStarsWithPlain(ssb, .7f), textCell.getTextView().getPaint()), R.drawable.menu_feature_paid, true);
+                        textCell.setColorfulIcon(org.telegram.ui.Components.IconBackgroundColors.ORANGE_DEEP.top, org.telegram.ui.Components.IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.menu_feature_paid);
                     } else if (position == botStarsBalanceRow) {
                         final TL_stars.StarsAmount stars_balance = BotStarsController.getInstance(currentAccount).getBotStarsBalance(userId);
                         SpannableStringBuilder ssb = new SpannableStringBuilder();
@@ -16007,6 +16020,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             textCell.setTextAndValueAndIcon(LocaleController.getString(R.string.ChannelBlacklist), String.format("%d", Math.max(chatInfo.banned_count, chatInfo.kicked_count)), R.drawable.msg_user_remove, position != membersSectionRow - 1);
                         } else {
                             textCell.setTextAndIcon(LocaleController.getString(R.string.ChannelBlacklist), R.drawable.msg_user_remove, position != membersSectionRow - 1);
+                        }
+                        if (ChatObject.isChannel(currentChat)) {
+                            textCell.setColorfulIcon(org.telegram.ui.Components.IconBackgroundColors.RED.top, org.telegram.ui.Components.IconBackgroundColors.RED.bottom, R.drawable.msg_user_remove);
                         }
                     } else if (position == addMemberRow) {
                         textCell.setColors(Theme.key_windowBackgroundWhiteGrayIcon, Theme.key_windowBackgroundWhiteBlackText);

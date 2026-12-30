@@ -234,6 +234,12 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private int param;
     private Object currentParentObject;
     private boolean currentIsAvatar;
+    private boolean forceCircle;
+
+    public ImageReceiver setForceCircle(boolean forceCircle) {
+        this.forceCircle = forceCircle;
+        return this;
+    }
     private boolean crossfadeIsAvatar;
     private long currentAvatarUserId;
     private long crossfadeAvatarUserId;
@@ -1378,11 +1384,13 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         ColorFilter colorFilter;
         int[] roundRadius;
         final boolean isAvatar;
+        final boolean forceCircleDraw;
         final long avatarUid;
         final int avatarAccount;
         boolean reactionLastFrame = false;
         if (backgroundThreadDrawHolder != null) {
             isAvatar = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar;
+            forceCircleDraw = backgroundThreadDrawHolder.forceCircle;
             avatarAccount = backgroundThreadDrawHolder.avatarAccount;
             avatarUid = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeAvatarUserId : backgroundThreadDrawHolder.avatarUserId;
             imageX = backgroundThreadDrawHolder.imageX;
@@ -1394,6 +1402,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             roundRadius = backgroundThreadDrawHolder.roundRadius;
         } else {
             isAvatar = drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar;
+            forceCircleDraw = this.forceCircle;
             avatarAccount = currentAccount;
             avatarUid = drawable == crossfadeImage ? crossfadeAvatarUserId : currentAvatarUserId;
             imageX = this.imageX;
@@ -1525,7 +1534,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                     if (roundRadius[0] == 0) {
                                         canvas.drawRect(roundRect, roundPaint);
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar && !forceCircleDraw, avatarUid, avatarAccount);
                                     }
                                 }
                             } catch (Exception e) {
@@ -1641,7 +1650,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                             canvas.drawRect(roundRect, roundPaint);
                                         }
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar && !forceCircleDraw, avatarUid, avatarAccount);
                                     }
                                 }
                             } catch (Exception e) {
@@ -3442,6 +3451,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         holder.crossfadeIsAvatar = crossfadeIsAvatar;
         holder.avatarUserId = currentAvatarUserId;
         holder.avatarAccount = currentAccount;
+        holder.forceCircle = forceCircle;
         holder.crossfadeAvatarUserId = crossfadeAvatarUserId;
         holder.colorFilter = colorFilter;
         holder.crossfadingWithThumb = crossfadingWithThumb;
@@ -3502,6 +3512,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         private boolean crossfadingWithThumb;
         private Drawable crossfadeImage;
         private boolean isAvatar;
+        private boolean forceCircle;
         private boolean crossfadeIsAvatar;
         private int avatarAccount;
         private long avatarUserId;

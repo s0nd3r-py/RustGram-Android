@@ -8,16 +8,16 @@
     <string name="RG_Vortex_ModeStandard">Обычное хранение</string>
     <string name="RG_Vortex_ModeStandard_Desc">Сохраняет файлы в исходном виде без дополнительного сжатия.</string>
     <string name="RG_Vortex_ConfirmOptimized_Title">Включить оптимизированное хранение?</string>
-    <string name="RG_Vortex_ConfirmOptimized_Msg">Vortex постепенно оптимизирует подходящие файлы в фоне без потери качества. Оригиналы не удаляются до полной проверки. Режим можно выключить в любой момент.</string>
+    <string name="RG_Vortex_ConfirmOptimized_Msg">RustGram Compact постепенно оптимизирует подходящие файлы в фоне без потери качества. Оригиналы не удаляются до полной проверки. Режим можно выключить в любой момент.</string>
     <string name="RG_Vortex_ConfirmStandard_Title">Переключиться на обычное хранение?</string>
-    <string name="RG_Vortex_ConfirmStandard_Msg">Vortex постепенно вернёт оптимизированные файлы в обычный вид в фоне. Данные не потеряются и повторная загрузка не потребуется.</string>
+    <string name="RG_Vortex_ConfirmStandard_Msg">RustGram Compact постепенно вернёт оптимизированные файлы в обычный вид в фоне. Данные не потеряются и повторная загрузка не потребуется.</string>
     <string name="RG_Vortex_ConfirmAction">Переключить</string>
-    <string name="RG_Vortex_InfoSavings">Vortex сэкономил %1$s (%2$s%%) без потери качества.\nЗанято: %3$s из %4$s · Оптимизировано: %5$d</string>
+    <string name="RG_Vortex_InfoSavings">RustGram Compact сэкономил %1$s (%2$s%%) без потери качества.\nЗанято: %3$s из %4$s · Оптимизировано: %5$d</string>
     <string name="RG_Vortex_InfoDedup"> · Дубликатов: %1$d</string>
     <string name="RG_Vortex_InfoPending"> · В очереди: %1$d</string>
     <string name="RG_Vortex_InfoTempCache"> · Временный кэш: %1$s</string>
     <string name="RG_Vortex_InfoLowSpace">\nПауза из-за нехватки свободного места.</string>
-    <string name="RG_Vortex_InfoOptimizedIdle">Оптимизированное хранение Vortex включено. Подходящие новые файлы будут сжиматься автоматически без потери качества.</string>
+    <string name="RG_Vortex_InfoOptimizedIdle">RustGram Compact включено. Подходящие новые файлы будут сжиматься автоматически без потери качества.</string>
     <string name="RG_Vortex_InfoStandardHint">В меню (⋮) можно включить оптимизированное хранение, чтобы экономить место без потери качества.</string>
     <string name="RG_Vortex_InfoFooter">Все медиа остаются доступны в RustGram и автоматически восстанавливаются при открытии, отправке или сохранении.</string>
 </resources>
