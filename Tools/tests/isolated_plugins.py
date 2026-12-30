@@ -173,6 +173,78 @@ class IsolationProtocol(unittest.TestCase):
         self.assertFalse(rpc('settings')['rows'][1]['value'])
         self.assertTrue(rpc('unload')['ok'])
 
+    def test_exteragram_sdk_compat(self):
+        import client_utils
+        from android_utils import OnClickListener, OnLongClickListener
+        for q in (client_utils.CACHE_CLEAR_QUEUE, client_utils.SEARCH_QUEUE,
+                  client_utils.PHONE_BOOK_QUEUE, client_utils.THEME_QUEUE,
+                  client_utils.EXTERNAL_NETWORK_QUEUE):
+            self.assertTrue(isinstance(q, str) and q)
+        clicked = []
+        OnClickListener(lambda v: clicked.append(v)).onClick('btn')
+        self.assertEqual(clicked, ['btn'])
+        self.assertTrue(OnLongClickListener(lambda v: 1).onLongClick('row'))
+
+        src = '''
+__id__ = "ExteraCompat01"
+__name__ = "Extera Compat"
+__author__ = "Tester"
+__version__ = "1.2.0"
+__sdk_version__ = "1.4.4"
+__category__ = ["chats", "tools"]
+from base_plugin import *
+from client_utils import send_text, send_photo
+
+class CompatPlugin(BasePlugin):
+    def on_plugin_load(self):
+        assert self.get_id() == "ExteraCompat01"
+        assert self.get_name() == "Extera Compat"
+        assert self.get_version() == "1.2.0"
+        assert self.get_author() == "Tester"
+        assert self.get_category() == "chats,tools"
+        self.add_hook("TL_messages_setTyping")
+        self.add_hook("TL_updateUserStatus")
+        self.add_menu_item(MenuItemData(MenuItemType.MESSAGE_CONTEXT_MENU, "HTML", self.menu_html))
+        self.add_menu_item(MenuItemData(MenuItemType.MESSAGE_CONTEXT_MENU, "MD", self.menu_md))
+        self.add_menu_item(MenuItemData(MenuItemType.MESSAGE_CONTEXT_MENU, "Photo", self.menu_photo))
+
+    def menu_html(self, ctx):
+        self.client().send_text(ctx["dialog_id"], "<b>Hello</b> world", parse_mode="HTML")
+
+    def menu_md(self, ctx):
+        send_text(ctx["dialog_id"], "*Hi* _there_", parse_mode="Markdown")
+
+    def menu_photo(self, ctx):
+        send_photo(ctx["dialog_id"], "/tmp/a.jpg")
+
+    def pre_request_hook(self, name, account, request):
+        if name == "TL_messages_setTyping":
+            return HookResult(strategy=HookStrategy.CANCEL)
+        return HookResult()
+
+    def on_update_hook(self, name, account, update):
+        self.set_setting("last_update", update.type)
+'''.encode()
+        meta = rpc('inspect', src)['metadata']
+        self.assertEqual(meta['category'], 'chats,tools')
+        self.assertEqual(meta['sdk_version'], '1.4.4')
+        self.assertIn('draft', meta['capabilities'])
+        bad_cat = src.replace(b'["chats", "tools"]', b'["a", "b", "c", "d"]')
+        self.assertFalse(rpc('inspect', bad_cat)['ok'])
+
+        loaded = rpc('load', src, id='ExteraCompat01')
+        self.assertTrue(loaded['ok'])
+        ctx = {'dialog_id': 77, 'user': {'id': 77}}
+        self.assertEqual(rpc('menu', item='0', peer=77, context=ctx)['draft'], 'Hello world')
+        self.assertEqual(rpc('menu', item='1', peer=77, context=ctx)['draft'], 'Hi there')
+        self.assertFalse(rpc('menu', item='2', peer=77, context=ctx)['ok'])
+        self.assertEqual(rpc('pre', name='TL_messages_setTyping', data={'type': 'typing'})['strategy'], 'CANCEL')
+        self.assertEqual(
+            rpc('update', name='TL_updateUserStatus', data={'type': 'online'})['settings']['last_update'],
+            'online',
+        )
+        self.assertTrue(rpc('unload')['ok'])
+
 
 if __name__ == '__main__':
     unittest.main()

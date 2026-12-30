@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Coordinates RustGram Vortex Storage on Android:
+ * Coordinates RustGram Compact Storage (formerly Vortex) on Android:
  * - Default mode is STANDARD on upgrade (no automatic conversion until user opts in).
  * - Maintains an O(1) in-memory map of optimized logical paths for zero-cost checks.
  * - Materializes original bytes transparently into a bounded LRU temp cache when read/shared/exported.
@@ -112,7 +112,6 @@ object VortexStorageManager {
     private val workerScheduled = AtomicBoolean(false)
     private val cancelGeneration = AtomicInteger(0)
     private val optimizedPaths = ConcurrentHashMap<String, Boolean>()
-    private val materializeLocks = ConcurrentHashMap<String, Any>()
 
     private val workerExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "rg-vortex-worker").apply {
@@ -237,9 +236,12 @@ object VortexStorageManager {
      * Resolves an ordinary readable File containing original bytes.
      * Fast-path returns `file` immediately in O(1) when not managed by Vortex.
      */
+    private val materializeStripes = Array(32) { Any() }
+    private val sha256Local = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
     @JvmStatic
     fun resolveForRead(file: File?): File? {
-        if (file == null) return null
+        if (file == null || !nativeReady || totalOptimizedCount <= 0L) return file
         if (file.isFile) return file
         if (!isManagedOptimized(file)) return file
         return materializeForRead(file) ?: file
@@ -254,7 +256,7 @@ object VortexStorageManager {
     private fun materializeForRead(logicalFile: File): File? {
         if (!ensureInitialized()) return null
         val path = logicalFile.absolutePath
-        val lock = materializeLocks.computeIfAbsent(path) { Any() }
+        val lock = materializeStripes[(path.hashCode() and Int.MAX_VALUE) % materializeStripes.size]
         synchronized(lock) {
             if (logicalFile.isFile) return logicalFile
             val dest = materializedDestFor(logicalFile)
@@ -264,7 +266,7 @@ object VortexStorageManager {
             }
             val bytes = VortexStorageBridge.nativeMaterializeTo(path, dest.absolutePath)
             if (bytes < 0L || !dest.isFile) {
-                FileLog.w("Vortex materialize failed for " + logicalFile.name)
+                FileLog.w("RustGram Compact materialize failed for " + logicalFile.name)
                 return null
             }
             dest.setLastModified(System.currentTimeMillis())
@@ -282,15 +284,17 @@ object VortexStorageManager {
 
     private fun shortSha256(input: String): String {
         return try {
-            val md = MessageDigest.getInstance("SHA-256")
+            val md = sha256Local.get() ?: MessageDigest.getInstance("SHA-256")
+            md.reset()
             val digest = md.digest(input.toByteArray(Charsets.UTF_8))
-            buildString(16) {
-                for (i in 0 until 8) {
-                    val b = digest[i].toInt() and 0xff
-                    append("0123456789abcdef"[b ushr 4])
-                    append("0123456789abcdef"[b and 0x0f])
-                }
+            val out = CharArray(16)
+            val hex = "0123456789abcdef"
+            for (i in 0 until 8) {
+                val b = digest[i].toInt() and 0xff
+                out[i * 2] = hex[b ushr 4]
+                out[i * 2 + 1] = hex[b and 0x0f]
             }
+            String(out)
         } catch (_: Throwable) {
             input.hashCode().toUInt().toString(16)
         }
@@ -329,7 +333,7 @@ object VortexStorageManager {
                     runRestoreAll(gen)
                 }
             } catch (t: Throwable) {
-                FileLog.e("Vortex worker error", t)
+                FileLog.e("RustGram Compact worker error", t)
             } finally {
                 workerRunning = false
                 pendingCounter.set(0)

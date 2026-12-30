@@ -9,7 +9,8 @@
 //! - Bidirectional Obfuscated2 AES-256-CTR (`EF` / `EE` / `DD` / `TLS`) framing + QuickAck detection
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -96,6 +97,88 @@ pub struct OutboundPacket {
     pub data: PooledBuffer,
     pub report_ack: bool,
     pub encrypted_mtproto: bool,
+    byte_permit: Option<OutboundBytePermit>,
+}
+
+impl OutboundPacket {
+    #[cfg(test)]
+    fn untracked(data: PooledBuffer, report_ack: bool, encrypted_mtproto: bool) -> Self {
+        Self {
+            data,
+            report_ack,
+            encrypted_mtproto,
+            byte_permit: None,
+        }
+    }
+}
+
+/// Lock-free byte-budget accounting shared by a connection handle and its queued packets.
+/// Ensures slow sockets under heavy video upload bursts cannot accumulate hundreds of MiB
+/// even when the packet count stays below `OUTBOUND_QUEUE_CAPACITY`.
+#[derive(Debug)]
+pub(super) struct OutboundByteBudget {
+    queued_bytes: AtomicUsize,
+    max_bytes: usize,
+    control_reserve_bytes: usize,
+}
+
+impl OutboundByteBudget {
+    pub(super) fn new(max_bytes: usize, control_reserve_bytes: usize) -> Arc<Self> {
+        Arc::new(Self {
+            queued_bytes: AtomicUsize::new(0),
+            max_bytes,
+            control_reserve_bytes: control_reserve_bytes.min(max_bytes),
+        })
+    }
+
+    pub(super) fn queued_bytes(&self) -> usize {
+        self.queued_bytes.load(Ordering::Acquire)
+    }
+
+    fn try_reserve(self: &Arc<Self>, bytes: usize) -> Option<OutboundBytePermit> {
+        let charge = bytes.max(1);
+        let is_control = bytes <= CONTROL_PACKET_MAX_BYTES;
+        let limit = if is_control {
+            self.max_bytes
+        } else {
+            self.max_bytes.saturating_sub(self.control_reserve_bytes)
+        };
+        let mut current = self.queued_bytes.load(Ordering::Acquire);
+        loop {
+            let next = current.checked_add(charge)?;
+            // Allow a single packet onto an otherwise empty queue so valid large
+            // RPCs/chunks are never permanently starved when limit < packet size.
+            if current > 0 && next > limit {
+                return None;
+            }
+            match self.queued_bytes.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(OutboundBytePermit {
+                        budget: Arc::clone(self),
+                        bytes: charge,
+                    });
+                }
+                Err(actual) => current = actual,
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct OutboundBytePermit {
+    budget: Arc<OutboundByteBudget>,
+    bytes: usize,
+}
+
+impl Drop for OutboundBytePermit {
+    fn drop(&mut self) {
+        self.budget.queued_bytes.fetch_sub(self.bytes, Ordering::Release);
+    }
 }
 
 #[derive(Debug)]
@@ -136,7 +219,12 @@ pub enum ConnectionEvent {
 }
 
 pub const OUTBOUND_QUEUE_CAPACITY: usize = 512;
+pub const MAX_OUTBOUND_QUEUE_BYTES: usize = 16 * 1024 * 1024;
+pub const CONTROL_PACKET_MAX_BYTES: usize = 4 * 1024;
+pub const CONTROL_QUEUE_RESERVE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_WRITE_BATCH_BYTES: usize = 256 * 1024;
+const IDLE_WRITE_BUF_CAP: usize = 64 * 1024;
+const SHRINK_WRITE_BUF_THRESHOLD: usize = 256 * 1024;
 
 #[derive(Debug)]
 pub struct TaggedConnectionEvent {
@@ -272,15 +360,37 @@ pub struct Connection {
     pub received_data_amount: usize,
     pub override_proxy: Option<ProxyConfig>,
     outbound_tx: Option<mpsc::Sender<OutboundPacket>>,
+    outbound_budget: Option<Arc<OutboundByteBudget>>,
     cancel_tx: Option<watch::Sender<bool>>,
 }
 
 impl Connection {
     #[cfg(test)]
     pub(super) fn test_outbound_queue(&mut self, capacity: usize) -> mpsc::Receiver<OutboundPacket> {
+        self.test_outbound_queue_with_budget(
+            capacity,
+            MAX_OUTBOUND_QUEUE_BYTES,
+            CONTROL_QUEUE_RESERVE_BYTES,
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_outbound_queue_with_budget(
+        &mut self,
+        capacity: usize,
+        max_bytes: usize,
+        control_reserve_bytes: usize,
+    ) -> mpsc::Receiver<OutboundPacket> {
         let (tx, rx) = mpsc::channel(capacity);
         self.outbound_tx = Some(tx);
+        self.outbound_budget = Some(OutboundByteBudget::new(max_bytes, control_reserve_bytes));
         rx
+    }
+
+    pub fn queued_bytes(&self) -> usize {
+        self.outbound_budget
+            .as_ref()
+            .map_or(0, |b| b.queued_bytes())
     }
 
     pub fn new(dc_id: u32, connection_type: ConnectionType, connection_num: u8) -> Self {
@@ -313,6 +423,7 @@ impl Connection {
             received_data_amount: 0,
             override_proxy: None,
             outbound_tx: None,
+            outbound_budget: None,
             cancel_tx: None,
         }
     }
@@ -371,6 +482,10 @@ impl Connection {
         let (outbound_tx, outbound_rx) = mpsc::channel(OUTBOUND_QUEUE_CAPACITY);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         self.outbound_tx = Some(outbound_tx);
+        self.outbound_budget = Some(OutboundByteBudget::new(
+            MAX_OUTBOUND_QUEUE_BYTES,
+            CONTROL_QUEUE_RESERVE_BYTES,
+        ));
         self.cancel_tx = Some(cancel_tx);
 
         tgnet_runtime().spawn(run_connection_task(
@@ -391,10 +506,28 @@ impl Connection {
         let Some(ref tx) = self.outbound_tx else {
             return false;
         };
+        let packet_bytes = buffer.remaining();
+        let byte_permit = match self.outbound_budget.as_ref() {
+            Some(budget) => match budget.try_reserve(packet_bytes) {
+                Some(permit) => Some(permit),
+                None => {
+                    log::warn!(
+                        "tgnet dc={} outbound byte budget full ({} / {} bytes, rejected {}), applying backpressure",
+                        self.dc_id,
+                        budget.queued_bytes(),
+                        budget.max_bytes,
+                        packet_bytes
+                    );
+                    return false;
+                }
+            },
+            None => None,
+        };
         match tx.try_send(OutboundPacket {
             data: buffer,
             report_ack,
             encrypted_mtproto,
+            byte_permit,
         }) {
             Ok(()) => {
                 self.first_packet_sent = true;
@@ -410,6 +543,7 @@ impl Connection {
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
                 self.outbound_tx = None;
+                self.outbound_budget = None;
                 false
             }
         }
@@ -421,6 +555,7 @@ impl Connection {
             let _ = tx.send(true);
         }
         self.outbound_tx = None;
+        self.outbound_budget = None;
     }
 
     pub fn suspend(&mut self, idle: bool) {
@@ -734,6 +869,15 @@ async fn drive_connection<R, W>(
                         write_pos += n;
                         if write_pos < write_len {
                             write_deadline = tokio::time::Instant::now() + write_timeout;
+                        } else if outbound_rx.is_empty() {
+                            if write_buf.capacity() > SHRINK_WRITE_BUF_THRESHOLD {
+                                write_buf.clear();
+                                write_buf.shrink_to(IDLE_WRITE_BUF_CAP);
+                            }
+                            if tls_write_buf.capacity() > SHRINK_WRITE_BUF_THRESHOLD {
+                                tls_write_buf.clear();
+                                tls_write_buf.shrink_to(IDLE_WRITE_BUF_CAP);
+                            }
                         }
                         event_tx.try_emit(dc_id, conn_type, conn_num, ConnectionEvent::BytesSent {
                             generation: params.generation,
@@ -1065,11 +1209,11 @@ mod regression_tests {
         let (packets, outbound) = mpsc::channel(1);
         let (cancel, cancelled) = watch::channel(false);
         packets
-            .try_send(OutboundPacket {
-                data: make_packet_buffer(&vec![0; payload_len]),
-                report_ack: false,
-                encrypted_mtproto: true,
-            })
+            .try_send(OutboundPacket::untracked(
+                make_packet_buffer(&vec![0; payload_len]),
+                false,
+                true,
+            ))
             .unwrap();
         tokio::spawn(run_connection_task(
             params,
@@ -1113,11 +1257,11 @@ mod regression_tests {
             let (tx, mut events) = mpsc::channel(64);
             let (packets, outbound) = mpsc::channel(1);
             let (_cancel, cancelled) = watch::channel(false);
-            packets.try_send(OutboundPacket {
-                data: make_packet_buffer(&vec![0; PAYLOAD_LEN]),
-                report_ack: false,
-                encrypted_mtproto: true,
-            }).unwrap();
+            packets.try_send(OutboundPacket::untracked(
+                make_packet_buffer(&vec![0; PAYLOAD_LEN]),
+                false,
+                true,
+            )).unwrap();
             let transport = ObfuscatedTransport::new(
                 ProtocolType::Ef, None, params.dc_id, is_media_connection_type(conn_type), false,
             );
@@ -1330,11 +1474,11 @@ mod regression_tests {
                 .map(|i| packet_index.wrapping_add(i as u8))
                 .collect();
             packets_tx
-                .send(OutboundPacket {
-                    data: make_packet_buffer(&payload),
-                    report_ack: false,
-                    encrypted_mtproto: true,
-                })
+                .send(OutboundPacket::untracked(
+                    make_packet_buffer(&payload),
+                    false,
+                    true,
+                ))
                 .await
                 .unwrap();
         }
@@ -1461,11 +1605,11 @@ mod regression_tests {
         let (events_tx, mut events_rx) = mpsc::channel(64);
         let (packets_tx, packets_rx) = mpsc::channel(16);
         packets_tx
-            .send(OutboundPacket {
-                data: make_packet_buffer(&vec![0; 1024 * 1024]),
-                report_ack: false,
-                encrypted_mtproto: true,
-            })
+            .send(OutboundPacket::untracked(
+                make_packet_buffer(&vec![0; 1024 * 1024]),
+                false,
+                true,
+            ))
             .await
             .unwrap();
         let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -1510,5 +1654,64 @@ mod regression_tests {
         }
         assert!(matches!(setup, Ok(Ok(()))), "upload test setup did not reach the reply handshake");
         assert!(received.expect("upload must not block reading the reply"));
+    }
+
+    #[test]
+    fn outbound_byte_budget_caps_bulk_uploads_and_reserves_control_headroom() {
+        let mut conn = Connection::new(2, ConnectionType::Upload, 0);
+        // Packet count capacity is generous (64), byte budget is tight (256 KiB, 64 KiB reserve).
+        let mut rx = conn.test_outbound_queue_with_budget(64, 256 * 1024, 64 * 1024);
+
+        let bulk_chunk = vec![1u8; 96 * 1024];
+        // Two 96 KiB chunks fit inside the 192 KiB bulk ceiling.
+        assert!(conn.send_packet(make_packet_buffer(&bulk_chunk), false, true));
+        assert!(conn.send_packet(make_packet_buffer(&bulk_chunk), false, true));
+        assert_eq!(conn.queued_bytes(), 192 * 1024);
+
+        // Third bulk chunk exceeds bulk ceiling even though 62 packet slots remain free.
+        assert!(!conn.send_packet(make_packet_buffer(&bulk_chunk), false, true));
+        assert_eq!(conn.queued_bytes(), 192 * 1024);
+
+        // Small control packets (<= 4 KiB) still succeed inside the reserved 64 KiB headroom.
+        let control = vec![2u8; 1024];
+        assert!(conn.send_packet(make_packet_buffer(&control), false, false));
+        assert_eq!(conn.queued_bytes(), 192 * 1024 + 1024);
+
+        // Dequeueing and dropping releases every byte via RAII.
+        let first = rx.try_recv().unwrap();
+        assert_eq!(conn.queued_bytes(), 192 * 1024 + 1024);
+        drop(first);
+        assert_eq!(conn.queued_bytes(), 96 * 1024 + 1024);
+
+        // Now another bulk chunk fits again.
+        assert!(conn.send_packet(make_packet_buffer(&vec![3u8; 64 * 1024]), false, true));
+        drop(rx);
+        assert_eq!(conn.queued_bytes(), 0);
+    }
+
+    #[test]
+    fn outbound_byte_budget_allows_single_oversized_packet_on_empty_queue() {
+        let mut conn = Connection::new(2, ConnectionType::Upload, 0);
+        let rx = conn.test_outbound_queue_with_budget(8, 64 * 1024, 16 * 1024);
+
+        let large = vec![9u8; 128 * 1024];
+        assert!(conn.send_packet(make_packet_buffer(&large), false, true));
+        assert_eq!(conn.queued_bytes(), 128 * 1024);
+
+        // Second packet is rejected while the oversized one occupies the queue.
+        assert!(!conn.send_packet(make_packet_buffer(&vec![8u8; 512]), false, false));
+        drop(rx);
+        assert_eq!(conn.queued_bytes(), 0);
+    }
+
+    #[test]
+    fn outbound_byte_budget_releases_on_closed_receiver() {
+        let mut conn = Connection::new(2, ConnectionType::Generic, 0);
+        let rx = conn.test_outbound_queue_with_budget(8, 64 * 1024, 16 * 1024);
+        drop(rx);
+
+        assert!(!conn.send_packet(make_packet_buffer(&vec![4u8; 2048]), false, false));
+        assert_eq!(conn.queued_bytes(), 0);
+        assert!(conn.is_disconnected());
     }
 }

@@ -234,6 +234,12 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private int param;
     private Object currentParentObject;
     private boolean currentIsAvatar;
+    private boolean forceCircle;
+
+    public ImageReceiver setForceCircle(boolean forceCircle) {
+        this.forceCircle = forceCircle;
+        return this;
+    }
     private boolean crossfadeIsAvatar;
     private long currentAvatarUserId;
     private long crossfadeAvatarUserId;
@@ -1377,12 +1383,14 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         RectF drawRegion;
         ColorFilter colorFilter;
         int[] roundRadius;
-        final boolean isAvatar;
+        final boolean rawIsAvatar;
+        final boolean forceCircleDraw;
         final long avatarUid;
         final int avatarAccount;
         boolean reactionLastFrame = false;
         if (backgroundThreadDrawHolder != null) {
-            isAvatar = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar;
+            rawIsAvatar = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar;
+            forceCircleDraw = backgroundThreadDrawHolder.forceCircle;
             avatarAccount = backgroundThreadDrawHolder.avatarAccount;
             avatarUid = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeAvatarUserId : backgroundThreadDrawHolder.avatarUserId;
             imageX = backgroundThreadDrawHolder.imageX;
@@ -1393,7 +1401,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             colorFilter = backgroundThreadDrawHolder.colorFilter;
             roundRadius = backgroundThreadDrawHolder.roundRadius;
         } else {
-            isAvatar = drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar;
+            rawIsAvatar = drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar;
+            forceCircleDraw = this.forceCircle;
             avatarAccount = currentAccount;
             avatarUid = drawable == crossfadeImage ? crossfadeAvatarUserId : currentAvatarUserId;
             imageX = this.imageX;
@@ -1404,6 +1413,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             colorFilter = this.colorFilter;
             roundRadius = this.roundRadius;
         }
+        final boolean isAvatar = rawIsAvatar && !forceCircleDraw;
         if (!useRoundRadius) roundRadius = emptyRoundRadius;
         if (drawable instanceof BitmapDrawable) {
             BitmapDrawable bitmapDrawable = (BitmapDrawable) drawable;
@@ -3442,6 +3452,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         holder.crossfadeIsAvatar = crossfadeIsAvatar;
         holder.avatarUserId = currentAvatarUserId;
         holder.avatarAccount = currentAccount;
+        holder.forceCircle = forceCircle;
         holder.crossfadeAvatarUserId = crossfadeAvatarUserId;
         holder.colorFilter = colorFilter;
         holder.crossfadingWithThumb = crossfadingWithThumb;
@@ -3502,6 +3513,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         private boolean crossfadingWithThumb;
         private Drawable crossfadeImage;
         private boolean isAvatar;
+        private boolean forceCircle;
         private boolean crossfadeIsAvatar;
         private int avatarAccount;
         private long avatarUserId;

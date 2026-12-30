@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! RustGram Vortex Storage Engine.
+//! RustGram Compact Storage Engine (formerly Vortex; on-disk paths and VTX1 container preserved).
 //!
 //! Content-addressed, block-framed lossless storage vault (`VTX1`) using
 //! pure-Rust `zlib-rs` (via `flate2`), SHA-256 content verification, and
@@ -534,6 +534,8 @@ fn init_schema(conn: &Connection) -> VortexResult<()> {
         "
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -8192;
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
 
@@ -1282,8 +1284,8 @@ impl VortexEngine {
 
         // Compute distinct blob storage once and split shared blobs evenly by ref_count
         // so category sums match actual disk usage with zero double-counting.
-        let mut blob_sizes: HashMap<String, (u64, u64)> = HashMap::new(); // hash -> (stored_size, ref_count)
-        if let Ok(mut stmt) = conn.prepare("SELECT hash, stored_size, ref_count FROM blobs WHERE ref_count > 0") {
+        let mut blob_sizes: HashMap<String, (u64, u64, u64)> = HashMap::new(); // hash -> (stored_size, ref_count, seen_count)
+        if let Ok(mut stmt) = conn.prepare_cached("SELECT hash, stored_size, ref_count FROM blobs WHERE ref_count > 0") {
             if let Ok(rows) = stmt.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -1294,14 +1296,13 @@ impl VortexEngine {
                 for (h, sz, rc) in rows.flatten() {
                     st.actual_vault_bytes = st.actual_vault_bytes.saturating_add(sz);
                     st.distinct_blob_count = st.distinct_blob_count.saturating_add(1);
-                    blob_sizes.insert(h, (sz, rc));
+                    blob_sizes.insert(h, (sz, rc, 0));
                 }
             }
         }
         st.dedup_count = st.optimized_count.saturating_sub(st.distinct_blob_count);
 
-        let mut blob_seen: HashMap<String, u64> = HashMap::new();
-        if let Ok(mut stmt) = conn.prepare(
+        if let Ok(mut stmt) = conn.prepare_cached(
             "SELECT hash, orig_size, category FROM entries WHERE state = ?1 AND hash IS NOT NULL",
         ) {
             if let Ok(rows) = stmt.query_map(params![STATE_OPTIMIZED], |r| {
@@ -1313,8 +1314,7 @@ impl VortexEngine {
             }) {
                 for (h, orig, cat) in rows.flatten() {
                     st.logical_optimized_bytes = st.logical_optimized_bytes.saturating_add(orig);
-                    let share = if let Some(&(sz, rc)) = blob_sizes.get(&h) {
-                        let seen = blob_seen.entry(h).or_insert(0);
+                    let share = if let Some(&mut (sz, rc, ref mut seen)) = blob_sizes.get_mut(&h) {
                         *seen += 1;
                         let base = sz / rc;
                         let rem = sz % rc;

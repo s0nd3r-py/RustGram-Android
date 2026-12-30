@@ -229,7 +229,12 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
             subtitleView.measure(MeasureSpec.makeMeasureSpec(maxTitleW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
         }
         if (imageView.getVisibility() == VISIBLE) {
-            imageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            if (colorfulBadge) {
+                int badgeSize = dp(30);
+                imageView.measure(MeasureSpec.makeMeasureSpec(badgeSize, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(badgeSize, MeasureSpec.EXACTLY));
+            } else {
+                imageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            }
         }
         if (valueImageView.getVisibility() == VISIBLE) {
             valueImageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
@@ -303,7 +308,11 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
             textView.layout(viewLeft, viewTop, viewLeft + textView.getMeasuredWidth(), viewTop + textView.getMeasuredHeight());
         }
         if (imageView.getVisibility() == VISIBLE) {
-            viewTop = dp(heightDp > 50 ? 0 : 2) + (height - imageView.getMeasuredHeight()) / 2 - imageView.getPaddingTop() + dp(1);
+            if (colorfulBadge) {
+                viewTop = (height - imageView.getMeasuredHeight()) / 2;
+            } else {
+                viewTop = dp(heightDp > 50 ? 0 : 2) + (height - imageView.getMeasuredHeight()) / 2 - imageView.getPaddingTop() + dp(1);
+            }
             viewLeft = !LocaleController.isRTL ? dp(imageLeft) : width - imageView.getMeasuredWidth() - dp(imageLeft);
             imageView.layout(viewLeft, viewTop, viewLeft + imageView.getMeasuredWidth(), viewTop + imageView.getMeasuredHeight());
         }
@@ -426,6 +435,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     }
 
     public void setTextAndIcon(CharSequence text, int resId, boolean divider) {
+        resetColorfulIcon();
         imageLeft = getDefaultImageLeft();
         offsetFromImage = getOffsetFromImage(false);
         textView.setText(text);
@@ -637,6 +647,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     }
 
     public void setTextAndValueAndIcon(CharSequence text, CharSequence value, boolean animated, int resId, boolean divider) {
+        resetColorfulIcon();
         imageLeft = getDefaultImageLeft();
         offsetFromImage = getOffsetFromImage(false);
         textView.setText(text);
@@ -683,6 +694,18 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         return spannableStringBuilder;
     }
 
+    private boolean colorfulBadge;
+
+    private void resetColorfulIcon() {
+        if (!colorfulBadge && imageView.getBackground() == null) {
+            return;
+        }
+        colorfulBadge = false;
+        imageView.setBackground(null);
+        imageView.setScaleType(ImageView.ScaleType.CENTER);
+        imageView.setTranslationX(0);
+    }
+
     public void setColorfulIcon(int color, int resId) {
         setColorfulIcon(color, color, resId);
     }
@@ -692,9 +715,11 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         colorTop = MonetHelper.getSettingsIconBackgroundColor(colorTop);
         colorBottom = MonetHelper.getSettingsIconBackgroundColor(colorBottom);
 
+        colorfulBadge = true;
         offsetFromImage = getOffsetFromImage(true);
         imageView.setVisibility(VISIBLE);
-        imageView.setPadding(dp(2), dp(2), dp(2), dp(2));
+        imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        imageView.setPadding(dp(5), dp(5), dp(5), dp(5));
         imageView.setTranslationX(dp(LocaleController.isRTL ? 0 : -3));
         imageView.setImageResource(resId);
         iconKeyColors = false;

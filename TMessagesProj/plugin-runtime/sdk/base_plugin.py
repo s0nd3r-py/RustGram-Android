@@ -23,6 +23,9 @@ class PluginMetadata:
     icon: str
     min_version: str
     requirements: List[str]
+    sdk_version: str = ''
+    app_version: str = ''
+    category: str = ''
 
 
 class HookStrategy(Enum):
@@ -92,7 +95,8 @@ class BasePlugin:
     def __new__(cls, *args, **kwargs):
         from plugin_settings import _current
         instance = super().__new__(cls)
-        for key in ('id', 'name', 'description', 'version', 'author', 'icon', 'min_version'):
+        for key in ('id', 'name', 'description', 'version', 'author', 'icon', 'min_version',
+                    'sdk_version', 'app_version', 'category'):
             setattr(instance, key, _current['meta'].get(key, ''))
         from threading import Event
         instance.enabled = True
@@ -102,6 +106,34 @@ class BasePlugin:
         instance._menus = {}
         instance._cleanup = []
         return instance
+
+    def get_id(self) -> str:
+        return self.id
+
+    def get_name(self) -> str:
+        return self.name
+
+    def get_description(self) -> str:
+        return self.description
+
+    def get_version(self) -> str:
+        return self.version
+
+    def get_author(self) -> str:
+        return self.author
+
+    def get_icon(self) -> str:
+        return self.icon
+
+    def get_min_version(self) -> str:
+        return self.min_version
+
+    def get_category(self) -> str:
+        return self.category
+
+    def client(self, account: Optional[int] = None):
+        from client_utils import get_client
+        return get_client(account)
 
     def on_plugin_load(self):
         pass
@@ -145,6 +177,9 @@ class BasePlugin:
     def remove_hook(self, name: str):
         self._hooks.pop(name, None)
 
+    def clear_hooks(self):
+        self._hooks.clear()
+
     def get_setting(self, key: str, default: Any = None) -> Any:
         import plugin_settings
         return plugin_settings.get_setting(self.id, key, default)
@@ -152,6 +187,10 @@ class BasePlugin:
     def set_setting(self, key: str, value: Any, reload_settings: bool = False):
         import plugin_settings
         plugin_settings.set_setting(self.id, key, value, reload_settings)
+
+    def reload_settings(self):
+        from plugin_settings import _current
+        _current['reload'] = True
 
     def export_settings(self):
         import plugin_settings
@@ -171,6 +210,9 @@ class BasePlugin:
 
     def remove_menu_item(self, item_id: str) -> bool:
         return self._menus.pop(str(item_id), None) is not None
+
+    def clear_menus(self):
+        self._menus.clear()
 
     @property
     def logger(self):
