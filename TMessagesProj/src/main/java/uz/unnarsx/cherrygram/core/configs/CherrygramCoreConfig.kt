@@ -113,6 +113,12 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     var slowNetworkMode by sharedPreferences.boolean("EP_SlowNetworkMode", false)
     /** Network finish */
 
+    /** Vortex Storage start */
+    const val VORTEX_MODE_STANDARD = 0
+    const val VORTEX_MODE_OPTIMIZED = 1
+    var vortexStorageMode by sharedPreferences.int("RG_VortexStorageMode_v1", VORTEX_MODE_STANDARD)
+    /** Vortex Storage finish */
+
     /** OTA start */
     var installBetas by sharedPreferences.boolean("CG_Install_Beta_Ver", isStandaloneBetaBuild())
     var autoOTA by sharedPreferences.boolean("CG_Check_Auto_OTA", true)

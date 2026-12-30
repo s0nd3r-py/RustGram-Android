@@ -43,6 +43,8 @@ pub mod tl_codec;
 mod ui_math;
 mod updates;
 mod vault;
+mod vortex;
+mod jni_vortex;
 
 use crate::cold_start::{
     get_prewarmed_dialogs, last_cold_start_warmup_ms, prewarm_account_sync,

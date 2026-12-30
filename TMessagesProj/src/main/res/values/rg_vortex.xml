@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_Vortex_MenuMode">Storage Mode</string>
+    <string name="RG_Vortex_DialogTitle">Storage Mode</string>
+    <string name="RG_Vortex_ModeOptimized">Optimized Storage</string>
+    <string name="RG_Vortex_ModeOptimized_Badge">Recommended</string>
+    <string name="RG_Vortex_ModeOptimized_Desc">Saves space with lossless compression and deduplication. Files open and export normally.</string>
+    <string name="RG_Vortex_ModeStandard">Standard Storage</string>
+    <string name="RG_Vortex_ModeStandard_Desc">Stores files in their original format without extra compression.</string>
+    <string name="RG_Vortex_ConfirmOptimized_Title">Enable Optimized Storage?</string>
+    <string name="RG_Vortex_ConfirmOptimized_Msg">Vortex will gradually optimize eligible files in the background without quality loss. Existing originals stay safe until verified. You can switch back at any time.</string>
+    <string name="RG_Vortex_ConfirmStandard_Title">Switch to Standard Storage?</string>
+    <string name="RG_Vortex_ConfirmStandard_Msg">Vortex will gradually restore optimized files to their normal format in the background. No files will be lost and no re-downloading is required.</string>
+    <string name="RG_Vortex_ConfirmAction">Switch</string>
+    <string name="RG_Vortex_InfoSavings">Vortex saved %1$s (%2$s%%) without quality loss.\nActual: %3$s of %4$s · Optimized: %5$d</string>
+    <string name="RG_Vortex_InfoDedup"> · Deduplicated: %1$d</string>
+    <string name="RG_Vortex_InfoPending"> · Pending: %1$d</string>
+    <string name="RG_Vortex_InfoTempCache"> · Temp cache: %1$s</string>
+    <string name="RG_Vortex_InfoLowSpace">\nPaused due to low free disk space.</string>
+    <string name="RG_Vortex_InfoOptimizedIdle">Vortex Optimized Storage is active. Eligible new files will be compressed automatically without quality loss.</string>
+    <string name="RG_Vortex_InfoStandardHint">Optimized Storage is available in the menu (⋮) to save space without quality loss.</string>
+    <string name="RG_Vortex_InfoFooter">All media remain accessible in RustGram and are restored automatically when opened, shared, or saved.</string>
+</resources>

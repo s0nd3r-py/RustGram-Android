@@ -317,6 +317,17 @@ public class ApplicationLoader extends Application {
                 () -> {
                     org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext);
                     org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+                    try {
+                        boolean hasVault = new java.io.File(me.s0nd3r.rustgram.vortex.VortexStorageManager.getVaultDir(), "vortex_index.db").isFile();
+                        if (CherrygramCoreConfig.INSTANCE.getVortexStorageMode() == CherrygramCoreConfig.VORTEX_MODE_OPTIMIZED || hasVault) {
+                            if (me.s0nd3r.rustgram.vortex.VortexStorageManager.ensureInitialized()
+                                    && me.s0nd3r.rustgram.vortex.VortexStorageManager.isOptimizedMode()) {
+                                me.s0nd3r.rustgram.vortex.VortexStorageManager.scheduleConversionIfNeeded();
+                            }
+                        }
+                    } catch (Throwable t) {
+                        FileLog.e(t);
+                    }
                 }), 2500);
     }
 
