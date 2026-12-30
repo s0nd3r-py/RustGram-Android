@@ -1383,13 +1383,13 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         RectF drawRegion;
         ColorFilter colorFilter;
         int[] roundRadius;
-        final boolean isAvatar;
+        final boolean rawIsAvatar;
         final boolean forceCircleDraw;
         final long avatarUid;
         final int avatarAccount;
         boolean reactionLastFrame = false;
         if (backgroundThreadDrawHolder != null) {
-            isAvatar = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar;
+            rawIsAvatar = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar;
             forceCircleDraw = backgroundThreadDrawHolder.forceCircle;
             avatarAccount = backgroundThreadDrawHolder.avatarAccount;
             avatarUid = drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeAvatarUserId : backgroundThreadDrawHolder.avatarUserId;
@@ -1401,7 +1401,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             colorFilter = backgroundThreadDrawHolder.colorFilter;
             roundRadius = backgroundThreadDrawHolder.roundRadius;
         } else {
-            isAvatar = drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar;
+            rawIsAvatar = drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar;
             forceCircleDraw = this.forceCircle;
             avatarAccount = currentAccount;
             avatarUid = drawable == crossfadeImage ? crossfadeAvatarUserId : currentAvatarUserId;
@@ -1413,6 +1413,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             colorFilter = this.colorFilter;
             roundRadius = this.roundRadius;
         }
+        final boolean isAvatar = rawIsAvatar && !forceCircleDraw;
         if (!useRoundRadius) roundRadius = emptyRoundRadius;
         if (drawable instanceof BitmapDrawable) {
             BitmapDrawable bitmapDrawable = (BitmapDrawable) drawable;
@@ -1534,7 +1535,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                     if (roundRadius[0] == 0) {
                                         canvas.drawRect(roundRect, roundPaint);
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar && !forceCircleDraw, avatarUid, avatarAccount);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount);
                                     }
                                 }
                             } catch (Exception e) {
@@ -1650,7 +1651,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                             canvas.drawRect(roundRect, roundPaint);
                                         }
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar && !forceCircleDraw, avatarUid, avatarAccount);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount);
                                     }
                                 }
                             } catch (Exception e) {
