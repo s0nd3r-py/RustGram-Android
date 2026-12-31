@@ -73,11 +73,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int emojiPackRow = 17;
     private final int avatarShapeRow = 18;
     private final int motionBlurTypeRow = 19;
-    private final int clawdModeRow = 20;
-    private final int clawdSizeRow = 21;
-    private final int clawdColorRow = 22;
-    private final int clawdCompanionRow = 23;
-    private final int clawdRealtimeRow = 24;
     private final int particleStyleRow = 25;
     private final int importEmojiRow = 26;
     private final int importFontRow = 27;
@@ -702,7 +697,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             expandedVisualTweaks = true;
             needsExpand = true;
         }
-        if (slug != null && slug.startsWith("clawd") && !expandedClawdSection) {
+        if (slug != null && (slug.startsWith("clawd") || slug.startsWith("pixelPets")) && !expandedClawdSection) {
             expandedClawdSection = true;
             needsExpand = true;
         }

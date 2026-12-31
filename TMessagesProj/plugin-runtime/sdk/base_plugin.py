@@ -10,6 +10,7 @@
 # RustGram adaptation for isolated processes. See plugin-runtime/licenses/EXTERAGRAM_TERMS.md.
 
 from dataclasses import dataclass
+from plugin_settings import _current
 from enum import Enum
 from typing import Any, Callable, Optional, Dict, List
 
@@ -93,13 +94,14 @@ Strategy = HookStrategy
 
 class BasePlugin:
     def __new__(cls, *args, **kwargs):
-        from plugin_settings import _current
         instance = super().__new__(cls)
         for key in ('id', 'name', 'description', 'version', 'author', 'icon', 'min_version',
                     'sdk_version', 'app_version', 'category'):
             setattr(instance, key, _current['meta'].get(key, ''))
         from threading import Event
         instance.enabled = True
+        instance.initialized = False
+        instance.requirements = list(_current['meta'].get('requirements', []))
         instance.stop_event = Event()
         instance.error_message = None
         instance._hooks = {}
@@ -138,6 +140,9 @@ class BasePlugin:
     def on_plugin_load(self):
         pass
 
+    def _invoke_plugin_unload(self):
+        self.on_plugin_unload()
+
     def on_plugin_unload(self):
         pass
 
@@ -169,15 +174,18 @@ class BasePlugin:
     def add_hook(self, name: str, match_substring: bool = False, priority: int = 0):
         if not name or len(name) > 100 or len(self._hooks) >= 64:
             raise PluginError('hook limit')
+        _current['routes_dirty'] = True
         self._hooks[name] = (bool(match_substring), int(priority))
 
     def add_on_send_message_hook(self, priority: int = 0):
         self.add_hook('send_message_hook', priority=priority)
 
     def remove_hook(self, name: str):
+        _current['routes_dirty'] = True
         self._hooks.pop(name, None)
 
     def clear_hooks(self):
+        _current['routes_dirty'] = True
         self._hooks.clear()
 
     def get_setting(self, key: str, default: Any = None) -> Any:
@@ -189,7 +197,6 @@ class BasePlugin:
         plugin_settings.set_setting(self.id, key, value, reload_settings)
 
     def reload_settings(self):
-        from plugin_settings import _current
         _current['reload'] = True
 
     def export_settings(self):
@@ -205,13 +212,16 @@ class BasePlugin:
             raise PluginError('menu limit')
         if not menu_item_data.item_id:
             menu_item_data.item_id = next(str(i) for i in range(25) if str(i) not in self._menus)
+        _current['routes_dirty'] = True
         self._menus[str(menu_item_data.item_id)] = menu_item_data
         return menu_item_data.item_id
 
     def remove_menu_item(self, item_id: str) -> bool:
+        _current['routes_dirty'] = True
         return self._menus.pop(str(item_id), None) is not None
 
     def clear_menus(self):
+        _current['routes_dirty'] = True
         self._menus.clear()
 
     @property

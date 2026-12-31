@@ -41,6 +41,7 @@ def _load(request, source):
             raise TypeError('one plugin class required')
         _instance = candidates[0]()
         _instance.on_plugin_load()
+        _instance.initialized = True
     except BaseException:
         try:
             _unload()
@@ -56,8 +57,10 @@ def _unload():
         if plugin is not None:
             plugin.enabled = False
             plugin.stop_event.set()
-            plugin.on_plugin_unload()
+            plugin._invoke_plugin_unload()
     finally:
+        if plugin is not None:
+            plugin.initialized = False
         for fn in reversed(plugin._cleanup if plugin is not None else ()):
             try:
                 fn()
@@ -202,11 +205,12 @@ def _run(req, source):
             _current['callbacks'].pop(req['key'])()
         else:
             raise ValueError('unknown event')
-    if _instance is not None:
+    if _instance is not None and (_current.pop('routes_dirty', False) or op == 'load'):
         reply['hooks'] = _instance._hooks
         reply['menus'] = [{'id': key, 'type': m.menu_type.value, 'text': m.text, 'icon': m.icon,
                            'subtext': m.subtext, 'priority': m.priority, 'condition': m.condition,
                            'long': callable(m.on_long_click)} for key, m in _instance._menus.items()]
+    if _instance is not None:
         for key in ('copy', 'draft', 'notice', 'notice_kind', 'reload', 'schedule'):
             if _current.get(key):
                 reply[key] = _current[key]

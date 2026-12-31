@@ -1136,18 +1136,39 @@ public class NotificationsController extends BaseController implements Notificat
             }
         }
 
-        if (messageObjects.isEmpty()) {
+        if (messageObjects == null || messageObjects.isEmpty()) {
             if (countDownLatch != null) {
                 countDownLatch.countDown();
             }
             return;
         }
 
+        final long owner = getUserConfig().getClientUserId();
+        if (!notificationsQueue.postRunnable(() -> {
+            try {
+                if (owner != 0 && getUserConfig().getClientUserId() == owner) {
+                    processQueuedMessages(messageObjects, isLast, isFcm);
+                }
+            } finally {
+                if (countDownLatch != null) {
+                    countDownLatch.countDown();
+                }
+            }
+        }) && countDownLatch != null) {
+            countDownLatch.countDown();
+        }
+    }
+
+    private boolean isChatVisible(long dialogId, long topicId) {
+        return dialogId == openedDialogId && (openedTopicId == 0 || openedTopicId == topicId)
+                && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePaused;
+    }
+
+    private void processQueuedMessages(ArrayList<MessageObject> messageObjects, boolean isLast, boolean isFcm) {
         ArrayList<MessageObject> popupArrayAdd = new ArrayList<>(0);
-        notificationsQueue.postRunnable(() -> {
-            boolean added = false;
-            boolean edited = false;
-            boolean storiesUpdated = false;
+        boolean added = false;
+        boolean edited = false;
+        boolean storiesUpdated = false;
 
             LongSparseArray<Boolean> settingsCache = new LongSparseArray<>();
             SharedPreferences preferences = getAccountInstance().getNotificationsSettings();
@@ -1157,6 +1178,9 @@ public class NotificationsController extends BaseController implements Notificat
 
             for (int a = 0; a < messageObjects.size(); a++) {
                 MessageObject messageObject = messageObjects.get(a);
+                if (messageObject == null) {
+                    continue;
+                }
                 if (messageObject.messageOwner != null && (messageObject.isImportedForward() ||
                         messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSetMessagesTTL ||
                         messageObject.messageOwner.silent && (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionContactSignUp || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionUserJoined)) ||
@@ -1268,7 +1292,7 @@ public class NotificationsController extends BaseController implements Notificat
 
                 long originalDialogId = dialogId;
                 long topicId = MessageObject.getTopicId(currentAccount, messageObject.messageOwner, getMessagesController().isForum(messageObject));
-                if (dialogId == openedDialogId && ApplicationLoader.isScreenOn && !messageObject.isStoryReactionPush && !messageObject.isOauthPush) {
+                if (isChatVisible(dialogId, topicId) && !messageObject.isStoryReactionPush && !messageObject.isOauthPush) {
                     if (!isFcm) {
                         if (CherrygramChatsConfig.INSTANCE.getNotificationSound() != CherrygramChatsConfig.NOTIF_SOUND_DISABLE) {
                             playInChatSound();
@@ -1323,7 +1347,9 @@ public class NotificationsController extends BaseController implements Notificat
                         value = notifyOverride != 2;
                     }
 
-                    settingsCache.put(dialogId, value);
+                    if (topicId == 0) {
+                        settingsCache.put(dialogId, value);
+                    }
                 }
 
                 if (BuildVars.LOGS_ENABLED) {
@@ -1458,10 +1484,6 @@ public class NotificationsController extends BaseController implements Notificat
             if (storiesUpdated) {
                 updateStoryPushesRunnable();
             }
-            if (countDownLatch != null) {
-                countDownLatch.countDown();
-            }
-        });
     }
 
     private void appendMessage(MessageObject messageObject) {
@@ -1667,9 +1689,11 @@ public class NotificationsController extends BaseController implements Notificat
                         } else {
                             value = notifyOverride != 2;
                         }
-                        settingsCache.put(dialog_id, value);
+                        if (topicId == 0) {
+                            settingsCache.put(dialog_id, value);
+                        }
                     }
-                    if (!value || dialog_id == openedDialogId && ApplicationLoader.isScreenOn) {
+                    if (!value || isChatVisible(original_dialog_id, topicId)) {
                         continue;
                     }
                     if (sparseArray == null) {
@@ -1742,9 +1766,11 @@ public class NotificationsController extends BaseController implements Notificat
                         } else {
                             value = notifyOverride != 2;
                         }
-                        settingsCache.put(dialogId, value);
+                        if (topicId == 0) {
+                            settingsCache.put(dialogId, value);
+                        }
                     }
-                    if (!value || dialogId == openedDialogId && ApplicationLoader.isScreenOn) {
+                    if (!value || isChatVisible(originalDialogId, topicId)) {
                         continue;
                     }
                     if (mid != 0) {
@@ -3823,7 +3849,7 @@ public class NotificationsController extends BaseController implements Notificat
                         new NotificationCompat.BubbleMetadata.Builder(
                                 PendingIntent.getActivity(ApplicationLoader.applicationContext, 0, intent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT),
                                 icon);
-                bubbleBuilder.setSuppressNotification(openedDialogId == did);
+                bubbleBuilder.setSuppressNotification(isChatVisible(did, 0));
                 bubbleBuilder.setAutoExpandBubble(false);
                 bubbleBuilder.setDesiredHeight(AndroidUtilities.dp(640));
                 builder.setBubbleMetadata(bubbleBuilder.build());
@@ -5048,7 +5074,9 @@ public class NotificationsController extends BaseController implements Notificat
 
     @SuppressLint("InlinedApi")
     private void showExtraNotifications(NotificationCompat.Builder notificationBuilder, String summary, long lastDialogId, long lastTopicId, String chatName, long[] vibrationPattern, int ledColor, Uri sound, int importance, boolean isDefault, boolean isInApp, boolean isSilent, int chatType) {
-        FileLog.d("showExtraNotifications pushMessages.size()=" + pushMessages.size());
+        if (BuildVars.LOGS_ENABLED) {
+            FileLog.d("showExtraNotifications count=" + pushMessages.size());
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             notificationBuilder.setChannelId(validateChannelId(lastDialogId, lastTopicId, chatName, vibrationPattern, ledColor, sound, importance, isDefault, isInApp, isSilent, chatType));
         }
@@ -5768,7 +5796,9 @@ public class NotificationsController extends BaseController implements Notificat
             } else {
                 intent.putExtra("chatId", -dialogId);
             }
-            FileLog.d("show extra notifications chatId " + dialogId + " topicId " + topicId);
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("show extra notifications");
+            }
             if (topicId != 0) {
                 intent.putExtra("topicId", topicId);
             }
@@ -5936,7 +5966,9 @@ public class NotificationsController extends BaseController implements Notificat
             if (Build.VERSION.SDK_INT >= 26) {
                 setNotificationChannel(mainNotification, builder, useSummaryNotification);
             }
-            FileLog.d("showExtraNotifications: holders.add " + dialogId);
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("showExtraNotifications: holder added");
+            }
             holders.add(new NotificationHolder(internalId, dialogId, dialogKey.story, topicId, name, user, chat, builder));
             wearNotificationsIds.put(dialogId, internalId);
         }

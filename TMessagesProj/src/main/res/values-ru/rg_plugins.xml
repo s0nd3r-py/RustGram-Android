@@ -23,7 +23,7 @@
     <string name="RGPluginActions">Действия плагинов</string>
     <string name="RGPluginMenu">Меню плагинов</string>
     <string name="RGPluginCatalog">Каталог плагинов</string>
-    <string name="RGPluginCatalogSubtitle">Просмотр проверенных плагинов и установка по ссылке</string>
+    <string name="RGPluginCatalogSubtitle">Просмотр и установка плагинов по ссылке</string>
     <string name="RGPluginCatalogEmpty">Плагины не найдены. Можно загрузить свой URL каталога.</string>
     <string name="RGPluginCatalogCustomUrl">Загрузить каталог по URL</string>
     <string name="RGPluginRiskLow">Риск: Низкий</string>
@@ -42,4 +42,7 @@
     <string name="RGPluginDiagnostics">Диагностика</string>
     <string name="RGPluginAnalysis">Анализ безопасности</string>
     <string name="RGPluginNoDiagnostics">Ошибок не зафиксировано</string>
+    <string name="RGPluginReload">Перезапустить плагин</string>
+    <string name="RGPluginNoMatches">Плагины не найдены</string>
+    <string name="RGPluginAttribution">Движок плагинов на основе exteraGram</string>
 </resources>

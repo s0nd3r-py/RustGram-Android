@@ -67,6 +67,7 @@ public final class WidgetMedia {
     public static final String URL_PREFIX = "tg-widget:";
     /** The shared constants of widget-sandbox v0.1.0, in CSS px (dp). */
     public static final int MIN_WIDTH = 200, MIN_HEIGHT = 50, MAX_HEIGHT = 600;
+    private static final int MAX_INFLATED_PAYLOAD_BYTES = 16 * 1024 * 1024;
     /** Widgets kept running off screen, besides the shown ones. */
     private static final int KEEP_RUNNING = 4;
     /** Widgets that keep their last frame once stopped; the rest keep only their height. */
@@ -1270,17 +1271,23 @@ public final class WidgetMedia {
      * "Inflating the payload"), or gzip (magic 1f 8b) in messages sent before the server switched to zlib.
      */
     private static String inflate(byte[] payload) {
-        if (payload == null) return null;
+        if (payload == null || payload.length == 0 || payload.length > MAX_INFLATED_PAYLOAD_BYTES) return null;
+        if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            return me.s0nd3r.rustgram.core.RustEventDispatcher.inflateWidget(payload);
+        }
         boolean gzip = payload.length >= 2 && (payload[0] & 0xFF) == 0x1F && (payload[1] & 0xFF) == 0x8B;
         try (InputStream input = gzip
                         ? new GZIPInputStream(new ByteArrayInputStream(payload))
                         : new InflaterInputStream(new ByteArrayInputStream(payload));
-                ByteArrayOutputStream output = new ByteArrayOutputStream(payload.length * 4)) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream(Math.min(payload.length, 65536))) {
             byte[] buffer = new byte[8192];
             int read;
-            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            while ((read = input.read(buffer)) != -1) {
+                if (read > MAX_INFLATED_PAYLOAD_BYTES - output.size()) return null;
+                output.write(buffer, 0, read);
+            }
             if (BuildVars.LOGS_ENABLED) FileLog.d("widget payload: " + (gzip ? "gzip" : "zlib") + ", " + payload.length + " -> " + output.size() + " bytes");
-            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            return output.toString("UTF-8");
         } catch (Exception e) {
             FileLog.e(e);
             return null;

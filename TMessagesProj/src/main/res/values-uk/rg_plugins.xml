@@ -23,7 +23,7 @@
     <string name="RGPluginActions">Дії плагінів</string>
     <string name="RGPluginMenu">Меню плагінів</string>
     <string name="RGPluginCatalog">Каталог плагінів</string>
-    <string name="RGPluginCatalogSubtitle">Перегляд перевірених плагінів і встановлення за посиланням</string>
+    <string name="RGPluginCatalogSubtitle">Перегляд і встановлення плагінів за посиланням</string>
     <string name="RGPluginCatalogEmpty">Плагіни не знайдено. Можна завантажити свій URL каталогу.</string>
     <string name="RGPluginCatalogCustomUrl">Завантажити каталог за URL</string>
     <string name="RGPluginRiskLow">Ризик: Низький</string>
@@ -42,4 +42,7 @@
     <string name="RGPluginDiagnostics">Діагностика</string>
     <string name="RGPluginAnalysis">Аналіз безпеки</string>
     <string name="RGPluginNoDiagnostics">Помилок не зафіксовано</string>
+    <string name="RGPluginReload">Перезапустити плагін</string>
+    <string name="RGPluginNoMatches">Плагінів не знайдено</string>
+    <string name="RGPluginAttribution">Рушій плагінів на основі exteraGram</string>
 </resources>

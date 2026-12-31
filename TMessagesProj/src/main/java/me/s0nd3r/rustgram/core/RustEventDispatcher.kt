@@ -571,6 +571,13 @@ object RustEventDispatcher : RustCoreEventCallback {
     }
 
     @JvmStatic
+    fun inflateWidget(payload: ByteArray): String? = try {
+        String(inflateWidgetBytes(payload), Charsets.UTF_8)
+    } catch (_: Exception) {
+        null
+    }
+
+    @JvmStatic
     fun decompressTgs(path: String): String? {
         if (!ensureInitialized()) {
             return null

@@ -23,7 +23,7 @@
     <string name="RGPluginActions">Plugin actions</string>
     <string name="RGPluginMenu">Plugin menu</string>
     <string name="RGPluginCatalog">Plugin catalog</string>
-    <string name="RGPluginCatalogSubtitle">Browse verified plugins and install by link</string>
+    <string name="RGPluginCatalogSubtitle">Browse plugins and install by link</string>
     <string name="RGPluginCatalogEmpty">No plugins found. You can add a custom catalog URL.</string>
     <string name="RGPluginCatalogCustomUrl">Load catalog from URL</string>
     <string name="RGPluginRiskLow">Risk: Low</string>
@@ -42,4 +42,7 @@
     <string name="RGPluginDiagnostics">Diagnostics</string>
     <string name="RGPluginAnalysis">Security analysis</string>
     <string name="RGPluginNoDiagnostics">No recent errors</string>
+    <string name="RGPluginReload">Reload plugin</string>
+    <string name="RGPluginNoMatches">No matching plugins</string>
+    <string name="RGPluginAttribution">Plugin engine based on exteraGram</string>
 </resources>

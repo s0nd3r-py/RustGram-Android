@@ -448,7 +448,7 @@ public class ApplicationLoader extends Application {
             return;
         }
 
-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
+        SharedPreferences preferences = MessagesController.getNotificationsSettings(UserConfig.selectedAccount);
         if (preferences == null) {
             return;
         }

@@ -5071,10 +5071,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
 
             if (currentType != AUTH_TYPE_FLASH_CALL) {
-                showKeyboard(codeFieldContainer.codeField[0]);
-                codeFieldContainer.codeField[0].requestFocus();
+                if (codeFieldContainer.codeField.length > 0) {
+                    showKeyboard(codeFieldContainer.codeField[0]);
+                    codeFieldContainer.codeField[0].requestFocus();
+                }
             } else {
-                AndroidUtilities.hideKeyboard(codeFieldContainer.codeField[0]);
+                if (codeFieldContainer.codeField.length > 0) {
+                    AndroidUtilities.hideKeyboard(codeFieldContainer.codeField[0]);
+                }
             }
 
             destroyTimer();
@@ -5431,7 +5435,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     }
 
                                     codeFieldContainer.isFocusSuppressed = false;
-                                    codeFieldContainer.codeField[0].requestFocus();
+                                    if (codeFieldContainer.codeField.length > 0) {
+                                        codeFieldContainer.codeField[0].requestFocus();
+                                    }
                                 }
                             }
                         }
@@ -5605,7 +5611,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                         }
 
                                         codeFieldContainer.isFocusSuppressed = false;
-                                        codeFieldContainer.codeField[0].requestFocus();
+                                        if (codeFieldContainer.codeField.length > 0) {
+                                            codeFieldContainer.codeField[0].requestFocus();
+                                        }
                                     }
                                 }
                             }
@@ -5654,11 +5662,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             if (errorViewSwitcher.getCurrentView() != wrongCode) {
                 errorViewSwitcher.showNext();
             }
+            if (codeFieldContainer.codeField.length == 0) {
+                return;
+            }
             codeFieldContainer.codeField[0].requestFocus();
             AndroidUtilities.shakeViewSpring(codeFieldContainer, currentType == AUTH_TYPE_MISSED_CALL ? 3.5f : 10f, () -> {
                 postDelayed(()-> {
                     codeFieldContainer.isFocusSuppressed = false;
-                    codeFieldContainer.codeField[0].requestFocus();
+                    if (codeFieldContainer.codeField.length > 0) {
+                        codeFieldContainer.codeField[0].requestFocus();
+                    }
 
                     for (int a = 0; a < codeFieldContainer.codeField.length; a++) {
                         codeFieldContainer.codeField[a].animateErrorProgress(0f);
@@ -7347,8 +7360,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             loginOrView.setVisibility(v);
             signInWithGoogleView.setVisibility(v);
 
-            showKeyboard(codeFieldContainer.codeField[0]);
-            codeFieldContainer.requestFocus();
+            if (codeFieldContainer.codeField.length > 0) {
+                showKeyboard(codeFieldContainer.codeField[0]);
+                codeFieldContainer.requestFocus();
+            }
 
             if (!restore && params.containsKey("nextType")) {
                 AndroidUtilities.runOnUIThread(resendCodeTimeout, params.getInt("timeout"));
@@ -7449,11 +7464,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             for (CodeNumberField f : codeFieldContainer.codeField) {
                 f.animateErrorProgress(1f);
             }
+            if (codeFieldContainer.codeField.length == 0) {
+                return;
+            }
             codeFieldContainer.codeField[0].requestFocus();
             AndroidUtilities.shakeViewSpring(codeFieldContainer, () -> {
                 postDelayed(()-> {
                     codeFieldContainer.isFocusSuppressed = false;
-                    codeFieldContainer.codeField[0].requestFocus();
+                    if (codeFieldContainer.codeField.length > 0) {
+                        codeFieldContainer.codeField[0].requestFocus();
+                    }
 
                     for (int a = 0; a < codeFieldContainer.codeField.length; a++) {
                         codeFieldContainer.codeField[a].animateErrorProgress(0f);
@@ -7618,7 +7638,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                 for (int a = 0; a < codeFieldContainer.codeField.length; a++) {
                                     codeFieldContainer.codeField[a].setText("");
                                 }
-                                codeFieldContainer.codeField[0].requestFocus();
+                                if (codeFieldContainer.codeField.length > 0) {
+                                    codeFieldContainer.codeField[0].requestFocus();
+                                }
                             }
 
                             codeFieldContainer.isFocusSuppressed = false;
@@ -7660,11 +7682,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 errorViewSwitcher.showNext();
                 AndroidUtilities.updateViewVisibilityAnimated(cantAccessEmailFrameLayout, false, 1f, true);
             }
+            if (codeFieldContainer.codeField.length == 0) {
+                return;
+            }
             codeFieldContainer.codeField[0].requestFocus();
             AndroidUtilities.shakeViewSpring(codeFieldContainer, 10f, () -> {
                 postDelayed(()-> {
                     codeFieldContainer.isFocusSuppressed = false;
-                    codeFieldContainer.codeField[0].requestFocus();
+                    if (codeFieldContainer.codeField.length > 0) {
+                        codeFieldContainer.codeField[0].requestFocus();
+                    }
 
                     for (int a = 0; a < codeFieldContainer.codeField.length; a++) {
                         codeFieldContainer.codeField[a].animateErrorProgress(0f);
@@ -7689,7 +7716,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
                 if (codeFieldContainer != null && codeFieldContainer.codeField != null) {
                     codeFieldContainer.setText("");
-                    codeFieldContainer.codeField[0].requestFocus();
+                    if (codeFieldContainer.codeField.length > 0) {
+                        codeFieldContainer.codeField[0].requestFocus();
+                    }
                 }
             }, SHOW_DELAY);
         }
@@ -7905,11 +7934,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             for (CodeNumberField f : codeFieldContainer.codeField) {
                 f.animateErrorProgress(1f);
             }
+            if (codeFieldContainer.codeField.length == 0) {
+                return;
+            }
             codeFieldContainer.codeField[0].requestFocus();
             AndroidUtilities.shakeViewSpring(codeFieldContainer, () -> {
                 postDelayed(()-> {
                     codeFieldContainer.isFocusSuppressed = false;
-                    codeFieldContainer.codeField[0].requestFocus();
+                    if (codeFieldContainer.codeField.length > 0) {
+                        codeFieldContainer.codeField[0].requestFocus();
+                    }
 
                     for (int a = 0; a < codeFieldContainer.codeField.length; a++) {
                         codeFieldContainer.codeField[a].animateErrorProgress(0f);
@@ -7985,7 +8019,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 inboxImageView.getAnimatedDrawable().setCurrentFrame(0, false);
                 inboxImageView.playAnimation();
                 if (codeFieldContainer != null) {
-                    codeFieldContainer.codeField[0].requestFocus();
+                    if (codeFieldContainer.codeField.length > 0) {
+                        codeFieldContainer.codeField[0].requestFocus();
+                    }
                 }
             }, SHOW_DELAY);
         }

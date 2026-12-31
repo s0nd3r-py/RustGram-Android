@@ -25,7 +25,6 @@ import android.widget.EditText;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.R;
-import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -64,12 +63,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int engineRow = 7;
     private final int otherRow = 8;
     private final int aboutRow = 9;
-    private final int headerRow = 10;
     private final int botStudioRow = 11;
-
-    private View headerCardView;
-    private org.telegram.ui.LauncherIconController.LauncherIcon lastHeaderIcon;
-    private int lastHeaderCustomIconGen;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -78,6 +72,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private static final int MENU_RESTART = 5;
 
     private CGSettingsSearch search;
+    private String searchQuery = "";
     private boolean searchActive;
     private final Runnable pluginListener = () -> {
         if (listView != null && !searchActive) updateRows(false);
@@ -119,12 +114,11 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
         final SimpleActionBarMenu menu = simpleActionBar.createMenu();
 
-        search = new CGSettingsSearch(this);
         searchItem = menu.addItem(0, R.drawable.outline_header_search, getResourceProvider()).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
             @Override
             public void onSearchExpand() {
                 searchActive = true;
-                search.search("");
+                searchQuery = "";
                 updateActionBarVisible();
                 updateRows(false);
             }
@@ -132,14 +126,19 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             @Override
             public void onSearchCollapse() {
                 searchActive = false;
-                search.search("");
+                searchQuery = "";
+                search = null;
                 updateActionBarVisible();
                 updateRows(false);
             }
 
             @Override
             public void onTextChanged(EditText editText) {
-                search.search(editText.getText().toString());
+                searchQuery = editText.getText().toString().trim();
+                if (!searchQuery.isEmpty()) {
+                    if (search == null) search = new CGSettingsSearch(CGPreferencesEntry.this);
+                    search.search(searchQuery);
+                }
                 updateRows(true);
             }
         });
@@ -164,17 +163,15 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (searchActive) {
+        if (searchActive && !searchQuery.isEmpty() && search != null) {
             search.fillItems(items);
             return;
         }
 
-        View header = getOrBuildHeaderCard(getContext());
-        if (header != null) {
-            items.add(UItem.asCustomShadow(headerRow, header));
-        }
-
         items.add(UItem.asHeader(getString(R.string.RG_Header_Main)));
+        items.add(SettingsHelper.asTextDetail(generalRow, R.drawable.msg_settings,
+                getString(R.string.AP_Header_General), getString(R.string.RG_Summary_GeneralSub))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
         items.add(SettingsHelper.asTextDetail(appearanceRow, R.drawable.msg_theme,
                 getString(R.string.AP_Header_Appearance), getAppearanceSummary())
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance));
@@ -187,9 +184,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(privacyRow, R.drawable.msg_secret,
                 getString(R.string.SettingsPrivacySecurity), getPrivacySummary())
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy));
-        items.add(SettingsHelper.asTextDetail(generalRow, R.drawable.msg_settings,
-                getString(R.string.AP_Header_General), getString(R.string.RG_Summary_GeneralSub))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Header_Tools)));
@@ -199,6 +193,9 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(botStudioRow, R.drawable.msg_bot,
                 getString(R.string.RG_BotStudio_Title), getString(R.string.RG_Summary_BotStudioSub))
                 .slug("rg_bot_studio"));
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_Header_SystemDebug)));
         items.add(SettingsHelper.asTextDetail(engineRow, R.drawable.msg2_data,
                 getString(R.string.RG_Engine_Title), getEngineSummary())
                 .slug("rg_engine"));
@@ -246,7 +243,12 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     public void onResume() {
         super.onResume();
         PluginHost.INSTANCE.listen(pluginListener, true);
-        if (listView != null && !searchActive) updateRows(false);
+        search = null;
+        if (searchActive && !searchQuery.isEmpty()) {
+            search = new CGSettingsSearch(this);
+            search.search(searchQuery);
+        }
+        updateRows(false);
     }
 
     @Override
@@ -259,54 +261,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     public void onFragmentDestroy() {
         PluginHost.INSTANCE.listen(pluginListener, false);
         super.onFragmentDestroy();
-    }
-
-    private View getOrBuildHeaderCard(Context context) {
-        if (context == null) return null;
-        org.telegram.ui.LauncherIconController.LauncherIcon icon = org.telegram.ui.LauncherIconController.getCurrentIcon();
-        android.graphics.Bitmap custom = me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()
-                ? me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256) : null;
-        int customGen = custom != null ? custom.getGenerationId() : 0;
-        if (headerCardView != null && lastHeaderIcon == icon && lastHeaderCustomIconGen == customGen) {
-            return headerCardView;
-        }
-        lastHeaderIcon = icon;
-        lastHeaderCustomIconGen = customGen;
-
-        android.widget.LinearLayout card = new android.widget.LinearLayout(context);
-        card.setOrientation(android.widget.LinearLayout.VERTICAL);
-        card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        card.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(18), AndroidUtilities.dp(16), AndroidUtilities.dp(14));
-
-        android.widget.ImageView iconView = new android.widget.ImageView(context);
-        iconView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        if (custom != null) {
-            iconView.setImageBitmap(custom);
-        } else {
-            iconView.setImageDrawable(new uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
-                    context, icon, AndroidUtilities.dp(68)));
-        }
-        card.addView(iconView, org.telegram.ui.Components.LayoutHelper.createLinear(68, 68, android.view.Gravity.CENTER_HORIZONTAL, 0, 0, 0, 10));
-
-        android.widget.TextView nameView = new android.widget.TextView(context);
-        nameView.setText(uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.getAppName());
-        nameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20);
-        nameView.setTypeface(AndroidUtilities.bold());
-        org.telegram.ui.ActionBar.ThemeBind.textColor(nameView, Theme.key_windowBackgroundWhiteBlackText, getResourceProvider());
-        nameView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        card.addView(nameView, org.telegram.ui.Components.LayoutHelper.createLinear(
-                org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
-
-        android.widget.TextView versionView = new android.widget.TextView(context);
-        versionView.setText("v" + BuildVars.BUILD_VERSION_STRING);
-        versionView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
-        org.telegram.ui.ActionBar.ThemeBind.textColor(versionView, Theme.key_windowBackgroundWhiteGrayText, getResourceProvider());
-        versionView.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        card.addView(versionView, org.telegram.ui.Components.LayoutHelper.createLinear(
-                org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT));
-
-        headerCardView = card;
-        return headerCardView;
     }
 
     @Override
