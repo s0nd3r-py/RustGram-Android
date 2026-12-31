@@ -15,18 +15,35 @@
 package uz.unnarsx.cherrygram.preferences
 
 import android.content.SharedPreferences
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 import androidx.core.content.edit
 
 object SharedPrefsCache {
+    private val counter = AtomicInteger(0)
+    private val watched = WeakHashMap<SharedPreferences, Boolean>()
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        invalidate()
+    }
+
     @JvmField
     @Volatile
     var generation: Int = 0
 
     @JvmStatic
     fun invalidate() {
-        generation++
+        generation = counter.incrementAndGet()
+    }
+
+    @JvmStatic
+    fun watch(sharedPreferences: SharedPreferences) {
+        synchronized(watched) {
+            if (watched.put(sharedPreferences, java.lang.Boolean.TRUE) == null) {
+                sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
+            }
+        }
     }
 }
 
@@ -37,6 +54,10 @@ class StringPreference(
 ) : ReadWriteProperty<Any, String> {
     @Volatile private var cached: String? = null
     @Volatile private var cachedGen: Int = -1
+
+    init {
+        SharedPrefsCache.watch(sharedPreferences)
+    }
 
     override fun getValue(thisRef: Any, property: KProperty<*>): String {
         val gen = SharedPrefsCache.generation
@@ -64,6 +85,10 @@ class IntPreference(
     @Volatile private var cached: Int = defaultValue
     @Volatile private var cachedGen: Int = -1
 
+    init {
+        SharedPrefsCache.watch(sharedPreferences)
+    }
+
     override fun getValue(thisRef: Any, property: KProperty<*>): Int {
         val gen = SharedPrefsCache.generation
         if (cachedGen == gen) return cached
@@ -88,6 +113,10 @@ class FloatPreference(
 ) : ReadWriteProperty<Any, Float> {
     @Volatile private var cached: Float = defaultValue
     @Volatile private var cachedGen: Int = -1
+
+    init {
+        SharedPrefsCache.watch(sharedPreferences)
+    }
 
     override fun getValue(thisRef: Any, property: KProperty<*>): Float {
         val gen = SharedPrefsCache.generation
@@ -125,6 +154,10 @@ class BooleanPreference(
     @Volatile private var cached: Boolean = defaultValue
     @Volatile private var cachedGen: Int = -1
 
+    init {
+        SharedPrefsCache.watch(sharedPreferences)
+    }
+
     override fun getValue(thisRef: Any, property: KProperty<*>): Boolean {
         val gen = SharedPrefsCache.generation
         if (cachedGen == gen) return cached
@@ -149,6 +182,10 @@ class LongPreference(
 ) : ReadWriteProperty<Any, Long> {
     @Volatile private var cached: Long = defaultValue
     @Volatile private var cachedGen: Int = -1
+
+    init {
+        SharedPrefsCache.watch(sharedPreferences)
+    }
 
     override fun getValue(thisRef: Any, property: KProperty<*>): Long {
         val gen = SharedPrefsCache.generation
