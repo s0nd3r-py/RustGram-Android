@@ -58,7 +58,7 @@
     "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetGate.java": "0e60dba724e1a1b3b2cf6e5ab4ee8bb6eb8151a0bd485f6df04d3002e8c1ed1b",
     "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetGestureArbiter.java": "ccd19cb5afc8f21b09f4e271b93ac19250b143660bc08c5b3ffb10bf26709aef",
     "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetHostileClientCheck.java": "d8e58a716c45ef3b66f50f2a8c83f45659e60ec59fe3bb1e8d862e4bbc3f3be0",
-    "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetMedia.java": "01a9db7e3ba5b0651ba8f1968ec302dfc561099807c9ff204270441fd166097c",
+    "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetMedia.java": "c8ea39a05741c65e3ca67a80ec2d7c09049979139bd99f8a702457c2740f66b3",
     "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetPng.java": "c398d3fef08301fc804dca93cb78ac7552c7122eba6664dbd4444f8ecc6b3158",
     "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetPoolCheck.java": "3a8584ddaf221cec0750ef97956b042c807ca769f85f08533b4fd1240377cb1d",
     "TMessagesProj/src/main/java/org/telegram/utils/twidget/WidgetProfileDebug.java": "533c77c2a9ea2896dddffa7e036152f4e6ff6b3125b94441f5a2d7b5d17c744c",
