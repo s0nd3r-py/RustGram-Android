@@ -52,7 +52,6 @@ import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
 
     private final int enableFilterRow = 1;
-    private final int filterWordsRow = 2;
     private final int detectTranslitRow = 3;
     private final int exactWordMatchRow = 4;
 
@@ -66,7 +65,6 @@ public class MessageFiltersPreferencesEntry extends BaseCGPreferencesEntry {
     private final int filterFromBlockedRow = 11;
     private final int detectEntitiesRow = 12;
 
-    private final int fullyHideMessagesRow = 13;
     private final int hideAllRow = 14;
     private final int collapseAutomaticallyRow = 15;
     private final int makeTransparentRow = 16;

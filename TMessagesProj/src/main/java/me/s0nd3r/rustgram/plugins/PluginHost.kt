@@ -33,11 +33,15 @@ object PluginHost {
     @Volatile private var routes: List<Route> = emptyList()
     @Volatile private var menuItems: List<Menu> = emptyList()
     @Volatile private var failedIds: Set<String> = emptySet()
+    @Volatile private var installed: Map<String, Installed> = emptyMap()
+    internal data class Installed(val meta: JSONObject, val digest: String)
     @Volatile private var useBuiltIns = false
     @Volatile private var cachedActiveCount = -1
 
     class Preview internal constructor(internal val metadata: JSONObject, internal val bytes: ByteArray,
-                                       internal val digest: String, val replacing: Boolean)
+                                       internal val digest: String, internal val previousDigest: String?) {
+        val replacing: Boolean get() = previousDigest != null
+    }
     data class Menu(val pluginId: String, val token: Any, val id: String, val type: String,
                     val text: String, val icon: String, val subtext: String, val condition: String,
                     val priority: Int, val longClick: Boolean)
@@ -77,10 +81,16 @@ object PluginHost {
     private fun publish() {
         routes = sessions.values.flatMap { it.hooks }.sortedByDescending { it.priority }
         menuItems = sessions.values.flatMap { it.menus }.sortedByDescending { it.priority }
-        failedIds = store.all().filter { it.error }.mapTo(mutableSetOf()) { it.id }
+        val entries = store.all()
+        failedIds = entries.filter { it.error || it.enabled && diagnostics.containsKey(it.id) }.mapTo(mutableSetOf()) { it.id }
+        val previous = installed
+        installed = entries.associate { entry ->
+            entry.id to (previous[entry.id]?.takeIf { it.meta === entry.meta && it.digest == entry.digest }
+                ?: Installed(entry.meta, entry.digest))
+        }
         val builtIns = RustPluginController.builtIns()
         useBuiltIns = builtIns.any { it.enabled && it.hookCount > 0u }
-        cachedActiveCount = builtIns.count { it.enabled } + store.all().count { it.enabled && !it.error }
+        cachedActiveCount = builtIns.count { it.enabled } + sessions.size
         notifyChanged()
     }
 
@@ -104,16 +114,17 @@ object PluginHost {
                 bridge.call(command("inspect"), file, 5000).getJSONObject("metadata")
             }
         }
-        return Preview(meta, bytes, PluginStore.sha(bytes), store[meta.getString("id")] != null)
+        return Preview(meta, bytes, PluginStore.sha(bytes), store[meta.getString("id")]?.digest)
     }
 
     internal fun install(preview: Preview): RustPluginInfo {
         val id = preview.metadata.getString("id")
-        require(preview.replacing || store[id] == null)
-        stop(id)
-        val entry = store.install(preview.metadata, preview.bytes, preview.digest)
-        publish()
-        return entry.info(0)
+        require(preview.previousDigest == store[id]?.digest)
+        return whileStopped(id) {
+            val entry = store.install(preview.metadata, preview.bytes, preview.digest)
+            diagnostics.remove(id)
+            entry.info(0)
+        }
     }
 
     /** Legacy sources were only parsed for macros. A migration must never start executing them. */
@@ -127,6 +138,25 @@ object PluginHost {
         return true
     }
 
+    private inline fun <T> whileStopped(id: String, operation: () -> T): T {
+        val previous = sessions[id]
+        stop(id)
+        try {
+            return operation()
+        } catch (error: Throwable) {
+            if (previous != null) store[id]?.takeIf { it.enabled }?.let { activate(it) }
+            throw error
+        } finally {
+            publish()
+        }
+    }
+
+    internal fun reload(id: String, digest: String): Boolean {
+        val entry = store[id] ?: return false
+        if (!entry.enabled || entry.digest != digest || id !in sessions) return false
+        return whileStopped(id) { store[id]?.let { activate(it) } == true }
+    }
+
     private fun activate(entry: PluginStore.Entry): Boolean {
         val id = entry.id
         if (sessions.containsKey(id)) return true
@@ -134,21 +164,22 @@ object PluginHost {
         return try {
             val src = store.verifiedSource(entry)
             val limit = if (Build.VERSION.SDK_INT >= 29) 12 else 3
-            val slot = (1..limit).first { n -> sessions.values.none { it.slot == n } }
+            val slot = (1..limit).firstOrNull { n -> sessions.values.none { it.slot == n } }
+                ?: return fail(id, "session_limit")
             val bridge = PluginBridge.open(ApplicationLoader.applicationContext, slot) {
-                worker.post { if (sessions[id]?.token === token) fail(id) }
+                worker.post { if (sessions[id]?.token === token) fail(id, "disconnected") }
             }
             val session = Session(id, slot, bridge, token)
             sessions[id] = session
             val req = command("load").put("id", id).put("settings", entry.settings)
             val reply = bridge.call(req, src, 5000)
-            check(reply.getBoolean("ok"))
+            if (!reply.optBoolean("ok")) return fail(id, diagnostic("load", reply))
+            diagnostics.remove(id)
             store.write(entry.copy(enabled = true, error = false))
             consume(session, reply, "load")
             call(session, command("event").put("event", "app_start")) != null
         } catch (_: Throwable) {
-            fail(id)
-            false
+            fail(id, "load_failed")
         }
     }
 
@@ -174,12 +205,22 @@ object PluginHost {
 
     @JvmStatic fun lastDiagnostic(id: String): String = diagnostics[id].orEmpty()
 
-    @JvmStatic fun metadata(id: String): JSONObject? = store[id]?.meta
+    internal fun installed(id: String) = installed[id]
+    @JvmStatic fun metadata(id: String): JSONObject? = installed[id]?.meta
 
-    private fun fail(id: String, reason: String = "runtime_error") {
+    private fun diagnostic(op: String, reply: JSONObject): String {
+        val type = when (val value = reply.optString("error")) {
+            "ValueError", "TypeError", "ImportError", "ModuleNotFoundError", "AttributeError",
+            "KeyError", "RuntimeError", "SyntaxError", "TimeoutError", "MemoryError", "SystemExit" -> value
+            else -> "runtime_error"
+        }
+        return "$op / $type"
+    }
+
+    private fun fail(id: String, reason: String = "runtime_error"): Boolean {
         retire(id)?.bridge?.close()
         diagnostics[id] = "${reason.take(64)} @ ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}"
-        val entry = store[id] ?: return
+        val entry = store[id] ?: return false
         runCatching { store.write(entry.copy(enabled = false, error = true)) }
         publish()
         main.post {
@@ -188,9 +229,11 @@ object PluginHost {
                     R.string.RGPluginStopped, entry.meta.optString("name").take(60))).show()
             }
         }
+        return false
     }
 
-    internal fun toggle(id: String, enabled: Boolean): Boolean {
+    internal fun toggle(id: String, enabled: Boolean, expectedDigest: String? = null): Boolean {
+        if (expectedDigest != null && expectedDigest != store[id]?.digest) return false
         val entry = store[id]
         return try {
             when {
@@ -209,31 +252,35 @@ object PluginHost {
 
     internal fun remove(id: String): Boolean {
         if (store[id] == null) return false
-        stop(id)
-        store.delete(id)
-        publish()
-        return true
+        return whileStopped(id) {
+            store.delete(id)
+            diagnostics.remove(id)
+            true
+        }
     }
 
     internal fun reset(id: String): Boolean {
         val entry = store[id] ?: return RustPluginController.clearSettings(id)
-        stop(id)
-        val cleared = entry.copy(settings = JSONObject(), error = false)
-        store.write(cleared)
-        val result = !cleared.enabled || activate(cleared)
-        publish()
-        return result
+        return whileStopped(id) {
+            val cleared = entry.copy(settings = JSONObject(), error = false)
+            store.write(cleared)
+            diagnostics.remove(id)
+            !cleared.enabled || activate(cleared)
+        }
     }
 
     private fun call(session: Session, request: JSONObject, timeout: Long = 1500): JSONObject? {
         if (sessions[session.id] !== session) return null
         return try {
             val reply = session.bridge.call(request, null, timeout)
-            check(reply.getBoolean("ok"))
+            if (!reply.optBoolean("ok")) {
+                fail(session.id, diagnostic(request.getString("op"), reply))
+                return null
+            }
             consume(session, reply, request.getString("op"))
             reply
         } catch (_: Throwable) {
-            fail(session.id)
+            fail(session.id, request.getString("op") + "_failed")
             null
         }
     }
@@ -241,28 +288,33 @@ object PluginHost {
     private fun consume(session: Session, reply: JSONObject, op: String) {
         val id = session.id
         reply.optJSONObject("settings")?.let { state -> store[id]?.let { store.write(it.copy(settings = state)) } }
-        val hooks = reply.getJSONObject("hooks")
-        val menus = reply.getJSONArray("menus")
-        require(hooks.length() <= 64 && menus.length() <= 24)
-        val registered = hooks.keys().asSequence().map { name ->
-            val data = hooks.getJSONArray(name)
-            require(name.length in 1..100)
-            Route(id, session.token, name, data.getBoolean(0), data.getInt(1))
-        }.toList()
-        val items = (0 until menus.length()).map { i ->
-            val item = menus.getJSONObject(i)
-            fun field(key: String) = if (item.isNull(key)) "" else item.optString(key).take(180)
-            val key = item.getString("id")
-            require(key.length in 1..160)
-            require(item.isNull("condition") || item.getString("condition").length <= 180)
-            Menu(id, session.token, key, field("type"), field("text"), field("icon"), field("subtext"),
-                field("condition"), item.optInt("priority"), item.optBoolean("long"))
+        var changed = false
+        if (op == "load" || reply.has("hooks") || reply.has("menus")) {
+            val hooks = reply.getJSONObject("hooks")
+            val menus = reply.getJSONArray("menus")
+            require(hooks.length() <= 64 && menus.length() <= 24)
+            val registered = hooks.keys().asSequence().map { name ->
+                val data = hooks.getJSONArray(name)
+                require(name.length in 1..100)
+                Route(id, session.token, name, data.getBoolean(0), data.getInt(1))
+            }.toList()
+            val items = (0 until menus.length()).map { i ->
+                val item = menus.getJSONObject(i)
+                fun field(key: String) = if (item.isNull(key)) "" else item.optString(key).take(180)
+                val key = item.getString("id")
+                require(key.length in 1..160)
+                require(item.isNull("condition") || item.getString("condition").length <= 180)
+                Menu(id, session.token, key, field("type"), field("text"), field("icon"), field("subtext"),
+                    field("condition"), item.optInt("priority"), item.optBoolean("long"))
+            }
+            if (registered != session.hooks || items != session.menus) {
+                session.hooks = registered
+                session.menus = items
+                publish()
+                changed = true
+            }
         }
-        if (registered != session.hooks || items != session.menus) {
-            session.hooks = registered
-            session.menus = items
-            publish()
-        } else if (reply.optBoolean("reload") && op !in setOf("settings", "change", "click")) {
+        if (!changed && reply.optBoolean("reload") && op !in setOf("settings", "change", "click")) {
             notifyChanged()
         }
         val tasks = reply.optJSONArray("schedule")

@@ -35,20 +35,21 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.RG_Header_Tools)));
         items.add(SettingsHelper.asTextDetail(controlCenterRow, R.drawable.msg_customize,
                 getString(R.string.RG_ControlCenter_Title), getString(R.string.RG_ControlCenter_Desc))
                 .slug("rg_control_center"));
+        if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
+            items.add(UItem.asButton(proxyRow, R.drawable.shield_network_solar, getString(R.string.Proxy))
+                    .slug(DeeplinkHelper.DeepLinksRepo.CG_Proxy));
+        }
+        items.add(UItem.asShadow(null));
+        items.add(UItem.asHeader(getString(R.string.RG_Header_SystemDebug)));
         items.add(SettingsHelper.asTextDetail(diagnosticsRow, R.drawable.bug_solar,
                 getString(R.string.RG_Diagnostics_Title), getString(R.string.RG_Summary_DiagnosticsSub))
                 .slug("rg_diagnostics"));
         items.add(SettingsHelper.asTextDetail(experimentalRow, R.drawable.msg_settings,
                 getString(R.string.EP_Category_Experimental), getString(R.string.RG_Summary_ExperimentalSub))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental));
-        if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
-            items.add(UItem.asButton(proxyRow, R.drawable.shield_network_solar, getString(R.string.Proxy))
-                    .slug(DeeplinkHelper.DeepLinksRepo.CG_Proxy));
-        }
         items.add(UItem.asShadow(null));
     }
 

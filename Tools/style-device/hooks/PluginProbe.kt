@@ -59,7 +59,7 @@ object PluginProbe {
                     rich = parse_markdown('😀 *а _бв_ г*')
                     assert [(e.offset, e.length) for e in rich.entities] == [(3, 6), (5, 2)]
                     assert parse_text('😀 <b>Да</b>')['entities'][0].offset == 3
-                    assert self.enabled and not self.stop_event.is_set()
+                    assert self.enabled and not self.stop_event.is_set() and self.requirements == []
                     records = []
                     self.logger.add_handler(records.append)
                     self.log('тест')
@@ -67,7 +67,11 @@ object PluginProbe {
                     self.add_on_send_message_hook(priority=40)
                     self.add_menu_item(MenuItemData(MenuItemType.MAIN_MENU, 'Demo', self.menu))
                 def menu(self, ctx): pass
-                def create_settings(self): return [Switch('enabled', 'On', True)]
+                def changed(self, value):
+                    if not value: self.clear_menus()
+                def create_settings(self):
+                    assert self.initialized
+                    return [Switch('enabled', 'On', True, on_change=self.changed)]
                 def on_send_message_hook(self, account, params):
                     params.message = '✅ ' + params.message
                     return HookResult(strategy=HookStrategy.MODIFY_FINAL, params=params)
@@ -81,6 +85,12 @@ object PluginProbe {
             val page = checkNotNull(PluginHost.settings(OK, emptyList()))
             check(page.getJSONArray("rows").getJSONObject(0).getBoolean("value"))
             checkNotNull(PluginHost.settings(OK, emptyList(), "change", page.getInt("revision"), 0, false))
+            check(PluginHost.menus("main_menu").none { it.pluginId == OK })
+            val digest = checkNotNull(PluginHost.installed(OK)).digest
+            check(!PluginHost.toggle(OK, false, "stale"))
+            check(!PluginHost.reload(OK, "stale"))
+            check(PluginHost.reload(OK, digest))
+            check(PluginHost.menus("main_menu").count { it.pluginId == OK } == 1)
             check(PluginHost.toggle(OK, false))
             check(PluginHost.menus("main_menu").none { it.pluginId == OK })
             check(PluginHost.toggle(OK, true))

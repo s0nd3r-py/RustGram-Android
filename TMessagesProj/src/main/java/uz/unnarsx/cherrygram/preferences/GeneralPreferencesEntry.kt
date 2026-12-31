@@ -437,6 +437,10 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     override fun scrollToRow(slug: String, unknown: Runnable?) {
+        if (!expandedArchiveStoriesSection && (slug == "archiveStoriesUsers" || slug == "archiveStoriesChannels")) {
+            expandedArchiveStoriesSection = true
+            updateRows(false)
+        }
         super.scrollToRow(slug, unknown)
     }
 

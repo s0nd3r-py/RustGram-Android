@@ -74,10 +74,16 @@ def get_metadata(source):
                     key = target.id[2:-2]
                     if key in metadata:
                         raise ValueError('duplicate metadata')
-                    if isinstance(node.value, ast.Constant) and type(node.value.value) in (str, int, float):
+                    if key == 'requirements':
+                        elements = node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
+                        if len(elements) > 64 or not all(
+                            isinstance(elt, ast.Constant) and isinstance(elt.value, str) and elt.value.strip()
+                            for elt in elements
+                        ):
+                            raise ValueError('invalid requirements')
+                        metadata[key] = [elt.value.strip() for elt in elements]
+                    elif isinstance(node.value, ast.Constant) and type(node.value.value) in (str, int, float):
                         metadata[key] = str(node.value.value)
-                    elif isinstance(node.value, ast.List) and key == 'requirements':
-                        metadata[key] = ','.join(str(elt.value) for elt in node.value.elts if isinstance(elt, ast.Constant))
                     elif isinstance(node.value, ast.List) and key == 'category':
                         if len(node.value.elts) > 3 or not all(
                             isinstance(elt, ast.Constant) and isinstance(elt.value, str) and elt.value.strip()
@@ -92,6 +98,8 @@ def get_metadata(source):
     if not metadata.get('name', '').strip() or not any(isinstance(n, ast.ClassDef) for n in tree.body):
         raise ValueError('missing name or class')
     for key, value in metadata.items():
+        if key == 'requirements':
+            value = ','.join(value)
         if len(value) > (2048 if key == 'description' else 180) or any(c in value for c in '\x00\u202a\u202b\u202d\u202e\u2066\u2067\u2068\u2069'):
             raise ValueError('invalid label')
     if 'min_version' in metadata:

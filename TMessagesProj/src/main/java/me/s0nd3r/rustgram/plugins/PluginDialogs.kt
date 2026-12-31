@@ -1,5 +1,9 @@
 package me.s0nd3r.rustgram.plugins
 
+import me.s0nd3r.rustgram.core.RustPluginController
+import me.s0nd3r.rustgram.core.RustPluginInfo
+import me.s0nd3r.rustgram.core.RustPluginInstallSheet
+import org.telegram.messenger.LocaleController.formatString
 import android.text.InputFilter
 import android.text.InputType
 import android.widget.FrameLayout
@@ -18,6 +22,35 @@ internal object PluginDialogs {
     fun error(fragment: BaseFragment, message: Int = R.string.ErrorOccurred) {
         if (fragment.parentActivity != null && !fragment.isFinished) {
             BulletinFactory.of(fragment).createErrorBulletin(getString(message)).show()
+        }
+    }
+
+    fun confirmToggle(fragment: BaseFragment, info: RustPluginInfo, confirmed: (String?) -> Unit) {
+        if (RustPluginController.isBuiltIn(info.id)) {
+            confirmed(null)
+            return
+        }
+        val installed = PluginHost.installed(info.id) ?: return error(fragment)
+        if (info.enabled) {
+            confirmed(installed.digest)
+            return
+        }
+        val activity = fragment.parentActivity ?: return
+        val rp = fragment.resourceProvider
+        val risk = installed.meta.optString("risk", "low")
+        val risky = risk == "high" || risk == "incompatible"
+        val summary = RustPluginInstallSheet.formatMetadataSummary(installed.meta)
+        val dialog = AlertDialog.Builder(activity, rp)
+            .setTitle(getString(R.string.RGPluginEnable))
+            .setMessage(formatString(R.string.RGPluginEnableConfirm, info.name.take(80), summary))
+            .setNegativeButton(getString(R.string.Cancel), null)
+            .setPositiveButton(getString(if (risky) R.string.RGPluginEnableAnyway else R.string.RGPluginEnable)) { _, _ ->
+                if (!fragment.isFinished) confirmed(installed.digest)
+            }.create()
+        fragment.showDialog(dialog)
+        if (risky) {
+            (dialog.getButton(AlertDialog.BUTTON_POSITIVE) as? android.widget.TextView)
+                ?.setTextColor(Theme.getColor(Theme.key_text_RedBold, rp))
         }
     }
 

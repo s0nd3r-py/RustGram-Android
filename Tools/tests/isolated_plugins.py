@@ -106,6 +106,8 @@ class IsolationProtocol(unittest.TestCase):
         self.assertTrue(rpc('load', FIXTURE, id=key)['ok'])
         plugin = runtime._instance
         self.assertTrue(plugin.enabled)
+        self.assertTrue(plugin.initialized)
+        self.assertEqual(plugin.requirements, [])
         self.assertFalse(plugin.stop_event.is_set())
         records = []
         plugin.logger.add_handler(records.append)
@@ -114,9 +116,32 @@ class IsolationProtocol(unittest.TestCase):
         self.assertTrue(rpc('unload')['ok'])
         self.assertNotIn(key, log_utils._plugin_loggers)
         self.assertFalse(plugin.enabled)
+        self.assertFalse(plugin.initialized)
         self.assertTrue(plugin.stop_event.is_set())
         self.assertFalse(_current['callbacks'])
 
+
+    def test_route_changes(self):
+        import rustgram_dispatch as runtime
+        source = FIXTURE + b'\n__requirements__ = ["sample>=1,<3", "second"]\n'
+        requirements = ['sample>=1,<3', 'second']
+        self.assertEqual(rpc('inspect', source)['metadata']['requirements'], requirements)
+        self.assertFalse(rpc('inspect', FIXTURE + b'\n__requirements__ = [get_name()]\n')['ok'])
+        self.assertTrue(rpc('load', source, id='Test_Plugin-01')['ok'])
+        try:
+            plugin = runtime._instance
+            self.assertEqual(plugin.requirements, requirements)
+            self.assertNotIn('menus', rpc('event', event='app_pause'))
+            plugin.remove_menu_item('0')
+            plugin.remove_hook('messages_')
+            updated = rpc('event', event='app_resume')
+            self.assertEqual(updated['menus'], [])
+            self.assertNotIn('messages_', updated['hooks'])
+            self.assertNotIn('hooks', rpc('event', event='app_pause'))
+            plugin.clear_hooks()
+            self.assertEqual(rpc('event', event='app_resume')['hooks'], {})
+        finally:
+            self.assertTrue(rpc('unload')['ok'])
 
     def test_inspect(self):
         for source in (FIXTURE, b'\xef\xbb\xbf' + FIXTURE + b'\nraise RuntimeError("never execute")\n'):

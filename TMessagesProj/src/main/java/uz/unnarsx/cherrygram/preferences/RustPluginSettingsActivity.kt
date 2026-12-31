@@ -138,6 +138,7 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
         if (path.isEmpty()) {
             if (rows.length() > 0) items.add(UItem.asShadow(null))
             if (!builtIn) {
+                if (plugin.enabled) items.add(UItem.asButton(5, getString(R.string.RGPluginReload)))
                 items.add(UItem.asHeader(getString(R.string.RGPluginDiagnostics)))
                 items.add(UItem.asButton(4, getString(R.string.RGPluginAnalysis)))
                 val diag = PluginHost.lastDiagnostic(plugin.id).ifBlank { getString(R.string.RGPluginNoDiagnostics) }
@@ -167,27 +168,15 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
         if (path.isEmpty()) when (item.id) {
             1 -> {
                 val info = plugin
-                if (!info.enabled && !builtIn) {
-                    val context = parentActivity ?: return
-                    val meta = PluginHost.metadata(info.id) ?: JSONObject().put("id", info.id)
-                    val risk = meta.optString("risk", "low")
-                    val risky = risk == "high" || risk == "incompatible"
-                    val summary = me.s0nd3r.rustgram.core.RustPluginInstallSheet.formatMetadataSummary(meta)
-                    val dialog = AlertDialog.Builder(context, resourceProvider)
-                        .setTitle(getString(R.string.RGPluginEnable))
-                        .setMessage(formatString(R.string.RGPluginEnableConfirm, info.name.take(80), summary))
-                        .setNegativeButton(getString(R.string.Cancel), null)
-                        .setPositiveButton(getString(if (risky) R.string.RGPluginEnableAnyway else R.string.RGPluginEnable)) { _, _ ->
-                            manage { PluginHost.toggle(info.id, true) }
-                        }.create()
-                    showDialog(dialog)
-                    if (risky) {
-                        (dialog.getButton(AlertDialog.BUTTON_POSITIVE) as? android.widget.TextView)
-                            ?.setTextColor(org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_text_RedBold, resourceProvider))
-                    }
-                } else {
-                    manage { PluginHost.toggle(info.id, !info.enabled) }
+                PluginDialogs.confirmToggle(this, info) { digest ->
+                    manage { PluginHost.toggle(info.id, !info.enabled, digest) }
                 }
+                return
+            }
+            5 -> {
+                val id = plugin.id
+                val digest = PluginHost.installed(id)?.digest ?: return
+                manage { PluginHost.reload(id, digest) }
                 return
             }
             4 -> {

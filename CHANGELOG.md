@@ -6,6 +6,27 @@ is not a claim that a binary has already been published or tested on a device.
 
 ## [Unreleased]
 
+### RustGram 0.2.8 — Notifications, upstream 11.8.0 fixes & media hardening — 2026-12-31
+
+- **Push notifications & FCM reliability**:
+  - Replaced shared static `CountDownLatch` in `PushListenerController` with a per-call latch bounded to 8 seconds off the main/stage threads.
+  - Parsed 64-bit string `user_id` values with `Long.parseLong` (guarded against `NumberFormatException`) instead of truncating via `Utilities.parseInt`.
+  - Fixed inverted `unregistedPush()` guard in `MessagesController` (`!TextUtils.isEmpty(SharedConfig.pushString)`).
+  - Hardened `registerForPush` with generation checks, current `pushType`/`pushString` validation, `SharedConfig` persistence, exponential FCM token retry backoff, and non-permanent caching of transient Google Play Services failures.
+  - Validated 256-byte `pushAuthKey` (and 8-byte `pushAuthKeyId`) in `SharedConfig`, `MessagesController`, and `PushListenerController`; malformed/corrupt persisted keys are cleared and regenerated.
+  - Aligned `pushService`/`pushConnection` preferences across `ApplicationLoader`, `NotificationsService`, `ConnectionsManager`, and `NotificationsSettingsActivity` (`getNotificationsSettings(currentAccount)` and `keepAliveService` fallback).
+  - Fixed background notification suppression (`isChatVisible` checks `mainInterfacePaused` and `openedTopicId`) and prevented forum topic mute overrides from poisoning the whole-dialog cache.
+  - Removed tokens, auth keys, raw payloads, and dialog/topic IDs from logs; added non-secret diagnostic status logs guarded by `BuildVars.LOGS_ENABLED`.
+- **Upstream sync (CherryGram 11.8.0 & Telegram Android 13.5.0 audit)**:
+  - Verified bases: `TelegramMessenger/Telegram-Android` `13.4.6` (`4a0740dc`) → latest `13.5.0` (`6121048f`); `arsLan4k1390/Cherrygram` `11.7.0` (`254241cf`) → latest `11.8.0` (`04f3fb59`).
+  - Ported compatible non-visual fixes: `ItemOptions` only hides status bar when `blur` is enabled, `NativeLoader` records zip extraction/load errors, `VideoEditedInfo.canAutoPlaySourceVideo()` respects `cropState == null`.
+  - Updated `com.google.zxing:core` from `3.5.4` to `3.6.0` (matching Telegram Android `13.5.0`); retained pinned AGP `8.13.2`, `miuix-android:0.8.7`, `material-color-utilities:4.1.1`, `okhttp:5.4.0`, and `rhino:1.7.15` for `compileSdk 36` / `minSdk 24` compatibility.
+  - Excluded CherryGram monetization (`donates/*`, `MessageMenuPro*`, Boosty), proprietary `vmprotect.cmake`, and visual layout changes to preserve RustGram's UI.
+- **Media, Rust core & stability**:
+  - Added bounded (16 MiB) streaming widget inflation (`inflate_widget_bytes`) and streaming `decompress_tgs_file` in `rustgram-core/src/media.rs` (tightening plain-JSON `File::take` by 1 byte so at most `MAX` additional bytes are read after the leading `{`), with bounded fallbacks in `ImageLoader` and `WidgetMedia`.
+  - Added null/bounds guards in `MediaActionDrawable` and `LoginActivity`.
+  - Updated plugin confirmation/reload flow, settings search, and localization (EN/RU/UK).
+
 ### Synchronization, Python startup and selected icons — 2026-12-12
 
 - Preserve queued/failed sends, edits awaiting acknowledgement, media and random

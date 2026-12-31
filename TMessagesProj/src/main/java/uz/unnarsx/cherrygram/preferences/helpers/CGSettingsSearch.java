@@ -32,10 +32,13 @@ import org.telegram.ui.Components.UItem;
 import org.telegram.ui.ProfileActivity.SearchAdapter.SearchResult;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 
 import uz.unnarsx.cherrygram.camera.CameraXUtils;
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper.DeepLinksRepo;
 
@@ -43,13 +46,40 @@ public class CGSettingsSearch {
 
     private final BaseFragment fragment;
 
-    private final ArrayList<SearchResult> index = new ArrayList<>();
+    private final ArrayList<Entry> index = new ArrayList<>();
     private final ArrayList<SearchResult> results = new ArrayList<>();
     private final ArrayList<CharSequence> names = new ArrayList<>();
     private final ArrayList<CharSequence> descriptions = new ArrayList<>();
-    private final HashMap<SearchResult, String> keywords = new HashMap<>();
+    private static final class Entry {
+        final SearchResult result;
+        final String title;
+        final String path;
+        final String keywords;
+        final String extra;
 
-    private boolean searchWas;
+        Entry(SearchResult result, String keywords) {
+            this.result = result;
+            this.keywords = keywords;
+            title = normalize(result.searchTitle);
+            path = result.path == null ? "" : normalize(TextUtils.join(" ", result.path));
+            extra = keywords == null ? "" : normalize(keywords);
+        }
+    }
+
+    private static String normalize(String text) {
+        StringBuilder out = new StringBuilder(text.length() + 1).append(' ');
+        for (int i = 0; i < text.length();) {
+            int codePoint = text.codePointAt(i);
+            if (Character.isLetterOrDigit(codePoint)) {
+                out.appendCodePoint(Character.toLowerCase(codePoint));
+            } else {
+                out.append(' ');
+                if (Character.isSupplementaryCodePoint(codePoint)) out.append(' ');
+            }
+            i += Character.charCount(codePoint);
+        }
+        return out.toString();
+    }
 
     private String screenKey;
     private String screenTitle;
@@ -60,7 +90,7 @@ public class CGSettingsSearch {
 
         screen(DeepLinksRepo.CG_General, R.string.AP_Header_General, R.drawable.settings_filled_solar);
         row("navigation", R.string.EP_NavigationAnimation, R.string.LiteMode);
-        row("actionbarCrossfade", R.string.EP_NavigationAnimationCrossfading, R.string.LiteMode);
+        if (CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_SPRING) row("actionbarCrossfade", R.string.EP_NavigationAnimationCrossfading, R.string.LiteMode);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) row("predictiveBack", R.string.CG_PredictiveBackAnimation, R.string.LiteMode);
         row("silenceNonContacts", R.string.CP_SilenceNonContacts, R.string.SettingsNotifications);
         row("oldNotifIcon", R.string.AP_Old_Notification_Icon, R.string.SettingsNotifications);
@@ -95,7 +125,9 @@ public class CGSettingsSearch {
         row("emojiPack", R.string.RG_EmojiPack, R.string.RG_Header_FontsAndEmoji);
         row("importEmoji", R.string.RG_ImportEmoji, R.string.RG_Header_FontsAndEmoji);
         row("animatedWallpaper", R.string.RG_VideoWallpaper, R.string.RG_Header_Wallpapers);
-        row("editAnimatedWallpaper", R.string.RG_WallpaperFraming, R.string.RG_Header_Wallpapers);
+        if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
+            row("editAnimatedWallpaper", R.string.RG_WallpaperFraming, R.string.RG_Header_Wallpapers);
+        }
         row("customBackground", R.string.CP_CustomWallpapers, R.string.RG_Header_Wallpapers);
         row("centerTitle", R.string.AP_CenterTitle, R.string.RG_InterfaceTweaks);
         row("hideSearchBar", R.string.AP_HideSearchBar, R.string.RG_InterfaceTweaks);
@@ -104,14 +136,12 @@ public class CGSettingsSearch {
         row("motionBlur", R.string.RG_MotionBlur, R.string.RG_InterfaceTweaks);
         row("switchColor", R.string.RG_SwitchColor, R.string.RG_InterfaceTweaks);
         row("dividers", R.string.AP_DisableDividers, R.string.RG_InterfaceTweaks);
-        row("pixelPetsPicker", R.string.RG_Pets_Title, R.string.RG_ClawdPet_Header);
-        row("pixelPetsSettings", R.string.RG_Pets_Settings, R.string.RG_ClawdPet_Header);
         row("glareEffects", R.string.CP_StrokeOnViews, R.string.AP_Header_Appearance);
         row("glareEffectsType", R.string.AP_StrokeOnViews_Type, R.string.CP_StrokeOnViews);
 
-        screen("rg_pixel_pets_settings", R.string.RG_Pets_Settings, R.drawable.msg_openprofile);
+        screen("rg_pixel_pets_settings", R.string.RG_Pets_Settings, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Header));
         row("petsEnabled", R.string.RG_Pets_Enable, R.string.RG_Pets_Section_General);
-        row("pixelPetsPicker", R.string.RG_Pets_Title, R.string.RG_Pets_Section_General);
+        row("pixelPetsPicker", R.string.RG_Pets_Title, R.string.RG_Pets_Section_General, R.string.RG_Pets_PickPet);
         row("petsShowProfile", R.string.RG_Pets_ShowProfile, R.string.RG_Pets_Section_General);
         row("petsShowChats", R.string.RG_Pets_ShowChats, R.string.RG_Pets_Section_General);
         row("petsShowDialogs", R.string.RG_Pets_ShowDialogs, R.string.RG_Pets_Section_General);
@@ -170,11 +200,14 @@ public class CGSettingsSearch {
         screen(DeepLinksRepo.CG_Chats, R.string.FilterChats, R.drawable.settings_chats_filled_solar);
         row("header", R.string.AP_Header, R.string.RG_Header_ChatAppearance);
         row("centerTitle", R.string.AP_CenterTitle, R.string.RG_Header_ChatAppearance);
-        row("adaptiveWidth", R.string.AP_CenterTitle_AdaptiveWidth, R.string.RG_Header_ChatAppearance);
+        if (CherrygramChatsConfig.INSTANCE.getCenterChatTitle()) {
+            row("adaptiveWidth", R.string.AP_CenterTitle_AdaptiveWidth, R.string.RG_Header_ChatAppearance);
+        }
         row("unreadBadge", R.string.CP_UnreadBadgeOnBackButton, R.string.RG_Header_ChatAppearance);
-        row("unreadBadgeIOS", R.string.CP_UnreadBadgeOnBackButton_IOS, R.string.RG_Header_ChatAppearance);
+        if (CherrygramChatsConfig.INSTANCE.getCenterChatTitle() && CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton()) {
+            row("unreadBadgeIOS", R.string.CP_UnreadBadgeOnBackButton_IOS, R.string.RG_Header_ChatAppearance);
+        }
         row("chatMenuShortcuts", R.string.CP_ChatMenuShortcuts, R.string.RG_Header_ChatTools);
-        row("rg_chat_effects", R.string.RG_ChatEffects, R.string.FilterChats, R.string.RG_Summary_ChatEffectsSub);
         row("bottomBar", R.string.CP_BottomBar, R.string.RG_Header_ChatAppearance);
         row("iosInputField", R.string.CP_iOSMessageInputField, R.string.RG_Header_ChatAppearance);
         row("hideSendAs", R.string.CP_HideSendAsChannel, R.string.RG_Header_ChatAppearance);
@@ -192,7 +225,9 @@ public class CGSettingsSearch {
         row("replaceEditedIcon", R.string.RG_ReplaceEditedWithIcon, R.string.RG_Header_ChatActions);
         row("hideKeyboard", R.string.CP_HideKbdOnScroll, null);
         row("multiMic", R.string.CP_RecordMultiMic, R.string.CP_Header_Record);
-        row("recordInStereo", R.string.CP_RecordInStereo, R.string.CP_Header_Record);
+        if (CherrygramChatsConfig.INSTANCE.getRecordMultiMic()) {
+            row("recordInStereo", R.string.CP_RecordInStereo, R.string.CP_Header_Record);
+        }
         row("muteSystemSounds", R.string.CP_MuteSystemSounds, R.string.CP_Header_Record);
         row("voiceAutoPlay", R.string.CP_VoiceMessagesAutoPlay, R.string.CP_Header_Record);
         row("playVideoOnVolumeClick", R.string.CP_PlayVideo, null);
@@ -247,7 +282,9 @@ public class CGSettingsSearch {
         row("modelName", R.string.CP_GeminiAI_Model, null);
         row("systemPrompt", R.string.CP_GeminiAI_System_Prompt, null);
         row("temperature", R.string.CP_GeminiAI_Temperature, null);
-        row("proxyAddress", R.string.Proxy, null);
+        if (CherrygramMessagesConfig.INSTANCE.getGeminiProxyMode() == CherrygramMessagesConfig.GEMINI_PROXY_CUSTOM) {
+            row("proxyAddress", R.string.Proxy, null);
+        }
         row("baseUrl", R.string.CP_GeminiAI_Base_URL, null);
 
         screen(DeepLinksRepo.CG_Camera, R.string.CP_Category_Camera, R.drawable.settings_camera_filled_solar);
@@ -284,13 +321,17 @@ public class CGSettingsSearch {
         screen(DeepLinksRepo.CG_Privacy, R.string.SettingsPrivacySecurity, R.drawable.settings_privacy_solar_filled);
         row("hideArchivedStories", R.string.RG_CompactHideArchivedStories, R.string.RG_Header_ArchiveAndStories);
         row("hideArchive", R.string.SP_HideArchive, R.string.RG_Header_ArchiveAndStories);
-        row("passcodeLock", R.string.Passcode, R.string.Passcode);
-        row("lockChats", R.string.RG_CompactLockChats, R.string.Passcode);
-        row("lockSecretChats", R.string.RG_CompactLockSecret, R.string.Passcode);
-        row("lockArchivedChats", R.string.RG_CompactLockArchive, R.string.Passcode);
-        row("lockedChats", R.string.SP_LockedChats, R.string.Passcode);
-        row("askPasscodeToDelete", R.string.SP_AskPinBeforeDelete, R.string.Passcode);
-        row("useSystemPin", R.string.SP_AllowUseSystemPasscode, R.string.Passcode);
+        if (fragment.getChatsPasswordHelper().checkBiometricAvailable()) {
+            row("passcodeLock", R.string.Passcode, R.string.Passcode);
+            row("lockChats", R.string.RG_CompactLockChats, R.string.Passcode);
+            row("lockSecretChats", R.string.RG_CompactLockSecret, R.string.Passcode);
+            row("lockArchivedChats", R.string.RG_CompactLockArchive, R.string.Passcode);
+            if (CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat()) {
+                row("lockedChats", R.string.SP_LockedChats, R.string.Passcode);
+            }
+            row("askPasscodeToDelete", R.string.SP_AskPinBeforeDelete, R.string.Passcode);
+            row("useSystemPin", R.string.SP_AllowUseSystemPasscode, R.string.Passcode);
+        }
         row("testFingerprint", R.string.SP_TestFingerprint, R.string.Passcode);
         row("ghostMode", R.string.RG_GhostMode, R.string.RG_GhostAndVault_Header);
         row("ghostDontRead", R.string.RG_GhostDontRead, R.string.RG_GhostAndVault_Header);
@@ -345,7 +386,7 @@ public class CGSettingsSearch {
         screen("rg_plugins", R.string.RG_Plugins_Title, R.drawable.menu_feature_code);
         screen("rg_plugin_catalog", R.string.RGPluginCatalog, R.drawable.menu_feature_code);
         screen("rg_bot_studio", R.string.RG_BotStudio_Title, R.drawable.msg_bot);
-        screen("rg_chat_effects", R.string.RG_ChatEffects, R.drawable.msg_premium_liststar);
+        screen("rg_chat_effects", R.string.RG_ChatEffects, R.drawable.msg_premium_liststar, getString(R.string.RG_Summary_ChatEffectsSub));
         row("localPremium", R.string.RG_LocalPremium, null);
         row("localStatus", R.string.RG_LocalStatus, null);
         row("hideAds", R.string.RG_HideAdsChannels, null);
@@ -358,7 +399,14 @@ public class CGSettingsSearch {
         row("displayName", R.string.RG_CosmeticsName, R.string.RG_CosmeticsStyle);
         row("bannerParticles", R.string.RG_CosmeticsParticles, R.string.RG_CosmeticsStyle);
         row("bannerMode", R.string.RG_Banner_Mode, R.string.RG_Banner_Header);
-        row("customizeLayout", R.string.RG_Banner_CustomizeLayout, R.string.RG_Banner_Header);
+        long uid = fragment.getUserConfig().getClientUserId();
+        if (uid > 0) {
+            CherrygramAppearanceConfig.OwnerPreferences owner = CherrygramAppearanceConfig.INSTANCE.forOwnerUid(uid);
+            if (owner.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                    && !TextUtils.isEmpty(owner.getBannerLocalCachePath())) {
+                row("customizeLayout", R.string.RG_Banner_CustomizeLayout, R.string.RG_Banner_Header);
+            }
+        }
         row("showOtherBanners", R.string.RG_Banner_ShowOthers, R.string.RG_Banner_Header);
         row("sharePresence", R.string.RG_Presence_Share, R.string.RG_Presence_Header);
         row("shareVoice", R.string.RG_Presence_ShareVoice, R.string.RG_Presence_Header);
@@ -370,10 +418,14 @@ public class CGSettingsSearch {
     }
 
     private void screen(String key, int titleRes, int icon) {
+        screen(key, titleRes, icon, null);
+    }
+
+    private void screen(String key, int titleRes, int icon, String keywords) {
         screenKey = key;
         screenTitle = getString(titleRes);
         screenIcon = icon;
-        add(screenTitle, null, icon, null);
+        add(screenTitle, null, icon, null, keywords);
     }
 
     private void row(String slug, Object title, Object header) {
@@ -386,13 +438,11 @@ public class CGSettingsSearch {
         if (TextUtils.equals(headerText, titleText) || TextUtils.equals(headerText, screenTitle)) {
             headerText = null;
         }
-        add(titleText, headerText, screenIcon, slug);
-        if (keywords != null) {
-            this.keywords.put(index.get(index.size() - 1), keywords instanceof Integer ? getString((Integer) keywords) : (String) keywords);
-        }
+        String keywordsText = keywords instanceof Integer ? getString((Integer) keywords) : (String) keywords;
+        add(titleText, headerText, screenIcon, slug, keywordsText);
     }
 
-    private void add(String title, String header, int icon, String row) {
+    private void add(String title, String header, int icon, String row, String keywords) {
         final String key = screenKey;
         final String path = "/cgSettings/" + key + (row != null ? "?r=" + row : "");
         final Runnable open = () -> DeeplinkHelper.processDeepLink(Uri.parse("https://t.me" + path), f -> {}, () -> {}, null);
@@ -407,77 +457,65 @@ public class CGSettingsSearch {
             result = new SearchResult(guid, title, null, screenTitle, header, icon, open);
         }
         result.withLink("https://" + fragment.getMessagesController().linkPrefix + path);
-        index.add(result);
+        index.add(new Entry(result, keywords));
     }
 
     public void search(String text) {
         results.clear();
         names.clear();
         descriptions.clear();
-        searchWas = !TextUtils.isEmpty(text);
-        if (!searchWas) {
-            return;
-        }
+        String normalized = normalize(text).trim();
+        if (normalized.isEmpty()) return;
 
-        final String[] searchArgs = text.toLowerCase().split(" ");
-        final String[] translitArgs = new String[searchArgs.length];
-        for (int a = 0; a < searchArgs.length; a++) {
-            translitArgs[a] = LocaleController.getInstance().getTranslitString(searchArgs[a]);
-            if (translitArgs[a].equals(searchArgs[a])) {
-                translitArgs[a] = null;
+        String[] terms = normalized.split(" +");
+        String[] alternatives = new String[terms.length];
+        for (int i = 0; i < terms.length; i++) {
+            String translit = LocaleController.getInstance().getTranslitString(terms[i]);
+            if (!TextUtils.isEmpty(translit) && !translit.equals(terms[i])) {
+                alternatives[i] = " " + translit;
             }
+            terms[i] = " " + terms[i];
         }
 
-        for (SearchResult result : index) {
-            final String title = " " + result.searchTitle.toLowerCase().replaceAll("[^\\p{L}\\p{N}]", " ");
-            final String path = result.path == null ? "" : " " + String.join(" ", result.path).toLowerCase().replaceAll("[^\\p{L}\\p{N}]", " ");
-            final String keywordsText = keywords.get(result);
-            final String extra = keywordsText == null ? "" : " " + keywordsText.toLowerCase().replaceAll("[^\\p{L}\\p{N}]", " ");
-            final SpannableStringBuilder stringBuilder = new SpannableStringBuilder(result.searchTitle);
+        int color = fragment.getThemedColor(Theme.key_windowBackgroundWhiteBlueText4);
+        entries:
+        for (Entry entry : index) {
+            SpannableStringBuilder name = null;
             SpannableStringBuilder description = null;
-            boolean matched = false;
-            for (int i = 0; i < searchArgs.length; i++) {
-                if (searchArgs[i].isEmpty()) {
+            for (int i = 0; i < terms.length; i++) {
+                String term = terms[i];
+                String alternative = alternatives[i];
+                int found = entry.title.indexOf(term);
+                if (found < 0 && alternative != null) {
+                    term = alternative;
+                    found = entry.title.indexOf(term);
+                }
+                if (found >= 0) {
+                    if (name == null) name = new SpannableStringBuilder(entry.result.searchTitle);
+                    name.setSpan(new ForegroundColorSpan(color), found, found + term.length() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     continue;
                 }
-                String searchString = searchArgs[i];
-                int found = title.indexOf(" " + searchString);
-                boolean inPath = false;
-                if (found < 0 && translitArgs[i] != null) {
-                    searchString = translitArgs[i];
-                    found = title.indexOf(" " + searchString);
+                term = terms[i];
+                if (entry.path.contains(term) || alternative != null && entry.path.contains(alternative)) continue;
+                if (entry.keywords == null) continue entries;
+                found = entry.extra.indexOf(term);
+                if (found < 0 && alternative != null) {
+                    term = alternative;
+                    found = entry.extra.indexOf(term);
                 }
-                if (found < 0) {
-                    inPath = path.contains(" " + searchArgs[i]) || translitArgs[i] != null && path.contains(" " + translitArgs[i]);
-                    if (!inPath) {
-                        String keyword = searchArgs[i];
-                        int foundInKeywords = extra.indexOf(" " + keyword);
-                        if (foundInKeywords < 0 && translitArgs[i] != null) {
-                            keyword = translitArgs[i];
-                            foundInKeywords = extra.indexOf(" " + keyword);
-                        }
-                        if (foundInKeywords < 0) {
-                            matched = false;
-                            break;
-                        }
-                        if (description == null) description = new SpannableStringBuilder(keywordsText);
-                        description.setSpan(new ForegroundColorSpan(fragment.getThemedColor(Theme.key_windowBackgroundWhiteBlueText4)), foundInKeywords, foundInKeywords + keyword.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    }
-                } else {
-                    stringBuilder.setSpan(new ForegroundColorSpan(fragment.getThemedColor(Theme.key_windowBackgroundWhiteBlueText4)), found, found + searchString.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-                matched = true;
+                if (found < 0) continue entries;
+                if (description == null) description = new SpannableStringBuilder(entry.keywords);
+                description.setSpan(new ForegroundColorSpan(color), found, found + term.length() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            if (matched) {
-                results.add(result);
-                names.add(stringBuilder);
-                descriptions.add(description);
-            }
+            results.add(entry.result);
+            names.add(name == null ? entry.result.searchTitle : name);
+            descriptions.add(description);
         }
     }
 
     public void fillItems(ArrayList<UItem> items) {
-        if (!searchWas || results.isEmpty()) {
+        if (results.isEmpty()) {
+            items.add(UItem.asShadow(getString(R.string.NoResult)));
             return;
         }
         for (int i = 0; i < results.size(); i++) {
