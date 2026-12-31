@@ -543,7 +543,18 @@ public class SharedConfig {
             proxyRotationTimeout = preferences.getInt("proxyRotationTimeout", ProxyRotationController.DEFAULT_TIMEOUT_INDEX);
             String authKeyString = preferences.getString("pushAuthKey", null);
             if (!TextUtils.isEmpty(authKeyString)) {
-                pushAuthKey = Base64.decode(authKeyString, Base64.DEFAULT);
+                try {
+                    byte[] decoded = Base64.decode(authKeyString, Base64.DEFAULT);
+                    if (decoded.length == 256) {
+                        pushAuthKey = decoded;
+                    } else {
+                        pushAuthKey = null;
+                        pushAuthKeyId = null;
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    pushAuthKey = null;
+                    pushAuthKeyId = null;
+                }
             }
 
             if (passcodeHash.length() > 0 && lastPauseTime == 0) {

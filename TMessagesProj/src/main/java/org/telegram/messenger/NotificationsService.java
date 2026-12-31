@@ -70,8 +70,15 @@ public class NotificationsService extends Service {
 
     public void onDestroy() {
         super.onDestroy();
-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
-        if (preferences.getBoolean("pushService", true)) {
+        SharedPreferences preferences = MessagesController.getNotificationsSettings(UserConfig.selectedAccount);
+        boolean enabled;
+        if (preferences != null && preferences.contains("pushService")) {
+            enabled = preferences.getBoolean("pushService", true);
+        } else {
+            SharedPreferences mainPreferences = MessagesController.getMainSettings(UserConfig.selectedAccount);
+            enabled = mainPreferences != null && mainPreferences.getBoolean("keepAliveService", false);
+        }
+        if (enabled) {
             Intent intent = new Intent("org.telegram.start");
             intent.setPackage(getPackageName());
             sendBroadcast(intent);
