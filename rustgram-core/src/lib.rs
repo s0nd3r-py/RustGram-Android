@@ -631,6 +631,11 @@ pub fn get_file_transfer_progress(account: i32, file_id: i64) -> Option<FileTran
 }
 
 #[uniffi::export]
+pub fn inflate_widget_bytes(compressed: Vec<u8>) -> RustResult<Vec<u8>> {
+    media::inflate_widget(&compressed)
+}
+
+#[uniffi::export]
 pub fn decompress_tgs_sticker_bytes(compressed: Vec<u8>) -> RustResult<Vec<u8>> {
     decompress_tgs_bytes(&compressed)
 }

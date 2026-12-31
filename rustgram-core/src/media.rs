@@ -1,11 +1,51 @@
 use crate::error::{RustGramError, RustResult};
 use crate::runtime::rayon_pool;
-use flate2::read::GzDecoder;
+use flate2::read::{GzDecoder, MultiGzDecoder};
+use flate2::{Decompress, FlushDecompress, Status};
 use rayon::prelude::*;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read};
 
 const MAX_TGS_UNCOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+const MAX_WIDGET_BYTES: usize = 16 * 1024 * 1024;
+
+pub fn inflate_widget(payload: &[u8]) -> RustResult<Vec<u8>> {
+    let invalid = || RustGramError::Protocol {
+        reason: "Invalid or oversized widget payload".into(),
+    };
+    if payload.is_empty() || payload.len() > MAX_WIDGET_BYTES {
+        return Err(invalid());
+    }
+    let mut out = Vec::with_capacity(payload.len().min(65536));
+    if payload.starts_with(&[0x1f, 0x8b]) {
+        MultiGzDecoder::new(payload)
+            .take((MAX_WIDGET_BYTES + 1) as u64)
+            .read_to_end(&mut out)?;
+        if out.len() > MAX_WIDGET_BYTES {
+            return Err(invalid());
+        }
+        return Ok(out);
+    }
+    let mut stream = Decompress::new(true);
+    let mut buffer = [0u8; 8192];
+    loop {
+        let offset = stream.total_in() as usize;
+        let status = stream
+            .decompress(&payload[offset..], &mut buffer, FlushDecompress::None)
+            .map_err(|_| invalid())?;
+        let written = stream.total_out() as usize - out.len();
+        if written > MAX_WIDGET_BYTES - out.len() {
+            return Err(invalid());
+        }
+        out.extend_from_slice(&buffer[..written]);
+        if status == Status::StreamEnd {
+            return Ok(out);
+        }
+        if written == 0 && stream.total_in() as usize == offset {
+            return Err(invalid());
+        }
+    }
+}
 
 // Keep this byte-for-byte compatible with Bitmaps.header. In particular, SOF0
 // starts at 158 and its height/width low bytes are at 164/166.
@@ -61,11 +101,42 @@ pub fn decompress_tgs_bytes(compressed: &[u8]) -> RustResult<Vec<u8>> {
         });
     }
     if compressed.first() == Some(&b'{') {
+        if compressed.len() > MAX_TGS_UNCOMPRESSED_BYTES {
+            return Err(RustGramError::Protocol {
+                reason: "TGS payload exceeds maximum uncompressed size".to_string(),
+            });
+        }
         return Ok(compressed.to_vec());
     }
-    let decoder = GzDecoder::new(compressed);
+    decompress_tgs_gzip(Cursor::new(compressed), compressed.len())
+}
+
+pub fn decompress_tgs_file(path: &str) -> RustResult<Vec<u8>> {
+    let pool = rayon_pool()?;
+    pool.install(|| {
+        let mut f = File::open(path)?;
+        let mut first = [0u8; 1];
+        f.read_exact(&mut first)?;
+        if first[0] == b'{' {
+            let mut out = Vec::with_capacity(MAX_TGS_UNCOMPRESSED_BYTES.min(4096));
+            out.push(first[0]);
+            let mut limited = f.take(MAX_TGS_UNCOMPRESSED_BYTES as u64);
+            limited.read_to_end(&mut out)?;
+            if out.len() > MAX_TGS_UNCOMPRESSED_BYTES {
+                return Err(RustGramError::Protocol {
+                    reason: "TGS payload exceeds maximum uncompressed size".to_string(),
+                });
+            }
+            return Ok(out);
+        }
+        decompress_tgs_gzip(Cursor::new(first).chain(f), 4096)
+    })
+}
+
+fn decompress_tgs_gzip<R: Read>(reader: R, initial_capacity: usize) -> RustResult<Vec<u8>> {
+    let decoder = GzDecoder::new(reader);
     let mut limited = decoder.take((MAX_TGS_UNCOMPRESSED_BYTES + 1) as u64);
-    let mut out = Vec::with_capacity(compressed.len().saturating_mul(4));
+    let mut out = Vec::with_capacity(initial_capacity.min(MAX_TGS_UNCOMPRESSED_BYTES + 1));
     limited.read_to_end(&mut out)?;
     if out.len() > MAX_TGS_UNCOMPRESSED_BYTES {
         return Err(RustGramError::Protocol {
@@ -73,16 +144,6 @@ pub fn decompress_tgs_bytes(compressed: &[u8]) -> RustResult<Vec<u8>> {
         });
     }
     Ok(out)
-}
-
-pub fn decompress_tgs_file(path: &str) -> RustResult<Vec<u8>> {
-    let pool = rayon_pool()?;
-    pool.install(|| {
-        let mut f = File::open(path)?;
-        let mut raw = Vec::new();
-        f.read_to_end(&mut raw)?;
-        decompress_tgs_bytes(&raw)
-    })
 }
 
 pub fn decompress_tgs_batch(items: Vec<Vec<u8>>) -> RustResult<Vec<Vec<u8>>> {
@@ -186,5 +247,78 @@ mod tests {
         ] {
             assert!(decode_stripped_thumb_jpeg(stripped).is_err(), "{stripped:?}");
         }
+    }
+
+    #[test]
+    fn widget_streams_require_complete_data() {
+        use flate2::write::{GzEncoder, ZlibEncoder};
+        use flate2::Compression;
+        use std::io::Write;
+        let data = "Привет 🧩".repeat(2048);
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::fast());
+        gzip.write_all(data.as_bytes()).unwrap();
+        zlib.write_all(data.as_bytes()).unwrap();
+        for mut payload in [gzip.finish().unwrap(), zlib.finish().unwrap()] {
+            assert_eq!(inflate_widget(&payload).unwrap(), data.as_bytes());
+            payload.pop();
+            assert!(inflate_widget(&payload).is_err());
+        }
+        assert!(inflate_widget(b"invalid").is_err());
+        assert!(inflate_widget(b"").is_err());
+    }
+
+    #[test]
+    fn widget_limit_is_inclusive() {
+        use flate2::write::ZlibEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+        for size in [MAX_WIDGET_BYTES, MAX_WIDGET_BYTES + 1] {
+            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+            encoder.write_all(&vec![0; size]).unwrap();
+            let decoded = inflate_widget(&encoder.finish().unwrap());
+            assert_eq!(decoded.ok().map(|v| v.len()), (size == MAX_WIDGET_BYTES).then_some(size));
+        }
+    }
+
+    #[test]
+    fn tgs_file_handles_raw_gzip_and_invalid_input() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("rustgram-{}-media.tgs", std::process::id()));
+        let name = path.to_str().unwrap();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(b"{}").unwrap();
+        for bytes in [b"{}".to_vec(), encoder.finish().unwrap()] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(decompress_tgs_file(name).unwrap(), b"{}");
+        }
+        for bytes in [vec![], vec![0x1f, 0x8b], vec![b'{'; MAX_TGS_UNCOMPRESSED_BYTES + 1]] {
+            std::fs::write(&path, bytes).unwrap();
+            assert!(decompress_tgs_file(name).is_err());
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn oversized_plain_tgs_is_rejected() {
+        let mut payload = vec![b'{'; MAX_TGS_UNCOMPRESSED_BYTES + 1];
+        payload[1] = b'\"';
+        assert!(decompress_tgs_bytes(&payload).is_err());
+    }
+
+    #[test]
+    fn oversized_gzip_tgs_is_rejected() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder
+            .write_all(&vec![b'a'; MAX_TGS_UNCOMPRESSED_BYTES + 1])
+            .unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert!(decompress_tgs_bytes(&compressed).is_err());
     }
 }

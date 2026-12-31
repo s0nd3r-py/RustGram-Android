@@ -59,14 +59,12 @@ import org.telegram.ui.Components.SlotsDrawable;
 import org.telegram.ui.Components.ThemePreviewDrawable;
 import org.telegram.ui.web.WebInstantView;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.InterruptedIOException;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
@@ -104,6 +102,8 @@ import java.util.zip.GZIPInputStream;
  * exif — check exif contents of invert/orientation
  */
 public class ImageLoader {
+
+    private static final int MAX_GZIP_OUTPUT_BYTES = 16 * 1024 * 1024;
 
     public static final int CACHE_TYPE_NONE = 0;
     public static final int CACHE_TYPE_CACHE = 1;
@@ -875,13 +875,25 @@ public class ImageLoader {
         if (rustDecoded != null) {
             return rustDecoded;
         }
-        final StringBuilder outStr = new StringBuilder();
-        try (GZIPInputStream gis = new GZIPInputStream(new FileInputStream(file)); BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(gis, "UTF-8"))) {
-            String line;
-            while ((line = bufferedReader.readLine()) != null) {
-                outStr.append(line);
+        try (FileInputStream stream = new FileInputStream(file);
+             GZIPInputStream input = new GZIPInputStream(stream);
+             ByteArrayOutputStream output = new ByteArrayOutputStream(8192)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            int total = 0;
+            while ((count = input.read(buffer)) != -1) {
+                if (count > MAX_GZIP_OUTPUT_BYTES - total) return "";
+                total += count;
+                int start = 0;
+                for (int i = 0; i < count; i++) {
+                    if (buffer[i] == '\n' || buffer[i] == '\r') {
+                        output.write(buffer, start, i - start);
+                        start = i + 1;
+                    }
+                }
+                output.write(buffer, start, count - start);
             }
-            return outStr.toString();
+            return output.toString("UTF-8");
         } catch (Exception ignore) {
             return "";
         }
