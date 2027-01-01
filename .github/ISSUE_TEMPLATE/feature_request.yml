@@ -1,24 +1,27 @@
-name: Предложение функции (Feature Request)
-description: Предложить улучшение для клиента, Rust-ядра, Clawd или Control Center
-title: "[Feature]: "
-labels: ["enhancement"]
+name: Предложить улучшение
+description: Расскажите, какой сценарий стоит улучшить
+title: "[Идея] "
+labels: [enhancement]
 body:
-  - type: textarea
-    id: summary
+  - type: markdown
     attributes:
-      label: Суть предложения
-      description: Опишите, какую функцию или доработку вы хотите видеть в RustGram.
+      value: Проверьте, обсуждалось ли это предложение в существующих обращениях.
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Сценарий и проблема
+      description: Опишите, что вы делаете в приложении и где возникают трудности.
     validations:
       required: true
   - type: textarea
-    id: motivation
+    id: proposal
     attributes:
-      label: Зачем это нужно
-      description: Какую задачу или проблему это решает для пользователей?
+      label: Предлагаемое поведение
+      description: Опишите, как должна работать функция и кому она поможет.
     validations:
       required: true
   - type: textarea
-    id: details
+    id: alternatives
     attributes:
-      label: Детали интерфейса / поведения
-      description: Где должна располагаться настройка и как вести себя в Светлой / Тёмной / OLED темах?
+      label: Альтернативы и примеры
+      description: Укажите, какие варианты вы пробовали. При необходимости приложите ссылку или изображение.

@@ -1,49 +1,42 @@
-name: Отчёт об ошибке (Bug Report)
-description: Сообщить о падении, визуальном баге или проблеме синхронизации в RustGram
-title: "[Bug]: "
-labels: ["bug"]
+name: Сообщить об ошибке
+description: Опишите сбой или отклонение от ожидаемого поведения
+title: "[Ошибка] "
+labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Спасибо за отчёт! Пожалуйста, заполните поля ниже — это поможет быстрее воспроизвести и исправить проблему.
+        Проверьте, есть ли похожее обращение. Об уязвимостях сообщайте [приватно по инструкции](https://github.com/s0nd3r-py/RustGram-Android/blob/main/.github/SECURITY.md).
   - type: input
     id: version
     attributes:
-      label: Версия сборки / Релиз
-      description: Например, build-56 (arm64-v8a / universal)
-      placeholder: build-56 (arm64-v8a)
+      label: Версия RustGram и номер сборки
+      placeholder: "Например, 0.2.8 (сборка 606)"
     validations:
       required: true
   - type: input
-    id: device
+    id: environment
     attributes:
-      label: Устройство и прошивка Android
-      description: Модель телефона, версия Android и оболочка (HyperOS, MIUI, OneUI, Pixel и т.д.)
-      placeholder: Xiaomi 14 / Android 16 / HyperOS 3
+      label: Устройство и версия Android
+      placeholder: "Например, Pixel 7, Android 15"
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Шаги воспроизведения
-      description: Что именно нужно сделать, чтобы ошибка повторилась?
-      placeholder: |
-        1. Открыть...
-        2. Нажать...
-        3. Происходит вылет / баг...
+      description: Укажите экран и действия, которые приводят к сбою.
     validations:
       required: true
   - type: textarea
-    id: expected
+    id: result
     attributes:
-      label: Ожидаемое и фактическое поведение
-      description: Как должно работать и что происходит на самом деле?
+      label: Фактический и ожидаемый результат
+      description: Укажите, как часто это происходит.
     validations:
       required: true
   - type: textarea
-    id: logs
+    id: diagnostics
     attributes:
-      label: Логи / Скриншоты (если есть)
-      description: Вставьте фрагмент `adb logcat` или прикрепите скриншот.
-      render: shell
+      label: Диагностика
+      description: При необходимости приложите скриншот или фрагмент журнала. Удалите токены, номера телефонов и содержимое переписок.
