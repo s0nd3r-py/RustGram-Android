@@ -15,7 +15,8 @@ const MAX_MESSAGES_PER_DIALOG: usize = 250;
 /// Merge a batch without re-sorting and re-locking the hot history for every
 /// message. Old pages must never evict newer messages from the bounded cache.
 fn merge_message_batch(ring: &mut VecDeque<CachedMessage>, messages: &[&CachedMessage]) {
-    if let [&message] = messages {
+    if let [message] = messages {
+        let message = *message;
         let index = ring.partition_point(|cached| cached.message_id > message.message_id);
         if let Some(cached) = ring
             .get_mut(index)
