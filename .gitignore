@@ -33,3 +33,9 @@ cloudflare-worker/dist/
 # BEGIN oh-my-opencode-slim clonedeps
 .slim/clonedeps/repos/
 # END oh-my-opencode-slim clonedeps
+
+# Локальные файлы инструментов
+__pycache__/
+*.pyc
+*.pyo
+/scratch/
