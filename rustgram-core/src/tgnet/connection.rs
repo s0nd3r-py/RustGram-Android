@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
-use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::buffers::{BuffersStorage, PooledBuffer};
@@ -28,25 +27,24 @@ use super::transport::{
 use super::TgNetError;
 
 static LAST_CONNECTION_TOKEN: AtomicU32 = AtomicU32::new(1);
-static FALLBACK_RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
-
-pub fn tgnet_runtime() -> &'static Runtime {
-    if let Ok(rt) = crate::runtime::tokio_runtime() {
-        return rt;
+pub fn tgnet_runtime() -> Result<&'static tokio::runtime::Runtime, &'static std::io::Error> {
+    if let Ok(runtime) = crate::runtime::tokio_runtime() {
+        return Ok(runtime);
     }
-    FALLBACK_RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .thread_name("rustgram-tgnet")
-            .build()
-            .unwrap_or_else(|_| {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .unwrap()
-            })
-    })
+
+    // These tasks are detached, so a current-thread runtime would leave them
+    // idle unless another caller happened to drive it with block_on.
+    static FALLBACK: std::sync::OnceLock<std::io::Result<tokio::runtime::Runtime>> =
+        std::sync::OnceLock::new();
+    FALLBACK
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .thread_name("rustgram-tgnet")
+                .build()
+        })
+        .as_ref()
 }
 
 pub fn next_connection_token() -> u32 {
@@ -470,6 +468,10 @@ impl Connection {
 
     pub fn spawn_socket(&mut self, params: ConnectParams, event_tx: ConnectionEventSink) {
         self.drop_socket();
+        let Ok(runtime) = tgnet_runtime() else {
+            log::error!("Unable to start tgnet socket: runtime unavailable");
+            return;
+        };
 
         let effective_secret = params
             .proxy
@@ -488,7 +490,7 @@ impl Connection {
         ));
         self.cancel_tx = Some(cancel_tx);
 
-        tgnet_runtime().spawn(run_connection_task(
+        runtime.spawn(run_connection_task(
             params,
             event_tx,
             outbound_rx,

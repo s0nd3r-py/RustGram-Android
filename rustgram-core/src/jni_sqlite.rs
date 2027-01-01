@@ -201,6 +201,14 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLitePreparedStatement_prepare(
     };
     if errcode != ffi::SQLITE_OK {
         throw_sqlite3_exception(&mut env, handle);
+        return 0;
+    }
+    if stmt_handle.is_null() {
+        let _ = env.throw_new(
+            "org/telegram/SQLite/SQLiteException",
+            "SQL contains no statement",
+        );
+        return 0;
     }
     stmt_handle as usize as jlong
 }
@@ -308,18 +316,31 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLitePreparedStatement_bindStri
         throw_sqlite3_exception(&mut env, ptr::null_mut());
         return;
     }
-    let errcode = if let Some(cstr) = jstring_to_cstring(&mut env, &value) {
+    let errcode = if value.is_null() {
+        unsafe { ffi::sqlite3_bind_null(handle, index) }
+    } else {
+        let Ok(java_value) = env.get_string(&value) else {
+            return;
+        };
+        // Preserve the existing modified UTF-8 representation. SQLite copies
+        // the bytes before the Java string guard releases them.
+        let bytes = java_value.to_bytes();
+        let Ok(length) = i32::try_from(bytes.len()) else {
+            let _ = env.throw_new(
+                "org/telegram/SQLite/SQLiteException",
+                "Text length exceeds SQLite bind limit",
+            );
+            return;
+        };
         unsafe {
             ffi::sqlite3_bind_text(
                 handle,
                 index,
-                cstr.as_ptr(),
-                -1,
+                bytes.as_ptr().cast(),
+                length,
                 ffi::SQLITE_TRANSIENT(),
             )
         }
-    } else {
-        unsafe { ffi::sqlite3_bind_null(handle, index) }
     };
     if errcode != ffi::SQLITE_OK {
         let db = unsafe { ffi::sqlite3_db_handle(handle) };

@@ -15,6 +15,22 @@ const MAX_MESSAGES_PER_DIALOG: usize = 250;
 /// Merge a batch without re-sorting and re-locking the hot history for every
 /// message. Old pages must never evict newer messages from the bounded cache.
 fn merge_message_batch(ring: &mut VecDeque<CachedMessage>, messages: &[&CachedMessage]) {
+    if let [&message] = messages {
+        let index = ring.partition_point(|cached| cached.message_id > message.message_id);
+        if let Some(cached) = ring
+            .get_mut(index)
+            .filter(|cached| cached.message_id == message.message_id)
+        {
+            cached.clone_from(message);
+        } else if index < MAX_MESSAGES_PER_DIALOG {
+            if ring.len() == MAX_MESSAGES_PER_DIALOG {
+                ring.pop_back();
+            }
+            ring.insert(index, message.clone());
+        }
+        return;
+    }
+
     let mut latest = HashMap::with_capacity(messages.len());
     for &message in messages {
         // The last occurrence in a batch contains the newest version.
@@ -964,6 +980,24 @@ mod regression_tests {
         assert_eq!(ring.front().unwrap().message_id, 1000);
         assert_eq!(ring.back().unwrap().message_id, 751);
         assert!(!ring.iter().any(|message| message.message_id == 700));
+    }
+
+    #[test]
+    fn single_message_updates_keep_order_and_replace_existing_id() {
+        let mut ring: VecDeque<_> = (1..=250).rev().map(|id| message(id, "old")).collect();
+        let edited = message(200, "edited");
+        let newer = message(251, "new");
+        merge_message_batch(&mut ring, &[&edited]);
+        merge_message_batch(&mut ring, &[&newer]);
+
+        assert_eq!(ring.len(), MAX_MESSAGES_PER_DIALOG);
+        assert_eq!(ring[0].message_id, 251);
+        assert_eq!(ring[51].text, "edited");
+        assert_eq!(ring[249].message_id, 2);
+        assert!(ring
+            .iter()
+            .zip(ring.iter().skip(1))
+            .all(|(a, b)| a.message_id > b.message_id));
     }
 
     #[test]

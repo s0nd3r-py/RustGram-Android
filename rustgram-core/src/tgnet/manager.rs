@@ -310,11 +310,16 @@ impl ConnectionsManagerHandle {
         let admission = Arc::new(Mutex::new(CommandAdmission::default()));
         let actor_admission = Arc::clone(&admission);
 
-        tgnet_runtime().spawn(async move {
-            let mut actor = ConnectionsManagerActor::new(
-                instance_num, actor_snap, sock_tx, actor_request_generation, actor_admission);
-            actor.run(cmd_rx, sock_rx).await;
-        });
+        match tgnet_runtime() {
+            Ok(runtime) => {
+                runtime.spawn(async move {
+                    let mut actor = ConnectionsManagerActor::new(
+                        instance_num, actor_snap, sock_tx, actor_request_generation, actor_admission);
+                    actor.run(cmd_rx, sock_rx).await;
+                });
+            }
+            Err(error) => log::error!("Unable to start tgnet actor: {error}"),
+        }
 
         Arc::new(Self {
             instance_num,
@@ -348,15 +353,19 @@ impl ConnectionsManagerHandle {
                 Err(mpsc::error::TrySendError::Closed(_)) => return false,
             }
         };
-        admission.overflow.push_back(cmd);
         if admission.draining {
+            admission.overflow.push_back(cmd);
             return true;
         }
+        let Ok(runtime) = tgnet_runtime() else {
+            return false;
+        };
+        admission.overflow.push_back(cmd);
         admission.draining = true;
         let tx = self.cmd_tx.clone();
         let shared = Arc::clone(&self.admission);
         // One FIFO drain preserves lifecycle order through channel saturation.
-        tgnet_runtime().spawn(async move {
+        runtime.spawn(async move {
             loop {
                 let cmd = {
                     let mut state = shared.lock().unwrap();
@@ -6577,7 +6586,7 @@ mod lifecycle_tests {
 
     #[test]
     fn saturated_handle_keeps_cleanup_before_its_fresh_send() {
-        tgnet_runtime().block_on(async {
+        tgnet_runtime().expect("test runtime").block_on(async {
             let mut f = Fixture::new();
             // Match the fixture's actual bounded channel capacity.
             for _ in 0..16 {

@@ -408,7 +408,7 @@ mod tests {
         use super::defines::ConnectionType;
         use super::transport::Aes256CtrStream;
 
-        tgnet_runtime().block_on(async {
+        tgnet_runtime().expect("test runtime").block_on(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
 
