@@ -12126,6 +12126,16 @@ public class ChatActivity extends BaseFragment implements
         } else if (!clearStack && !returnToMessageIdStack.empty()) {
             scrollToMessageId(returnToMessageIdStack.pop(), 0, true, returnToLoadIndex, true, 0, null, inCaseLoading);
         } else {
+            if (startLoadFromMessageId != 0 && forwardEndReached[0] && first_unread_id == 0
+                    && !firstLoading && !newsPreviewShown && !chatAdapter.getMessages().isEmpty()) {
+                // An explicit jump to the loaded end supersedes the saved opening position.
+                startLoadFromMessageId = 0;
+                startLoadFromMessageIdSaved = 0;
+                startLoadFromMessageOffset = 0;
+                loadingFromOldPosition = false;
+                needSelectFromMessageId = false;
+                showScrollToMessageError = false;
+            }
             scrollToLastMessage(true, !forceScrollToMessageBottom, inCaseLoading);
             forceScrollToMessageBottom = false;
             if (!pinnedMessageIds.isEmpty()) {
