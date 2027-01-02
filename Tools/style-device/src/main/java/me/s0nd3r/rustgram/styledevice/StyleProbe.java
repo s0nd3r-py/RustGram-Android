@@ -2981,9 +2981,13 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
-    private int visibleText(View view) {
+    private int visibleText(View view) throws ReflectiveOperationException {
         if (!view.isShown() || !view.getGlobalVisibleRect(new Rect())) return 0;
         int count = view instanceof TextView text && text.length() > 0 ? 1 : 0;
+        if (settingsOnly && (UI + "ActionBar.SimpleTextView").equals(view.getClass().getName())) {
+            CharSequence label = (CharSequence) view.getClass().getMethod("getText").invoke(view);
+            return label != null && label.length() > 0 ? 1 : 0;
+        }
         if (settingsOnly && "me.s0nd3r.rustgram.design.PreferenceRow".equals(view.getClass().getName())
                 && view.getContentDescription() != null && view.getContentDescription().length() > 0) {
             return 1;
