@@ -2390,6 +2390,7 @@ public final class StyleProbe extends Instrumentation {
                     try {
                         openRustGramSetting(page[0], id, target);
                         capture(style + "-rg-native-route-" + id, readTop());
+                        requireVisibleContent(readTop());
                     } finally {
                         closeRustGramSetting(page[0]);
                     }
@@ -2449,7 +2450,6 @@ public final class StyleProbe extends Instrumentation {
             }
         });
         awaitNavigationIdle("rg-settings-route-" + id);
-        requireVisibleContent(readTop());
     }
 
     private void closeRustGramSetting(Object expected) throws Exception {
