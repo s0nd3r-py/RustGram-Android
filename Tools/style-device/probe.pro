@@ -44,6 +44,7 @@
     void onClick(org.telegram.ui.Components.UItem,android.view.View,int,float,float);
 }
 -keepclassmembers class org.telegram.ui.Components.UItem { public boolean checked; }
+-keepnames class me.s0nd3r.rustgram.design.PreferenceRow
 -keepnames class uz.unnarsx.cherrygram.preferences.GeneralPreferencesEntry
 -keepnames class uz.unnarsx.cherrygram.preferences.PrivacyPreferencesEntry
 -keepnames class uz.unnarsx.cherrygram.preferences.PluginsPreferencesEntry
