@@ -7,7 +7,20 @@
     public static java.lang.String selectedPickerId();
 }
 -keep class me.s0nd3r.rustgram.core.RustThemePickerActivity { <init>(); }
--keep class org.telegram.ui.LaunchActivity { *** getLastFragment(); *** getActionBarLayout(); boolean presentFragment(...); }
+-keep class org.telegram.ui.LaunchActivity {
+    *** getLastFragment();
+    *** getActionBarLayout();
+    boolean presentFragment(...);
+    private me.s0nd3r.rustgram.ui.RustInAppNotificationOverlay inAppNotificationOverlay;
+}
+-keep class androidx.dynamicanimation.animation.DynamicAnimation { public boolean isRunning(); }
+-keep class me.s0nd3r.rustgram.ui.RustInAppNotificationOverlay {
+    private android.widget.LinearLayout bannerContainer;
+    private androidx.dynamicanimation.animation.SpringAnimation springY;
+    private void hideAnimated(float, float);
+    public void showNotification(...);
+    public void hideImmediate();
+}
 -keep class org.telegram.ui.ActionBar.BaseFragment { boolean finishFragment(boolean); *** getFragmentView(); }
 -keep interface org.telegram.ui.ActionBar.INavigationLayout { public boolean isTransitionAnimationInProgress(); }
 -keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider

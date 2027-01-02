@@ -35,6 +35,10 @@ on:
         description: 'Run Python plugin lifecycle, isolation and settings UI on AVD (requires qa_emulator)'
         type: boolean
         default: false
+      qa_glass_motion:
+        description: 'Run Liquid Glass banner motion checks on AVD (requires qa_emulator)'
+        type: boolean
+        default: false
       qa_stress:
         description: 'Build a disposable APK with the AVD stress probe reflection targets and no Telegram credentials'
         type: boolean
@@ -1264,6 +1268,7 @@ jobs:
       RUSTGRAM_QA_SETTINGS: ${{ inputs.qa_settings && '1' || '0' }}
       RUSTGRAM_QA_IOS_IMPORT: ${{ inputs.qa_ios_import && '1' || '0' }}
       RUSTGRAM_QA_PLUGINS: ${{ inputs.qa_plugins && '1' || '0' }}
+      RUSTGRAM_QA_GLASS_MOTION: ${{ inputs.qa_glass_motion && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:

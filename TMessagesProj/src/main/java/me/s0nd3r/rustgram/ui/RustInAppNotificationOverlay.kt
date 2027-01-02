@@ -52,7 +52,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     private var delegate: Delegate? = null
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val viewConfiguration = ViewConfiguration.get(context)
+    private val touchSlop = viewConfiguration.scaledTouchSlop.toFloat()
+    private val maxFlingVelocity = viewConfiguration.scaledMaximumFlingVelocity.toFloat()
 
     private val bannerContainer: LinearLayout
     private val avatarView: BackupImageView
@@ -94,9 +96,11 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     private var velocityTracker: VelocityTracker? = null
     private var downX = 0f
     private var downY = 0f
+    private var dragStartX = 0f
+    private var dragStartY = 0f
     private var draggingAxis = 0 // 0=none, 1=x, 2=y
 
-    private val dismissRunnable = Runnable { hideAnimated(upward = true) }
+    private val dismissRunnable = Runnable { hideAnimated() }
 
     init {
         clipChildren = false
@@ -420,6 +424,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     private fun finishDismiss() {
+        springX.cancel()
+        springY.cancel()
         visibility = GONE
         stopGlassTracking()
         bannerContainer.translationX = 0f
@@ -489,20 +495,17 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         bodyView.text = safeBody
 
         AndroidUtilities.cancelRunOnUIThread(dismissRunnable)
-        val wasVisible = isShowing && visibility == VISIBLE
+        val wasVisible = visibility == VISIBLE
         isShowing = true
         visibility = VISIBLE
         startGlassTracking()
 
-        springX.cancel()
-        springY.cancel()
-        bannerContainer.translationX = 0f
         bannerContainer.alpha = 1f
-
-        if (!wasVisible) {
+        if (!wasVisible && motionEnabled()) {
             bannerContainer.translationY = -AndroidUtilities.dp(110f).toFloat()
         }
-        springY.animateToFinalPosition(0f)
+        // Retarget an exiting spring in place so a replacement keeps its position and velocity.
+        settleBanner()
 
         if (!isTouching) AndroidUtilities.runOnUIThread(dismissRunnable, 3600L)
     }
@@ -537,13 +540,38 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         finishDismiss()
     }
 
-    private fun hideAnimated(upward: Boolean, horizontalTarget: Float = 0f) {
+    private fun motionEnabled(): Boolean = AndroidUtilities.getAnimatorDurationScale() > 0f
+
+    private fun settleBanner(velocityX: Float = 0f, velocityY: Float = 0f) {
+        if (!motionEnabled()) {
+            springX.cancel()
+            springY.cancel()
+            bannerContainer.translationX = 0f
+            bannerContainer.translationY = 0f
+            return
+        }
+        moveSpring(springX, bannerContainer.translationX, 0f, velocityX)
+        moveSpring(springY, bannerContainer.translationY, 0f, velocityY)
+    }
+
+    private fun moveSpring(animation: SpringAnimation, position: Float, target: Float, releaseVelocity: Float) {
+        if (!animation.isRunning) {
+            if (target == 0f && position == 0f && releaseVelocity == 0f) return
+            animation.setStartVelocity(releaseVelocity)
+        }
+        animation.animateToFinalPosition(target)
+    }
+
+    private fun hideAnimated(horizontalTarget: Float = 0f, releaseVelocity: Float = 0f) {
         AndroidUtilities.cancelRunOnUIThread(dismissRunnable)
         isShowing = false
-        if (horizontalTarget != 0f) {
-            springX.animateToFinalPosition(horizontalTarget)
-        } else if (upward) {
-            springY.animateToFinalPosition(-AndroidUtilities.dp(120f).toFloat())
+        if (!motionEnabled()) {
+            finishDismiss()
+        } else if (horizontalTarget != 0f) {
+            moveSpring(springX, bannerContainer.translationX, horizontalTarget, releaseVelocity)
+        } else {
+            val target = -maxOf(bannerContainer.height + bannerContainer.top, AndroidUtilities.dp(120f)).toFloat()
+            moveSpring(springY, bannerContainer.translationY, target, releaseVelocity)
         }
     }
 
@@ -554,9 +582,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             draggingAxis = if (abs(dx) > abs(dy)) 1 else 2
         }
         if (draggingAxis == 1) {
-            bannerContainer.translationX = dx
+            bannerContainer.translationX = dragStartX + dx
         } else if (draggingAxis == 2) {
-            bannerContainer.translationY = if (dy < 0f) dy else dy * 0.2f
+            bannerContainer.translationY = dragStartY + if (dy < 0f) dy else dy * 0.2f
         }
     }
 
@@ -574,6 +602,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 springY.cancel()
                 downX = ev.rawX
                 downY = ev.rawY
+                dragStartX = bannerContainer.translationX
+                dragStartY = bannerContainer.translationY
                 draggingAxis = 0
                 recycleVelocityTracker()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
@@ -594,15 +624,16 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 if (ev.actionMasked == MotionEvent.ACTION_CANCEL || touchGeneration != bannerGeneration) {
                     recycleVelocityTracker()
                     draggingAxis = 0
-                    springX.animateToFinalPosition(0f)
-                    springY.animateToFinalPosition(0f)
-                    if (isShowing) AndroidUtilities.runOnUIThread(dismissRunnable, 2800L)
+                    if (isShowing) {
+                        settleBanner()
+                        AndroidUtilities.runOnUIThread(dismissRunnable, 2800L)
+                    }
                     return true
                 }
                 // UP can be the first sample past touch slop or the dismissal threshold.
                 updateBannerDrag(ev)
                 velocityTracker?.addMovement(ev)
-                velocityTracker?.computeCurrentVelocity(1000)
+                velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocity)
                 val vx = velocityTracker?.xVelocity ?: 0f
                 val vy = velocityTracker?.yVelocity ?: 0f
                 recycleVelocityTracker()
@@ -615,16 +646,17 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                     val did = activeDialogId
                     val tid = activeTopicId
                     val mid = activeMessageId
-                    hideAnimated(upward = true)
+                    hideAnimated()
                     delegate?.onBannerClicked(acc, did, tid, mid)
                 } else if (draggingAxis == 1 && (abs(tx) > AndroidUtilities.dp(84f) || abs(vx) > 900f)) {
                     val dir = if (tx != 0f) if (tx > 0f) 1f else -1f else if (vx > 0f) 1f else -1f
-                    hideAnimated(upward = false, horizontalTarget = dir * (width.coerceAtLeast(AndroidUtilities.dp(360f)) + AndroidUtilities.dp(40f)))
+                    val target = dir * (width.coerceAtLeast(AndroidUtilities.dp(360f)) + AndroidUtilities.dp(40f))
+                    hideAnimated(target, vx)
                 } else if (draggingAxis == 2 && (ty < -AndroidUtilities.dp(24f) || vy < -700f)) {
-                    hideAnimated(upward = true)
+                    hideAnimated(releaseVelocity = vy)
                 } else {
-                    springX.animateToFinalPosition(0f)
-                    springY.animateToFinalPosition(0f)
+                    val speedY = if (ev.rawY < downY) vy else vy * 0.2f
+                    settleBanner(if (draggingAxis == 1) vx else 0f, if (draggingAxis == 2) speedY else 0f)
                     if (isShowing) {
                         AndroidUtilities.runOnUIThread(dismissRunnable, 2800L)
                     }

@@ -96,6 +96,7 @@ public final class StyleProbe extends Instrumentation {
     private boolean settingsOnly;
     private boolean iosImportsOnly;
     private boolean pluginsOnly;
+    private boolean glassMotionOnly;
     private String argumentFailure;
     private long qaStarted;
 
@@ -1132,6 +1133,7 @@ public final class StyleProbe extends Instrumentation {
         settingsOnly = args != null && "1".equals(args.getString("settingsOnly"));
         iosImportsOnly = args != null && "1".equals(args.getString("iosImportsOnly"));
         pluginsOnly = args != null && "1".equals(args.getString("pluginsOnly"));
+        glassMotionOnly = args != null && "1".equals(args.getString("glassMotionOnly"));
         try {
             if (args != null && args.containsKey("qaLane")) {
                 // am instrument -e supplies strings; programmatic callers may supply integers.
@@ -1201,6 +1203,10 @@ public final class StyleProbe extends Instrumentation {
                         rustGramSettings(style, style == 3);
                     }
                     runDarkScreens();
+                } else if (glassMotionOnly) {
+                    prepareFixtures();
+                    apply(2);
+                    glassBannerMotion();
                 } else if (pluginsOnly) {
                     prepareFixtures();
                     mark("avd-plugins-" + type("me.s0nd3r.rustgram.plugins.PluginProbe")
@@ -2486,6 +2492,67 @@ public final class StyleProbe extends Instrumentation {
         });
         awaitNavigationIdle("rg-settings-after-back");
         main(() -> require(top() == expected));
+    }
+
+    private void glassBannerMotion() throws Exception {
+        Object overlay = field(activity, "inAppNotificationOverlay");
+        require(overlay instanceof View);
+        View banner = (View) field(overlay, "bannerContainer");
+        Object spring = field(overlay, "springY");
+        Class<?> overlayType = overlay.getClass();
+        var show = overlayType.getMethod("showNotification", int.class, long.class, long.class, int.class,
+                String.class, String.class, type(TL + "User"), type(TL + "Chat"));
+        var dismiss = overlayType.getDeclaredMethod("hideAnimated", float.class, float.class);
+        dismiss.setAccessible(true);
+        var isRunning = spring.getClass().getMethod("isRunning");
+        var resolver = getTargetContext().getContentResolver();
+        String scale = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE;
+        String previousScale = android.provider.Settings.Global.getString(resolver, scale);
+        Step replacement = () -> show.invoke(overlay, 0, 800100L, 0L, 2,
+                "New message", "The latest notification stays visible.", null, null);
+        main(() -> show.invoke(overlay, 0, 800100L, 0L, 1,
+                "First message", "Disposable Liquid Glass fixture.", null, null));
+        try {
+            settle();
+            main(() -> {
+                require(banner.isShown() && banner.getTranslationY() == 0f);
+                dismiss.invoke(overlay, 0f, 0f);
+            });
+            long deadline = SystemClock.uptimeMillis() + 2000;
+            boolean[] reversed = {false};
+            do {
+                main(() -> {
+                    float before = banner.getTranslationY();
+                    if (before >= -1f || !(Boolean) isRunning.invoke(spring)) return;
+                    replacement.run();
+                    require(banner.getTranslationY() == before && (Boolean) isRunning.invoke(spring));
+                    reversed[0] = true;
+                });
+                if (!reversed[0]) SystemClock.sleep(16);
+            } while (!reversed[0] && SystemClock.uptimeMillis() < deadline);
+            require(reversed[0]);
+            settle();
+            main(() -> require(banner.isShown() && banner.getTranslationX() == 0f && banner.getTranslationY() == 0f));
+            iosLangScreenshot("glass-banner-replacement");
+
+            getUiAutomation().adoptShellPermissionIdentity("android.permission.WRITE_SECURE_SETTINGS");
+            try {
+                require(android.provider.Settings.Global.putString(resolver, scale, "0"));
+                main(() -> {
+                    overlayType.getMethod("hideImmediate").invoke(overlay);
+                    replacement.run();
+                    require(banner.isShown() && banner.getTranslationY() == 0f && !(Boolean) isRunning.invoke(spring));
+                    dismiss.invoke(overlay, 0f, 0f);
+                    require(!banner.isShown());
+                });
+            } finally {
+                try { require(android.provider.Settings.Global.putString(resolver, scale, previousScale)); }
+                finally { getUiAutomation().dropShellPermissionIdentity(); }
+            }
+        } finally {
+            main(() -> overlayType.getMethod("hideImmediate").invoke(overlay));
+        }
+        mark("glass-banner-motion-passed");
     }
 
     private void pluginScreens() throws Exception {

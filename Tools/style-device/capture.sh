@@ -112,6 +112,11 @@ if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
     ios_lang_args=()
     ios_theme_args=()
     settings_args=(-e settingsOnly 1)
+elif [[ ${RUSTGRAM_QA_GLASS_MOTION:-0} == 1 ]]; then
+    probe_timeout=10m
+    ios_lang_args=()
+    ios_theme_args=()
+    settings_args=(-e glassMotionOnly 1)
 elif [[ ${RUSTGRAM_QA_PLUGINS:-0} == 1 ]]; then
     probe_timeout=10m
     ios_lang_args=()
@@ -141,6 +146,13 @@ grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
 if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
     collect_metrics
+    exit 0
+fi
+if [[ ${RUSTGRAM_QA_GLASS_MOTION:-0} == 1 ]]; then
+    grep -qx 'INSTRUMENTATION_STATUS: stage=glass-banner-motion-passed' device-results/status.txt
+    collect_metrics
+    adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
+    test -s device-results/glass-banner-replacement.png
     exit 0
 fi
 if [[ ${RUSTGRAM_QA_PLUGINS:-0} == 1 ]]; then
