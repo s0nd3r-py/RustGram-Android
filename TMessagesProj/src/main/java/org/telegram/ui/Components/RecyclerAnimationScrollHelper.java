@@ -3,6 +3,7 @@ package org.telegram.ui.Components;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.util.LongSparseArray;
 import android.util.SparseArray;
 import android.view.View;
 
@@ -15,7 +16,6 @@ import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.IMessageCell;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 
 public class RecyclerAnimationScrollHelper {
 
@@ -34,7 +34,7 @@ public class RecyclerAnimationScrollHelper {
     private AnimationCallback animationCallback;
 
     public SparseArray<View> positionToOldView = new SparseArray<>();
-    private HashMap<Long, View> oldStableIds = new HashMap<>();
+    private final LongSparseArray<View> oldStableIds = new LongSparseArray<>();
     public boolean forceUseStableId;
     public boolean isDialogs;
 
@@ -59,14 +59,12 @@ public class RecyclerAnimationScrollHelper {
         if (recyclerView.fastScrollAnimationRunning) {
             return;
         }
-        if (recyclerView.getItemAnimator() != null) {
+        RecyclerView.ItemAnimator itemAnimator = recyclerView.getItemAnimator();
+        if (itemAnimator != null && itemAnimator.isRunning()) {
             if (waitForAnimations) {
-                if (recyclerView.getItemAnimator().isRunning(() -> scrollToPosition(position, offset, bottom, smooth, false))) {
-                    return;
-                }
-            } else if (recyclerView.getItemAnimator().isRunning()) {
-                return;
+                itemAnimator.isRunning(() -> scrollToPosition(position, offset, bottom, smooth, false));
             }
+            return;
         }
         if (!smooth || scrollDirection == SCROLL_DIRECTION_UNSET) {
             layoutManager.scrollToPositionWithOffset(position, offset, bottom);
@@ -83,7 +81,7 @@ public class RecyclerAnimationScrollHelper {
 
         recyclerView.setScrollEnabled(false);
 
-        final ArrayList<View> oldViews = new ArrayList<>();
+        final ArrayList<View> oldViews = new ArrayList<>(n);
         positionToOldView.clear();
 
         RecyclerView.Adapter adapter = recyclerView.getAdapter();
@@ -157,21 +155,19 @@ public class RecyclerAnimationScrollHelper {
 
                     if (adapter != null && (adapter.hasStableIds() || forceUseStableId)) {
                         long stableId = adapter.getItemId(recyclerView.getChildAdapterPosition(child));
-                        if (oldStableIds.containsKey(stableId)) {
-                            View view = oldStableIds.get(stableId);
-                            if (view != null) {
-                                hasSameViews = true;
-                                if (view instanceof IMessageCell) {
-                                    ((IMessageCell) view).setAnimationRunning(false, false);
-                                }
-                                oldViews.remove(view);
-                                if (animationCallback != null) {
-                                    animationCallback.recycleView(view);
-                                }
-                                int dif = child.getTop() - view.getTop();
-                                if (dif != 0) {
-                                    scrollDiff = dif;
-                                }
+                        View view = oldStableIds.get(stableId);
+                        if (view != null) {
+                            hasSameViews = true;
+                            if (view instanceof IMessageCell) {
+                                ((IMessageCell) view).setAnimationRunning(false, false);
+                            }
+                            oldViews.remove(view);
+                            if (animationCallback != null) {
+                                animationCallback.recycleView(view);
+                            }
+                            int dif = child.getTop() - view.getTop();
+                            if (dif != 0) {
+                                scrollDiff = dif;
                             }
                         }
                     }

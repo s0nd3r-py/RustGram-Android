@@ -3427,8 +3427,7 @@ public final class StyleProbe extends Instrumentation {
         }
         settle();
         main(() -> cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true));
-        settle();
-        main(() -> require(visibleMessage(chat, incomingId)));
+        awaitPageDown(chat, incomingId, prefix + "-pagedown");
         capture(prefix + "-pagedown", chat);
         int follow = ++incomingId;
         main(() -> injectIncoming(follow));
@@ -3451,10 +3450,30 @@ public final class StyleProbe extends Instrumentation {
         });
         capture(prefix + "-manual-scroll", chat);
         main(() -> cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true));
-        settle();
-        main(() -> require(visibleMessage(chat, follow)));
+        awaitPageDown(chat, follow, prefix + "-pagedown-return");
         capture(prefix + "-pagedown-return", chat);
         mark(prefix + "-passed");
+    }
+
+    private void awaitPageDown(Object chat, int id, String scenario) throws Exception {
+        var getList = type(UI + "ChatActivity").getMethod("getChatListView");
+        var isAnimating = type(UI + "Components.RecyclerListView").getMethod("isFastScrollAnimationRunning");
+        long started = SystemClock.uptimeMillis();
+        long deadline = started + 3000;
+        boolean[] state = new boolean[2];
+        do {
+            main(() -> {
+                View list = (View) getList.invoke(chat);
+                state[0] = (Boolean) isAnimating.invoke(list);
+                state[1] = visibleMessageIn(list, id);
+            });
+            if (!state[0] && state[1]) {
+                mark(scenario + "-visible-after-ms-" + (SystemClock.uptimeMillis() - started));
+                return;
+            }
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new ProbeFailure(scenario + " id=" + id + " animating=" + state[0] + " visible=" + state[1]);
     }
 
     private boolean visibleMessage(Object chat, int id) throws Exception {

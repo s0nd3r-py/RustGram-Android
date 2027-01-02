@@ -35,7 +35,7 @@
 -keep class org.telegram.ui.Components.UniversalRecyclerView { public *** adapter; }
 -keep class org.telegram.ui.Components.UniversalAdapter { public *** findItem(int); }
 -keep class org.telegram.ui.Components.UItem
--keep class org.telegram.ui.Components.RecyclerListView
+-keep class org.telegram.ui.Components.RecyclerListView { public boolean isFastScrollAnimationRunning(); }
 -keep class org.telegram.utils.glass.GlassEngine { public static *** getCurrentGlassSettings(); }
 -keep class org.telegram.utils.glass.GlassSettings { public final boolean isBlurEnabled; public final boolean isLiquidGlassEnabled; }
 -keepclassmembers class org.telegram.ui.ChatActivity { private *** interactionAnchorPopupWindow; public *** chatAdapter; }
