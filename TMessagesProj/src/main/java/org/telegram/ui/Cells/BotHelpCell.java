@@ -13,6 +13,7 @@ import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -52,6 +53,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_bots;
@@ -72,6 +74,9 @@ public class BotHelpCell extends View {
     private String oldManagerBotName;
 
     private String currentPhotoKey;
+    private byte[] strippedThumbBytes;
+    private Runnable strippedThumbTask;
+    private int strippedThumbGeneration;
 
     private int width;
     private int height;
@@ -133,6 +138,7 @@ public class BotHelpCell extends View {
         boolean photoVisible = imageOrAnimation != null;
         boolean textVisible = !TextUtils.isEmpty(text);
         if ((text == null || text.length() == 0) && TextUtils.isEmpty(managerBotName) && !photoVisible) {
+            cancelStrippedThumb();
             setVisibility(GONE);
             return;
         }
@@ -145,8 +151,13 @@ public class BotHelpCell extends View {
         final boolean setup = TextUtils.isEmpty(text) && imageOrAnimation == null && !TextUtils.isEmpty(managerBotName) && botId != 0;
         isPhotoVisible = photoVisible || setup;
         isTextVisible = textVisible || setup;
+        if (!isPhotoVisible) {
+            cancelStrippedThumb();
+        }
         if (setup) {
             if (!Objects.equals(currentPhotoKey, "setup")) {
+                cancelStrippedThumb();
+                strippedThumbBytes = null;
                 currentPhotoKey = "setup";
                 imageReceiver.setImageBitmap(new ClipRoundedDrawable(new BotIntroDrawable(getContext())));
 
@@ -159,6 +170,8 @@ public class BotHelpCell extends View {
         } else if (isPhotoVisible) {
             String photoKey = FileRefController.getKeyForParentObject(botInfo);
             if (!Objects.equals(currentPhotoKey, photoKey)) {
+                cancelStrippedThumb();
+                strippedThumbBytes = null;
                 currentPhotoKey = photoKey;
                 if (imageOrAnimation instanceof TLRPC.TL_photo) {
                     TLRPC.Photo photo = (TLRPC.Photo) imageOrAnimation;
@@ -166,15 +179,14 @@ public class BotHelpCell extends View {
                 } else if (imageOrAnimation instanceof TLRPC.Document) {
                     TLRPC.Document doc = (TLRPC.Document) imageOrAnimation;
                     TLRPC.PhotoSize photoThumb = FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 400);
-                    BitmapDrawable strippedThumb = null;
                     if (SharedConfig.getDevicePerformanceClass() != SharedConfig.PERFORMANCE_CLASS_LOW) {
                         for (TLRPC.PhotoSize photoSize : doc.thumbs) {
                             if (photoSize instanceof TLRPC.TL_photoStrippedSize) {
-                                strippedThumb = new BitmapDrawable(getResources(), ImageLoader.getStrippedPhotoBitmap(photoSize.bytes, "b"));
+                                strippedThumbBytes = photoSize.bytes;
                             }
                         }
                     }
-                    imageReceiver.setImage(ImageLocation.getForDocument(doc), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(MessageObject.getDocumentVideoThumb(doc), doc), null, ImageLocation.getForDocument(photoThumb, doc), "86_86_b", strippedThumb, doc.size, "mp4", botInfo, 0);
+                    imageReceiver.setImage(ImageLocation.getForDocument(doc), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(MessageObject.getDocumentVideoThumb(doc), doc), null, ImageLocation.getForDocument(photoThumb, doc), "86_86_b", null, doc.size, "mp4", botInfo, 0);
                 }
 
                 int topRadius = dp(SharedConfig.bubbleRadius) - dp(2), bottomRadius = dp(4);
@@ -187,6 +199,7 @@ public class BotHelpCell extends View {
         oldText = AndroidUtilities.getSafeString(text);
         oldManagerBotName = managerBotName;
         setVisibility(VISIBLE);
+        loadStrippedThumb();
         int maxWidth;
         if (AndroidUtilities.isTablet()) {
             maxWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.7f);
@@ -404,14 +417,50 @@ public class BotHelpCell extends View {
         wasDraw = true;
     }
 
+    private void loadStrippedThumb() {
+        byte[] bytes = strippedThumbBytes;
+        if (bytes == null || strippedThumbTask != null || !isAttachedToWindow()
+                || getVisibility() != VISIBLE || !isPhotoVisible || imageReceiver.getStaticThumb() != null) {
+            return;
+        }
+        int generation = strippedThumbGeneration;
+        strippedThumbTask = () -> {
+            Bitmap bitmap = ImageLoader.getStrippedPhotoBitmap(bytes, "b");
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation != strippedThumbGeneration) {
+                    if (bitmap != null) {
+                        bitmap.recycle();
+                    }
+                    return;
+                }
+                strippedThumbTask = null;
+                strippedThumbBytes = null;
+                if (bitmap != null && isPhotoVisible) {
+                    imageReceiver.setStaticThumbIfEmpty(new BitmapDrawable(getResources(), bitmap));
+                }
+            });
+        };
+        Utilities.globalQueue.postRunnable(strippedThumbTask);
+    }
+
+    private void cancelStrippedThumb() {
+        strippedThumbGeneration++;
+        if (strippedThumbTask != null) {
+            Utilities.globalQueue.cancelRunnable(strippedThumbTask);
+            strippedThumbTask = null;
+        }
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         imageReceiver.onAttachedToWindow();
+        loadStrippedThumb();
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelStrippedThumb();
         super.onDetachedFromWindow();
         imageReceiver.onDetachedFromWindow();
         wasDraw = false;

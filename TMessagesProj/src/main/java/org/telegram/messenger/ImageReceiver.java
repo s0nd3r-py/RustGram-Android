@@ -951,6 +951,14 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return staticThumbDrawable;
     }
 
+    public void setStaticThumbIfEmpty(Drawable thumb) {
+        if (staticThumbDrawable == null) {
+            setStaticDrawable(thumb);
+            updateDrawableRadius(thumb);
+            invalidate();
+        }
+    }
+
     public int getAnimatedOrientation() {
         AnimatedFileDrawable animation = getAnimation();
         return animation != null ? animation.getOrientation() : 0;
