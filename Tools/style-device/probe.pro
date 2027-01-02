@@ -79,7 +79,7 @@
 -keepclassmembers class org.telegram.utils.glass.source.GlassSourceRenderNode { public boolean isRecordingCanvas(android.graphics.Canvas); }
 -keep class org.telegram.ui.ViewPagerActivity { protected *** viewPager; }
 -keep class me.s0nd3r.rustgram.design.StyleNavigation { public *** getView(); }
--keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); public *** getHeaderItem(); public *** getAvatarContainer(); private void openAttachMenu(); public *** chatAttachAlert; public *** getChatListView(); public boolean createMenu(android.view.View,boolean,boolean,float,float,boolean); private *** selectedObject; public *** scrimPopupWindow; public *** messagesDict; public *** messages; private boolean sponsoredMessagesAdded; public void onPageDownClicked(boolean); }
+-keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); public *** getHeaderItem(); public *** getAvatarContainer(); private void openAttachMenu(); public *** chatAttachAlert; public *** getChatListView(); public boolean createMenu(android.view.View,boolean,boolean,float,float,boolean); private *** selectedObject; public *** scrimPopupWindow; public *** messagesDict; public *** messages; private boolean sponsoredMessagesAdded; public void onPageDownClicked(boolean); *** createUnreadMessageAfterId; *** first_unread_id; *** startLoadFromMessageId; *** forwardEndReached; }
 -keep class org.telegram.ui.Components.ChatAvatarContainer { public *** getAvatarImageView(); }
 -keep class org.telegram.ui.ActionBar.ActionBarMenuItem { public boolean isSubMenuShowing(); public void closeSubMenu(); }
 -keep class org.telegram.ui.Cells.DialogCell { <init>(...); void setDialog(...); long getDialogId(); }

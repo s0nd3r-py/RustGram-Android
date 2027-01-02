@@ -93,6 +93,7 @@ public final class StyleProbe extends Instrumentation {
     private String failureStage;
     private int incomingId = 20000;
     private int qaLane, qaStyle = 2, qaPass;
+    private boolean pageDownOnly;
     private String argumentFailure;
     private long qaStarted;
 
@@ -1126,6 +1127,7 @@ public final class StyleProbe extends Instrumentation {
         iosLangFixture = args != null && "1".equals(args.getString("iosLang"));
         iosThemeFixture = args != null && "1".equals(args.getString("iosTheme"));
         restartPhase = args == null ? null : args.getString("restart");
+        pageDownOnly = args != null && "1".equals(args.getString("pageDownOnly"));
         try {
             if (args != null && args.containsKey("qaLane")) {
                 // am instrument -e supplies strings; programmatic callers may supply integers.
@@ -1188,7 +1190,14 @@ public final class StyleProbe extends Instrumentation {
             }
             Throwable probeFailure = null;
             try {
-                if (qaLane > 0) runQaLane();
+                if (pageDownOnly) {
+                    prepareFixtures();
+                    main(() -> seedHistory(false));
+                    apply(3);
+                    selectPalette(3);
+                    attempt("3-chat", () -> conversation(3, true, "3-chat"));
+                    runDarkScreens();
+                } else if (qaLane > 0) runQaLane();
                 else {
                     runScreens();
                     checkSavedOverrides();
@@ -2181,6 +2190,12 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
+            if (pageDownOnly) {
+                apply(3);
+                selectPalette(3);
+                attempt("3-chat", () -> conversation(3, true, "3-chat"));
+                return;
+            }
             for (int id : new int[]{0, 1, 3, 2}) {
                 apply(id);
                 // Verify restoration before any explicit selection could hide a lost palette.
@@ -3426,7 +3441,7 @@ public final class StyleProbe extends Instrumentation {
             main(() -> injectIncoming(next));
         }
         settle();
-        main(() -> cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true));
+        invokePageDown(chat, prefix + "-pagedown");
         awaitPageDown(chat, incomingId, prefix + "-pagedown");
         capture(prefix + "-pagedown", chat);
         int follow = ++incomingId;
@@ -3449,10 +3464,27 @@ public final class StyleProbe extends Instrumentation {
             if (visibleMessage(chat, follow)) throw new ProbeFailure("manual-scroll-still-frozen-or-following");
         });
         capture(prefix + "-manual-scroll", chat);
-        main(() -> cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true));
+        invokePageDown(chat, prefix + "-pagedown-return");
         awaitPageDown(chat, follow, prefix + "-pagedown-return");
         capture(prefix + "-pagedown-return", chat);
         mark(prefix + "-passed");
+    }
+
+    private void invokePageDown(Object chat, String scenario) throws Exception {
+        Class<?> cls = type(UI + "ChatActivity");
+        main(() -> {
+            if (pageDownOnly) {
+                List<?> messages = (List<?>) cls.getField("messages").get(chat);
+                Object list = cls.getMethod("getChatListView").invoke(chat);
+                mark(scenario + "-request-first=" + (messages.isEmpty() ? 0 : messageId(messages.get(0)))
+                        + " unreadAnchor=" + field(chat, "createUnreadMessageAfterId")
+                        + " firstUnread=" + field(chat, "first_unread_id")
+                        + " start=" + field(chat, "startLoadFromMessageId")
+                        + " forwardEnd=" + ((boolean[]) field(chat, "forwardEndReached"))[0]
+                        + " animating=" + list.getClass().getMethod("isFastScrollAnimationRunning").invoke(list));
+            }
+            cls.getMethod("onPageDownClicked", boolean.class).invoke(chat, true);
+        });
     }
 
     private void awaitPageDown(Object chat, int id, String scenario) throws Exception {
