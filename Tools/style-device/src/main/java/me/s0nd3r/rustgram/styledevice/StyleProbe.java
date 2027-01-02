@@ -94,6 +94,7 @@ public final class StyleProbe extends Instrumentation {
     private int incomingId = 20000;
     private int qaLane, qaStyle = 2, qaPass;
     private boolean settingsOnly;
+    private boolean iosImportsOnly;
     private String argumentFailure;
     private long qaStarted;
 
@@ -1128,6 +1129,7 @@ public final class StyleProbe extends Instrumentation {
         iosThemeFixture = args != null && "1".equals(args.getString("iosTheme"));
         restartPhase = args == null ? null : args.getString("restart");
         settingsOnly = args != null && "1".equals(args.getString("settingsOnly"));
+        iosImportsOnly = args != null && "1".equals(args.getString("iosImportsOnly"));
         try {
             if (args != null && args.containsKey("qaLane")) {
                 // am instrument -e supplies strings; programmatic callers may supply integers.
@@ -1197,6 +1199,9 @@ public final class StyleProbe extends Instrumentation {
                         rustGramSettings(style, style == 3);
                     }
                     runDarkScreens();
+                } else if (iosImportsOnly) {
+                    require(iosLangFixture && iosThemeFixture);
+                    prepareFixtures();
                 } else if (qaLane > 0) runQaLane();
                 else {
                     runScreens();
@@ -1455,6 +1460,7 @@ public final class StyleProbe extends Instrumentation {
             Object selectedLanguage = null;
             for (String language : new String[] {"ru", "uk", "en"}) {
                 Object metadata = iosLangMetadata("rustgram-ci-ios-" + language);
+                if ("en".equals(language)) set(metadata, "plural_code", "uk");
                 Object prepared = prepare.invoke(null, metadata, strings, language, 0);
                 require(prepared != null);
                 staged.add(prepared);
@@ -1537,6 +1543,7 @@ public final class StyleProbe extends Instrumentation {
                 String value = (String) pluralString.invoke(null, "Seconds", count, new Object[0]);
                 require(value.startsWith(count + " · ") && value.endsWith(" 👋"));
             }
+            require("21 · one 👋".equals(pluralString.invoke(null, "Seconds", 21, new Object[0])));
             report.put("plurals", categories.length);
             main(() -> {
                 Object preview = type(UI + "SettingsActivity").getConstructor().newInstance();
@@ -1560,7 +1567,14 @@ public final class StyleProbe extends Instrumentation {
             main(() -> reload.invoke(locale, info, false, false, 0));
             require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(localeClass.getMethod("getString", String.class).invoke(null, "Settings")));
             require(decorated.equals(localeClass.getMethod("getString", String.class).invoke(null, "Cancel")));
+            String englishFallback = (String) byName.invoke(iosLangBundled("en"), "PrivacySettings");
+            String ukrainianFallback = (String) byName.invoke(iosLangBundled("uk"), "PrivacySettings");
+            require(englishFallback != null && !englishFallback.equals(ukrainianFallback));
+            require(englishFallback.equals(localeClass.getMethod("getString", String.class)
+                    .invoke(null, "PrivacySettings")));
+            require("21 · one 👋".equals(pluralString.invoke(null, "Seconds", 21, new Object[0])));
             report.put("cacheReload", true);
+            report.put("keptBaseAndPluralSeparate", true);
             Method cacheReader = localeClass.getDeclaredMethod("getConvertedIosFileStrings", File.class);
             cacheReader.setAccessible(true);
             byte[] validCache = java.nio.file.Files.readAllBytes(cache.toPath());

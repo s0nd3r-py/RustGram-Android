@@ -112,6 +112,9 @@ if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
     ios_lang_args=()
     ios_theme_args=()
     settings_args=(-e settingsOnly 1)
+elif [[ ${RUSTGRAM_QA_IOS_IMPORT:-0} == 1 ]]; then
+    probe_timeout=10m
+    settings_args=(-e iosImportsOnly 1)
 fi
 timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_lang_args[@]}" "${ios_theme_args[@]}" "${settings_args[@]}" me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
     tee device-results/instrumentation.txt |
@@ -135,22 +138,25 @@ if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
     collect_metrics
     exit 0
 fi
-for phase in prepare verify; do
-    adb shell am force-stop me.s0nd3r.rustgram
-    timeout 2m adb shell am instrument -w -r --abi arm64-v8a -e restart "$phase" me.s0nd3r.rustgram.styledevice/.StyleProbe |
-        tee "device-results/restart-$phase.txt"
-    grep -qx "INSTRUMENTATION_RESULT: probe=restart-$phase-passed" "device-results/restart-$phase.txt"
-    grep -qx 'INSTRUMENTATION_CODE: -1' "device-results/restart-$phase.txt"
-done
+if [[ ${RUSTGRAM_QA_IOS_IMPORT:-0} != 1 ]]; then
+    for phase in prepare verify; do
+        adb shell am force-stop me.s0nd3r.rustgram
+        timeout 2m adb shell am instrument -w -r --abi arm64-v8a -e restart "$phase" me.s0nd3r.rustgram.styledevice/.StyleProbe |
+            tee "device-results/restart-$phase.txt"
+        grep -qx "INSTRUMENTATION_RESULT: probe=restart-$phase-passed" "device-results/restart-$phase.txt"
+        grep -qx 'INSTRUMENTATION_CODE: -1' "device-results/restart-$phase.txt"
+    done
+fi
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
 if [[ ${RUSTGRAM_VERIFY_IOS_LANG:-0} == 1 ]]; then
     python3 - <<'PY'
 import json
 from pathlib import Path
 result = json.loads(Path('device-results/ios-lang-runtime.json').read_text())
-assert result.get('passed') is True, result
+assert result.get('passed') is True and result.get('keptBaseAndPluralSeparate') is True, result
 PY
     test -s device-results/ios-lang-dialog.png
+    test -s device-results/ios-lang-settings.png
 fi
 if [[ ${RUSTGRAM_VERIFY_IOS_THEME:-0} == 1 ]]; then
     python3 - <<'PY'
@@ -181,6 +187,10 @@ transition_shot = transition.get('transitionScreenshot')
 assert transition_shot == 'ios-theme-gradient-to-solid.png', transition
 assert (Path('device-results') / transition_shot).stat().st_size > 0
 PY
+fi
+if [[ ${RUSTGRAM_QA_IOS_IMPORT:-0} == 1 ]]; then
+    collect_metrics
+    exit 0
 fi
 for shot in {0,1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
     {0,1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{0,1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \

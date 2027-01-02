@@ -115,8 +115,11 @@ class RustThemeRequest(private val account: Int) {
                         // Download a candidate under its document id until the user accepts the preview.
                         download(document, document) { file ->
                             if (file == null) {
-                                if (settings != null && base != null) previewAccent(theme, settings, base)
-                                else finish { it.onError(false) }
+                                when {
+                                    settings != null && base != null -> previewAccent(theme, settings, base)
+                                    !ios -> fetch(slug, true)
+                                    else -> finish { it.onError(false) }
+                                }
                                 return@download
                             }
                             val name = FileLoader.getDocumentFileName(document)

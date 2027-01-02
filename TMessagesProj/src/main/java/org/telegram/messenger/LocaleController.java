@@ -1505,7 +1505,8 @@ public class LocaleController {
             } else if (!fromFile) {
                 HashMap<String, String> localeValues;
                 reloadLastFile = false;
-                if (localeInfo.isLocal() && pathToFile.getName().endsWith(".ioslang.json")) {
+                boolean convertedIos = localeInfo.isLocal() && pathToFile.getName().endsWith(".ioslang.json");
+                if (convertedIos) {
                     localeValues = getConvertedIosFileStrings(pathToFile);
                 } else {
                     localeValues = getLocaleFileStrings(hasBase ? pathToBaseFile : pathToFile);
@@ -1513,9 +1514,12 @@ public class LocaleController {
                 if (hasBase) {
                     localeValues.putAll(getLocaleFileStrings(localeInfo.getPathToFile()));
                 }
+                // iOS pack grammar can use a different language than its bundled fallback strings.
+                Locale fallbackLocale = convertedIos && !TextUtils.isEmpty(localeInfo.baseLangCode)
+                        ? new Locale(localeInfo.baseLangCode) : newLocale;
                 localizationExternal = mergeCherryStrings(
                         new Localization.Builder().addLocalization(localeValues),
-                        newLocale
+                        fallbackLocale
                 ).build();
                 localizationExternalSize = calculateTranslatedCount(localeValues);
             }
