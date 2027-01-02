@@ -3473,7 +3473,7 @@ public final class StyleProbe extends Instrumentation {
     private void invokePageDown(Object chat, String scenario) throws Exception {
         Class<?> cls = type(UI + "ChatActivity");
         main(() -> {
-            if (pageDownOnly) {
+            if (scenario.startsWith("3-")) {
                 List<?> messages = (List<?>) cls.getField("messages").get(chat);
                 Object list = cls.getMethod("getChatListView").invoke(chat);
                 mark(scenario + "-request-first=" + (messages.isEmpty() ? 0 : messageId(messages.get(0)))
