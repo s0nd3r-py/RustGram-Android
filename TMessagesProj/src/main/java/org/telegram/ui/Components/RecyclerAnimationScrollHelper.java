@@ -28,6 +28,8 @@ public class RecyclerAnimationScrollHelper {
 
     private int scrollDirection;
     private ValueAnimator animator;
+    private View.OnLayoutChangeListener pendingLayout;
+    private ArrayList<View> pendingOldViews;
 
     private ScrollListener scrollListener;
 
@@ -129,10 +131,16 @@ public class RecyclerAnimationScrollHelper {
         recyclerView.fastScrollAnimationRunning = true;
         if (finalAnimatableAdapter != null) finalAnimatableAdapter.onAnimationStart();
 
-        recyclerView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        pendingOldViews = oldViews;
+        pendingLayout = new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 recyclerView.removeOnLayoutChangeListener(this);
+                if (pendingLayout != this) {
+                    return;
+                }
+                pendingLayout = null;
+                pendingOldViews = null;
                 final ArrayList<View> incomingViews = new ArrayList<>();
 
                 recyclerView.stopScroll();
@@ -344,16 +352,37 @@ public class RecyclerAnimationScrollHelper {
                 }
                 animator.start();
             }
-        });
+        };
+        recyclerView.addOnLayoutChangeListener(pendingLayout);
     }
 
     public void cancel() {
-        if (animator != null) animator.cancel();
-        clear();
+        if (animator != null) {
+            animator.cancel();
+            return;
+        }
+        if (pendingLayout != null) {
+            recyclerView.removeOnLayoutChangeListener(pendingLayout);
+            pendingLayout = null;
+            for (int i = 0; i < pendingOldViews.size(); i++) {
+                View oldView = pendingOldViews.get(i);
+                if (oldView instanceof IMessageCell) {
+                    ((IMessageCell) oldView).setAnimationRunning(false, false);
+                }
+            }
+            pendingOldViews = null;
+            clear();
+            if (animationCallback != null) {
+                animationCallback.onEndAnimation();
+            }
+        }
     }
 
     private void clear() {
+        recyclerView.setScrollEnabled(true);
         recyclerView.setVerticalScrollBarEnabled(true);
+        positionToOldView.clear();
+        oldStableIds.clear();
         recyclerView.fastScrollAnimationRunning = false;
         final RecyclerView.Adapter adapter = recyclerView.getAdapter();
         if (adapter instanceof AnimatableAdapter)

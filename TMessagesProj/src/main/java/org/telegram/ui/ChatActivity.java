@@ -1230,6 +1230,7 @@ public class ChatActivity extends BaseFragment implements
     private int transitionAnimationGlobalIndex;
     private int scrollAnimationIndex;
     private int scrollCallbackAnimationIndex;
+    private Boolean pendingPageDownClearStack;
 
     public boolean allowExpandPreviewByClick;
     private boolean showSearchAsIcon;
@@ -12110,6 +12111,11 @@ public class ChatActivity extends BaseFragment implements
     private boolean forceScrollToMessageBottom;
 
     public void onPageDownClicked(boolean clearStack) {
+        if (chatListView.isFastScrollAnimationRunning()) {
+            pendingPageDownClearStack = clearStack;
+            return;
+        }
+        pendingPageDownClearStack = null;
         wasManualScroll = true;
         textSelectionHelper.cancelTextSelectionRunnable();
         final Runnable inCaseLoading = () -> {
@@ -32961,6 +32967,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onPause() {
+        pendingPageDownClearStack = null;
         cosmeticsViewport.stop();
         petHostResumed = false;
         if (petOverlayView != null) {
@@ -46085,7 +46092,18 @@ public class ChatActivity extends BaseFragment implements
 
             updateVisibleRows();
 
-            AndroidUtilities.runOnUIThread(() -> getNotificationCenter().onAnimationFinish(scrollCallbackAnimationIndex));
+            final int finishedAnimation = scrollCallbackAnimationIndex;
+            AndroidUtilities.runOnUIThread(() -> {
+                getNotificationCenter().onAnimationFinish(finishedAnimation);
+                if (pendingPageDownClearStack == null) {
+                    return;
+                }
+                if (isFinished || paused || chatListView == null || !chatListView.isAttachedToWindow()) {
+                    pendingPageDownClearStack = null;
+                } else if (!chatListView.isFastScrollAnimationRunning()) {
+                    onPageDownClicked(pendingPageDownClearStack);
+                }
+            });
         }
 
         @Override
