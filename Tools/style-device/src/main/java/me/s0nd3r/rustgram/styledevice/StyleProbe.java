@@ -1460,7 +1460,10 @@ public final class StyleProbe extends Instrumentation {
             Object selectedLanguage = null;
             for (String language : new String[] {"ru", "uk", "en"}) {
                 Object metadata = iosLangMetadata("rustgram-ci-ios-" + language);
-                if ("en".equals(language)) set(metadata, "plural_code", "uk");
+                if ("en".equals(language)) {
+                    set(metadata, "base_lang_code", "en");
+                    set(metadata, "plural_code", "uk");
+                }
                 Object prepared = prepare.invoke(null, metadata, strings, language, 0);
                 require(prepared != null);
                 staged.add(prepared);
@@ -1567,11 +1570,11 @@ public final class StyleProbe extends Instrumentation {
             main(() -> reload.invoke(locale, info, false, false, 0));
             require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(localeClass.getMethod("getString", String.class).invoke(null, "Settings")));
             require(decorated.equals(localeClass.getMethod("getString", String.class).invoke(null, "Cancel")));
-            String englishFallback = (String) byName.invoke(iosLangBundled("en"), "PrivacySettings");
-            String ukrainianFallback = (String) byName.invoke(iosLangBundled("uk"), "PrivacySettings");
+            String englishFallback = (String) byName.invoke(iosLangBundled("en"), "CGP_About_Project");
+            String ukrainianFallback = (String) byName.invoke(iosLangBundled("uk"), "CGP_About_Project");
             require(englishFallback != null && !englishFallback.equals(ukrainianFallback));
             require(englishFallback.equals(localeClass.getMethod("getString", String.class)
-                    .invoke(null, "PrivacySettings")));
+                    .invoke(null, "CGP_About_Project")));
             require("21 · one 👋".equals(pluralString.invoke(null, "Seconds", 21, new Object[0])));
             report.put("cacheReload", true);
             report.put("keptBaseAndPluralSeparate", true);
