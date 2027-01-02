@@ -23,6 +23,10 @@ on:
         description: 'Build fresh APK + StyleProbe and run KVM emulator screenshots + gfxinfo FPS/jank QA'
         type: boolean
         default: false
+      qa_settings:
+        description: 'Run RustGram settings navigation and persistence on AVD (requires qa_emulator)'
+        type: boolean
+        default: false
       qa_stress:
         description: 'Build a disposable APK with the AVD stress probe reflection targets and no Telegram credentials'
         type: boolean
@@ -1249,6 +1253,7 @@ jobs:
     env:
       RUSTGRAM_VERIFY_IOS_LANG: '1'
       RUSTGRAM_VERIFY_IOS_THEME: '1'
+      RUSTGRAM_QA_SETTINGS: ${{ inputs.qa_settings && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:

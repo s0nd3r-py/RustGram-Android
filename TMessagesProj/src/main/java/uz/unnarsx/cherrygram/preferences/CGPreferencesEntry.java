@@ -44,13 +44,11 @@ import java.util.ArrayList;
 import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.plugins.PluginHost;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.Crashlytics;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.preferences.helpers.CGSettingsSearch;
-import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
@@ -169,62 +167,36 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         }
 
         items.add(UItem.asHeader(getString(R.string.RG_Header_Main)));
-        items.add(SettingsHelper.asTextDetail(generalRow, R.drawable.msg_settings,
-                getString(R.string.AP_Header_General), getString(R.string.RG_Summary_GeneralSub))
+        items.add(UItem.asButton(generalRow, R.drawable.msg_settings, getString(R.string.AP_Header_General))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
-        items.add(SettingsHelper.asTextDetail(appearanceRow, R.drawable.msg_theme,
-                getString(R.string.AP_Header_Appearance), getAppearanceSummary())
+        items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.AP_Header_Appearance),
+                RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance));
-        items.add(SettingsHelper.asTextDetail(profileRow, R.drawable.msg_openprofile,
-                getString(R.string.RG_CosmeticsProfile), getString(R.string.RG_Summary_ProfileSub))
-                .slug("rg_banner_and_activity"));
-        items.add(SettingsHelper.asTextDetail(chatsRow, R.drawable.msg_discussion,
-                getString(R.string.FilterChats), getString(R.string.RG_Summary_ChatsSub))
+        items.add(UItem.asButton(chatsRow, R.drawable.msg_discussion, getString(R.string.FilterChats))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats));
-        items.add(SettingsHelper.asTextDetail(privacyRow, R.drawable.msg_secret,
-                getString(R.string.SettingsPrivacySecurity), getPrivacySummary())
+        items.add(UItem.asButton(profileRow, R.drawable.msg_openprofile, getString(R.string.RG_CosmeticsProfile))
+                .slug("rg_banner_and_activity"));
+        items.add(UItem.asButton(privacyRow, R.drawable.msg_secret, getString(R.string.SettingsPrivacySecurity))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Header_Tools)));
-        items.add(SettingsHelper.asTextDetail(pluginsRow, R.drawable.menu_feature_code,
-                getString(R.string.RG_Plugins_Title), getPluginsSummary())
-                .slug("rg_plugins"));
-        items.add(SettingsHelper.asTextDetail(botStudioRow, R.drawable.msg_bot,
-                getString(R.string.RG_BotStudio_Title), getString(R.string.RG_Summary_BotStudioSub))
+        items.add(UItem.asButton(pluginsRow, R.drawable.menu_feature_code, getString(R.string.RG_Plugins_Title),
+                getPluginsSummary()).slug("rg_plugins"));
+        items.add(UItem.asButton(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title))
                 .slug("rg_bot_studio"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Header_SystemDebug)));
-        items.add(SettingsHelper.asTextDetail(engineRow, R.drawable.msg2_data,
-                getString(R.string.RG_Engine_Title), getEngineSummary())
+        items.add(UItem.asButton(engineRow, R.drawable.msg2_data, getString(R.string.RG_Engine_Title))
                 .slug("rg_engine"));
-        items.add(SettingsHelper.asTextDetail(otherRow, R.drawable.msg_customize,
-                getString(R.string.RG_Advanced_Title), getString(R.string.RG_Summary_AdvancedSub))
+        items.add(UItem.asButton(otherRow, R.drawable.msg_customize, getString(R.string.RG_Advanced_Title))
                 .slug("rg_other_settings"));
         items.add(UItem.asShadow(null));
 
-        items.add(SettingsHelper.asTextDetail(aboutRow, R.drawable.msg_info,
-                getString(R.string.CGP_Header_About), "v" + BuildVars.BUILD_VERSION_STRING)
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
+        items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About),
+                "v" + BuildVars.BUILD_VERSION_STRING).slug(DeeplinkHelper.DeepLinksRepo.CG_About));
         items.add(UItem.asShadow(null));
-    }
-
-    private String getAppearanceSummary() {
-        String style = RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle());
-        String scheme = RustThemeController.getActiveSchemeName();
-        if (TextUtils.isEmpty(scheme)) return style;
-        return style + " · " + scheme;
-    }
-
-    private String getPrivacySummary() {
-        String ghost = getString(CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled()
-                ? R.string.RG_Summary_GhostOn : R.string.RG_Summary_GhostOff);
-        int total = RustEnginePreferencesEntry.getVaultTotalCount(currentAccount);
-        if (total > 0) {
-            return ghost + " · " + formatString("RG_Summary_VaultCount", R.string.RG_Summary_VaultCount, total);
-        }
-        return ghost;
     }
 
     private String getPluginsSummary() {
@@ -233,10 +205,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             return formatString("RG_Summary_ActivePlugins", R.string.RG_Summary_ActivePlugins, active);
         }
         return getString(R.string.RG_Summary_NoActivePlugins);
-    }
-
-    private String getEngineSummary() {
-        return getString(R.string.RG_Summary_EngineSub);
     }
 
     @Override

@@ -282,7 +282,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             actionbarCrossfadeRow -> {
                 val next = !CherrygramCoreConfig.actionbarCrossfade
                 CherrygramCoreConfig.actionbarCrossfade = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 if (next && CherrygramCoreConfig.predictiveBack) {
                     CherrygramCoreConfig.predictiveBack = false
                     updateRows(true)
@@ -292,7 +292,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             predictiveBackRow -> {
                 val next = !CherrygramCoreConfig.predictiveBack
                 CherrygramCoreConfig.predictiveBack = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 if (next && CherrygramCoreConfig.actionbarCrossfade) {
                     CherrygramCoreConfig.actionbarCrossfade = false
                     updateRows(true)
@@ -302,32 +302,32 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             silenceNonContactsRow -> {
                 val next = !CherrygramCoreConfig.silenceNonContacts
                 CherrygramCoreConfig.silenceNonContacts = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
             }
             ignoreMentionsRow -> {
                 val next = !CherrygramCoreConfig.ignoreMentions
                 CherrygramCoreConfig.ignoreMentions = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 updateRows(true)
             }
             ignoreMentionsExclusionsRow -> createUsersSelectActivity(view)
             ignoreMentionsAutoReadRow -> {
                 val next = !CherrygramCoreConfig.ignoreMentionsMarkAsRead
                 CherrygramCoreConfig.ignoreMentionsMarkAsRead = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
             }
             defaultNotificationIconRow -> {
                 val next = !CherrygramCoreConfig.oldNotificationIcon
                 CherrygramCoreConfig.oldNotificationIcon = next
                 uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper.invalidateNotificationIcons()
                 parentActivity?.let { me.s0nd3r.rustgram.features.GreetingNotification.show(it) }
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 showRestartBulletin()
             }
             residentNotificationRow -> {
                 val next = !CherrygramCoreConfig.residentNotification
                 CherrygramCoreConfig.residentNotification = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 ApplicationLoader.applicationContext.stopService(Intent(ApplicationLoader.applicationContext, NotificationsService::class.java))
                 ApplicationLoader.startPushService()
                 showRestartBulletin()
@@ -336,12 +336,12 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 val ctx = ApplicationLoader.applicationContext
                 val next = !me.s0nd3r.rustgram.features.GreetingNotification.isEnabled(ctx)
                 me.s0nd3r.rustgram.features.GreetingNotification.setEnabled(ctx, next)
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
             }
             hideStoriesRow -> {
                 val next = !CherrygramCoreConfig.hideStories
                 CherrygramCoreConfig.hideStories = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 showRestartBulletin()
             }
             archiveStoriesRow -> {
@@ -352,13 +352,13 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             archiveStoriesUsersRow -> {
                 val next = !CherrygramCoreConfig.archiveStoriesFromUsers
                 CherrygramCoreConfig.archiveStoriesFromUsers = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 updateRows(true)
             }
             archiveStoriesChannelsRow -> {
                 val next = !CherrygramCoreConfig.archiveStoriesFromChannels
                 CherrygramCoreConfig.archiveStoriesFromChannels = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 updateRows(true)
             }
             tabledModeRow -> {
@@ -392,20 +392,20 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             uploadSpeedBoostRow -> {
                 val next = !CherrygramCoreConfig.uploadSpeedBoost
                 CherrygramCoreConfig.uploadSpeedBoost = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 showRestartBulletin()
             }
             slowNetworkMode -> {
                 val next = !CherrygramCoreConfig.slowNetworkMode
                 CherrygramCoreConfig.slowNetworkMode = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 showRestartBulletin()
             }
             autoUpdateComponentsRow -> {
                 val next = !CherrygramCoreConfig.autoUpdateComponents
                 CherrygramCoreConfig.autoUpdateComponents = next
                 CherrygramCoreConfig.autoOTA = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 if (next) {
                     CherrygramCoreConfig.launch {
                         DonatesManager.startAutoRefresh(
@@ -419,19 +419,19 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             filterZalgoRow -> {
                 val next = !CherrygramCoreConfig.filterZalgo
                 CherrygramCoreConfig.filterZalgo = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 parentLayout?.rebuildAllFragmentViews(false, false)
             }
             noRoundingRow -> {
                 val next = !CherrygramCoreConfig.noRounding
                 CherrygramCoreConfig.noRounding = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
                 parentLayout?.rebuildAllFragmentViews(false, false)
             }
             archiveOnPullRow -> {
                 val next = !CherrygramCoreConfig.archiveOnPull
                 CherrygramCoreConfig.archiveOnPull = next
-                SettingsHelper.updateCheckState(view, next)
+                SettingsHelper.updateCheckState(item, view, next)
             }
         }
     }

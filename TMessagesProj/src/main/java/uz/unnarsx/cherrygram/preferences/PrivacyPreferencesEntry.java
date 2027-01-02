@@ -230,7 +230,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == hideArchivedStoriesRow) {
             CherrygramPrivacyConfig.INSTANCE.setHideArchivedStories(!CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories());
+            SettingsHelper.updateCheckState(item, view, CherrygramPrivacyConfig.INSTANCE.getHideArchivedStories());
 
             showRestartBulletin();
         } else if (item.id == hideArchiveFromChatsListRow) {
@@ -305,20 +305,20 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         } else if (item.id == saveDeletedMsgsRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveDeletedMessages(!CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
+            SettingsHelper.updateCheckState(item, view, CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
         } else if (item.id == saveDisappearingMediaRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveDisappearingMedia(!CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia());
+            SettingsHelper.updateCheckState(item, view, CherrygramPrivacyConfig.INSTANCE.getSaveDisappearingMedia());
         } else if (item.id == saveEditHistoryRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveEditHistory(!CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());
+            SettingsHelper.updateCheckState(item, view, CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());
         } else if (item.id == stripUrlTrackersRow) {
             CherrygramPrivacyConfig.INSTANCE.setStripUrlTrackers(!CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
+            SettingsHelper.updateCheckState(item, view, CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
         } else if (item.id == urlShieldRow) {
             boolean next = !uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard();
             uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.setUrlSafetyGuard(next);
-            SettingsHelper.updateCheckState(view, next);
+            SettingsHelper.updateCheckState(item, view, next);
         } else if (item.id == openVaultRow) {
             RustEnginePreferencesEntry.showVaultViewer(this);
         } else if (item.id == deleteAccountRow) {

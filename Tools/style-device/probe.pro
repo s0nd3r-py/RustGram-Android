@@ -33,7 +33,26 @@
 -keep class org.telegram.ui.ActionBar.BottomSheet$Builder { <init>(android.content.Context,boolean); *** setTitle(java.lang.CharSequence); *** setItems(java.lang.CharSequence[],android.content.DialogInterface$OnClickListener); *** create(); }
 -keep class org.telegram.ui.SettingsActivity { <init>(); private *** titleView; private *** subtitleView; private *** avatarView; private *** listView; private void onClick(org.telegram.ui.Components.UItem,android.view.View,int,float,float); }
 -keep class org.telegram.ui.Components.UniversalRecyclerView { public *** adapter; }
--keep class org.telegram.ui.Components.UniversalAdapter { public *** findItem(int); }
+-keep class org.telegram.ui.Components.UniversalAdapter { public *** findItem(int); public *** getItem(int); public int getItemCount(); }
+-keepclassmembers class androidx.recyclerview.widget.RecyclerView { public void scrollToPosition(int); public *** findViewHolderForAdapterPosition(int); }
+-keepclassmembers class androidx.recyclerview.widget.RecyclerView$ViewHolder { public *** itemView; }
+-keepclassmembers class uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry {
+    *** listView;
+    void onClick(org.telegram.ui.Components.UItem,android.view.View,int,float,float);
+}
+-keepclassmembers class * extends uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry {
+    void onClick(org.telegram.ui.Components.UItem,android.view.View,int,float,float);
+}
+-keepclassmembers class org.telegram.ui.Components.UItem { public boolean checked; }
+-keepnames class uz.unnarsx.cherrygram.preferences.GeneralPreferencesEntry
+-keepnames class uz.unnarsx.cherrygram.preferences.PrivacyPreferencesEntry
+-keepnames class uz.unnarsx.cherrygram.preferences.PluginsPreferencesEntry
+-keepnames class uz.unnarsx.cherrygram.preferences.RustEnginePreferencesEntry
+-keepnames class uz.unnarsx.cherrygram.preferences.RustOtherSettingsEntry
+-keepnames class uz.unnarsx.cherrygram.preferences.AboutPreferencesEntry
+-keepnames class me.s0nd3r.rustgram.cosmetics.ProfileCustomizationActivity
+-keepnames class me.s0nd3r.rustgram.botstudio.ui.BotStudioListActivity
+
 -keep class org.telegram.ui.Components.UItem
 -keep class org.telegram.ui.Components.RecyclerListView { public boolean isFastScrollAnimationRunning(); }
 -keep class org.telegram.utils.glass.GlassEngine { public static *** getCurrentGlassSettings(); }

@@ -121,6 +121,11 @@ public class SettingsHelper {
         return item;
     }
 
+    public static void updateCheckState(UItem item, View view, boolean isChecked) {
+        item.setChecked(isChecked);
+        updateCheckState(view, isChecked);
+    }
+
     public static void updateCheckState(View view, boolean isChecked) {
         if (view instanceof me.s0nd3r.rustgram.design.PreferenceRow row) {
             row.updateCheck(isChecked);

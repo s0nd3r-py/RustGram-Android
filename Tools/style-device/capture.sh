@@ -106,7 +106,14 @@ ios_lang_args=()
 if [[ ${RUSTGRAM_VERIFY_IOS_LANG:-0} == 1 ]]; then ios_lang_args=(-e iosLang 1); fi
 ios_theme_args=()
 if [[ ${RUSTGRAM_VERIFY_IOS_THEME:-0} == 1 ]]; then ios_theme_args=(-e iosTheme 1); fi
-timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_lang_args[@]}" "${ios_theme_args[@]}" me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
+settings_args=()
+if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
+    probe_timeout=10m
+    ios_lang_args=()
+    ios_theme_args=()
+    settings_args=(-e settingsOnly 1)
+fi
+timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_lang_args[@]}" "${ios_theme_args[@]}" "${settings_args[@]}" me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
     tee device-results/instrumentation.txt |
     tee device-results/status.txt |
     while IFS= read -r line; do
@@ -124,6 +131,10 @@ timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_la
     done
 grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
+if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
+    collect_metrics
+    exit 0
+fi
 for phase in prepare verify; do
     adb shell am force-stop me.s0nd3r.rustgram
     timeout 2m adb shell am instrument -w -r --abi arm64-v8a -e restart "$phase" me.s0nd3r.rustgram.styledevice/.StyleProbe |

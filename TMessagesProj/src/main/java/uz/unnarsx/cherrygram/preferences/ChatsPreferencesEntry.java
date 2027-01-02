@@ -347,22 +347,22 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         } else if (item.id == centerTitleRow) {
             CherrygramChatsConfig.INSTANCE.setCenterChatTitle(!CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
 
             updateRows(true);
         } else if (item.id == centerTitleAdaptiveWidthRow) {
             CherrygramChatsConfig.INSTANCE.setCenterChatTitle_AdaptiveWidth(!CherrygramChatsConfig.INSTANCE.getCenterChatTitle_AdaptiveWidth());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCenterChatTitle_AdaptiveWidth());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getCenterChatTitle_AdaptiveWidth());
 
             updateRows(true);
         } else if (item.id == unreadBadgeRow) {
             CherrygramChatsConfig.INSTANCE.setUnreadBadgeOnBackButton(!CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton());
 
             updateRows(true);
         } else if (item.id == iOSUnreadBadgeRow) {
             CherrygramChatsConfig.INSTANCE.setUnreadBadgeOnBackButton_iOS(!CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton_iOS());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton_iOS());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton_iOS());
 
             updateRows(true);
         } else if (item.id == chatMenuShortcutsRow) {
@@ -371,16 +371,16 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             presentFragment(new RustChatEffectsEntry());
         } else if (item.id == confirmSendStickersRow) {
             CherrygramChatsConfig.INSTANCE.setConfirmSendStickers(!CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
         } else if (item.id == hideDateOnScrollRow) {
             CherrygramChatsConfig.INSTANCE.setHideDateOnScroll(!CherrygramChatsConfig.INSTANCE.getHideDateOnScroll());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getHideDateOnScroll());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getHideDateOnScroll());
         } else if (item.id == copyMsgIdShortcutRow) {
             CherrygramChatsConfig.INSTANCE.setCopyMessageIdShortcut(!CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
         } else if (item.id == replaceEditedWithIconRow) {
             CherrygramChatsConfig.INSTANCE.setReplaceEditedWithIcon(!CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
         } else if (item.id == bottomBarSettingsRow) {
             expandedBottomBarSettingsSection = !expandedBottomBarSettingsSection;
             item.collapsed = !item.collapsed;
@@ -388,70 +388,70 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         } else if (item.id == iOSMessageInputField) {
             CherrygramChatsConfig.INSTANCE.setIOSMessageInputField(!CherrygramChatsConfig.INSTANCE.getIOSMessageInputField());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getIOSMessageInputField());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getIOSMessageInputField());
 
             updateRows(true);
 //            showRestartBulletin();
         } else if (item.id == sendAsChannelButtonRow) {
             CherrygramChatsConfig.INSTANCE.setHideSendAsChannel(!CherrygramChatsConfig.INSTANCE.getHideSendAsChannel());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getHideSendAsChannel());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getHideSendAsChannel());
 
             updateRows(true);
         } else if (item.id == oldChannelBottomBarRow) {
             CherrygramChatsConfig.INSTANCE.setOldChannelBottomBar(!CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar());
         } else if (item.id == hideBottomBarRow) {
             CherrygramChatsConfig.INSTANCE.setHideMuteUnmuteButton(!CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton());
         } else if (item.id == recentEmojisStickersRow) {
             AlertDialogSwitchers.showRecentEmojisAndStickers(this);
         } else if (item.id == messagesPreferencesRow) {
             CherrygramPreferencesNavigator.INSTANCE.createMessages(this);
         } else if (item.id == customChatRow) {
             CherrygramChatsConfig.INSTANCE.setCustomChatForSavedMessages(!CherrygramChatsConfig.INSTANCE.getCustomChatForSavedMessages());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCustomChatForSavedMessages());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getCustomChatForSavedMessages());
 
             updateRows(true);
         } else if (item.id == autoQuoteRow) {
             CherrygramChatsConfig.INSTANCE.setAutoQuoteReplies(!CherrygramChatsConfig.INSTANCE.getAutoQuoteReplies());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getAutoQuoteReplies());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getAutoQuoteReplies());
         } else if (item.id == disableSwipeToNextRow) {
             CherrygramChatsConfig.INSTANCE.setDisableSwipeToNext(!CherrygramChatsConfig.INSTANCE.getDisableSwipeToNext());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getDisableSwipeToNext());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getDisableSwipeToNext());
         } else if (item.id == disableVibrationRow) {
             CherrygramChatsConfig.INSTANCE.setDisableVibration(!CherrygramChatsConfig.INSTANCE.getDisableVibration());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getDisableVibration());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getDisableVibration());
 
             showRestartBulletin();
         } else if (item.id == openLinksInIVRow) {
             CherrygramChatsConfig.INSTANCE.setOpenLinksInIV(!CherrygramChatsConfig.INSTANCE.getOpenLinksInIV());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getOpenLinksInIV());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getOpenLinksInIV());
         } else if (item.id == voiceMessagesAutoPlayRow) {
             CherrygramChatsConfig.INSTANCE.setVoiceMessagesAutoPlay(!CherrygramChatsConfig.INSTANCE.getVoiceMessagesAutoPlay());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getVoiceMessagesAutoPlay());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getVoiceMessagesAutoPlay());
         } else if (item.id == multiMicRow) {
             CherrygramChatsConfig.INSTANCE.setRecordMultiMic(!CherrygramChatsConfig.INSTANCE.getRecordMultiMic());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getRecordMultiMic());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getRecordMultiMic());
 
             updateRows(true);
             showRestartBulletin();
         } else if (item.id == recordInStereoRow) {
             CherrygramChatsConfig.INSTANCE.setRecordInStereo(!CherrygramChatsConfig.INSTANCE.getRecordInStereo());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getRecordInStereo());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getRecordInStereo());
 
             showRestartBulletin();
         } else if (item.id == muteSystemSounds) {
             CherrygramChatsConfig.INSTANCE.setMuteSystemSounds(!CherrygramChatsConfig.INSTANCE.getMuteSystemSounds());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getMuteSystemSounds());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getMuteSystemSounds());
         } else if (item.id == playVideoOnVolumeBtnRow) {
             CherrygramChatsConfig.INSTANCE.setPlayVideoOnVolume(!CherrygramChatsConfig.INSTANCE.getPlayVideoOnVolume());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getPlayVideoOnVolume());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getPlayVideoOnVolume());
         } else if (item.id == autoPauseVideoRow) {
             CherrygramChatsConfig.INSTANCE.setAutoPauseVideo(!CherrygramChatsConfig.INSTANCE.getAutoPauseVideo());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getAutoPauseVideo());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getAutoPauseVideo());
         } else if (item.id == maxVideoQualityRow) {
             CherrygramChatsConfig.INSTANCE.setMaxVideoQuality(!CherrygramChatsConfig.INSTANCE.getMaxVideoQuality());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getMaxVideoQuality());
+            SettingsHelper.updateCheckState(item, view, CherrygramChatsConfig.INSTANCE.getMaxVideoQuality());
         } else if (item.id == notificationSoundRow) {
             showNotificationSoundSelector(() -> {
                 SettingsHelper.updateButtonValue(view, getNotificationSoundValue());

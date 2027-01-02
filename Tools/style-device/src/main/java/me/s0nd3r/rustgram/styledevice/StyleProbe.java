@@ -93,6 +93,7 @@ public final class StyleProbe extends Instrumentation {
     private String failureStage;
     private int incomingId = 20000;
     private int qaLane, qaStyle = 2, qaPass;
+    private boolean settingsOnly;
     private String argumentFailure;
     private long qaStarted;
 
@@ -1126,6 +1127,7 @@ public final class StyleProbe extends Instrumentation {
         iosLangFixture = args != null && "1".equals(args.getString("iosLang"));
         iosThemeFixture = args != null && "1".equals(args.getString("iosTheme"));
         restartPhase = args == null ? null : args.getString("restart");
+        settingsOnly = args != null && "1".equals(args.getString("settingsOnly"));
         try {
             if (args != null && args.containsKey("qaLane")) {
                 // am instrument -e supplies strings; programmatic callers may supply integers.
@@ -1188,7 +1190,14 @@ public final class StyleProbe extends Instrumentation {
             }
             Throwable probeFailure = null;
             try {
-                if (qaLane > 0) runQaLane();
+                if (settingsOnly) {
+                    prepareFixtures();
+                    for (int style : new int[]{0, 1, 2, 3}) {
+                        apply(style);
+                        rustGramSettings(style, style == 3);
+                    }
+                    runDarkScreens();
+                } else if (qaLane > 0) runQaLane();
                 else {
                     runScreens();
                     checkSavedOverrides();
@@ -2181,6 +2190,11 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
+            if (settingsOnly) {
+                apply(2);
+                rustGramSettings(2, true);
+                return;
+            }
             for (int id : new int[]{0, 1, 3, 2}) {
                 apply(id);
                 // Verify restoration before any explicit selection could hide a lost palette.
@@ -2343,6 +2357,176 @@ public final class StyleProbe extends Instrumentation {
                 if (scenarioFailure == null) throw cleanupFailure;
                 scenarioFailure.addSuppressed(cleanupFailure);
             }
+        }
+    }
+
+    private void rustGramSettings(int style, boolean checkRoutes) throws Exception {
+        Class<?> home = type(PREFS + "CGPreferencesEntry");
+        Object[] page = new Object[1];
+        main(() -> {
+            page[0] = home.getConstructor().newInstance();
+            present(page[0]);
+        });
+        try {
+            awaitNavigationIdle("rg-settings-open");
+            requireVisibleContent(page[0]);
+            capture(style + "-rg-native-settings", page[0]);
+            if (!checkRoutes) {
+                return;
+            }
+
+            String[] targets = {
+                    PREFS + "GeneralPreferencesEntry", PREFS + "AppearancePreferencesEntry",
+                    PREFS + "ChatsPreferencesEntry", PREFS + "PrivacyPreferencesEntry",
+                    PREFS + "PluginsPreferencesEntry", "me.s0nd3r.rustgram.cosmetics.ProfileCustomizationActivity",
+                    PREFS + "RustEnginePreferencesEntry", PREFS + "RustOtherSettingsEntry",
+                    PREFS + "AboutPreferencesEntry", "me.s0nd3r.rustgram.botstudio.ui.BotStudioListActivity"
+            };
+            int[] ids = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11};
+            for (int i = 0; i < ids.length; i++) {
+                final int id = ids[i];
+                Class<?> target = type(targets[i]);
+                openRustGramSetting(page[0], id, target);
+                try {
+                    capture(style + "-rg-native-route-" + id, readTop());
+                } finally {
+                    closeRustGramSetting(page[0]);
+                }
+                mark("rg-settings-route-" + id + "-passed");
+            }
+            checkRustGramToggle(page[0], 1, type(targets[0]), 27, "RG_ArchiveOnPull");
+            checkRustGramToggle(page[0], 3, type(targets[2]), 35, "RG_HideDateOnScroll");
+            checkRustGramToggle(page[0], 4, type(targets[3]), 16, "RG_StripUrlTrackers");
+        } finally {
+            if (readTop() != settings) {
+                closeRustGramSetting(settings);
+            }
+        }
+    }
+
+    private Object readTop() throws Exception {
+        Object[] result = new Object[1];
+        main(() -> result[0] = top());
+        return result[0];
+    }
+
+    private View rustGramList(Object page) throws Exception {
+        Field field = type(PREFS + "BaseCGPreferencesEntry").getDeclaredField("listView");
+        field.setAccessible(true);
+        return (View) field.get(page);
+    }
+
+    private Object rustGramAdapter(View list) throws Exception {
+        return type(UI + "Components.UniversalRecyclerView").getField("adapter").get(list);
+    }
+
+    private Object rustGramItem(Object adapter, int id) throws Exception {
+        Object item = type(UI + "Components.UniversalAdapter").getMethod("findItem", int.class).invoke(adapter, id);
+        if (item == null) throw new ProbeFailure("rg-settings-row-missing id=" + id);
+        return item;
+    }
+
+    private void openRustGramSetting(Object home, int id, Class<?> expected) throws Exception {
+        main(() -> {
+            require(top() == home);
+            View list = rustGramList(home);
+            Object item = rustGramItem(rustGramAdapter(list), id);
+            var click = home.getClass().getDeclaredMethod("onClick", type(UI + "Components.UItem"), View.class,
+                    int.class, float.class, float.class);
+            click.setAccessible(true);
+            click.invoke(home, item, list, -1, 0f, 0f);
+            if (!expected.isInstance(top())) throw new ProbeFailure("rg-settings-route-" + id + " wrong destination");
+        });
+        awaitNavigationIdle("rg-settings-route-" + id);
+        requireVisibleContent(readTop());
+    }
+
+    private void closeRustGramSetting(Object expected) throws Exception {
+        awaitNavigationIdle("rg-settings-before-back");
+        main(() -> {
+            Object page = top();
+            if (page != expected) require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page, true));
+        });
+        awaitNavigationIdle("rg-settings-after-back");
+        main(() -> require(top() == expected));
+    }
+
+    private boolean rustGramChecked(int row) throws Exception {
+        boolean[] checked = new boolean[1];
+        main(() -> checked[0] = type(UI + "Components.UItem").getField("checked")
+                .getBoolean(rustGramItem(rustGramAdapter(rustGramList(top())), row)));
+        return checked[0];
+    }
+
+    private void tapRustGramToggle(int id) throws Exception {
+        Class<?> recycler = type("androidx.recyclerview.widget.RecyclerView");
+        Class<?> adapterClass = type(UI + "Components.UniversalAdapter");
+        View[] list = new View[1];
+        int[] position = {-1};
+        main(() -> {
+            list[0] = rustGramList(top());
+            Object adapter = rustGramAdapter(list[0]);
+            Object target = rustGramItem(adapter, id);
+            var getItem = adapterClass.getMethod("getItem", int.class);
+            int count = (Integer) adapterClass.getMethod("getItemCount").invoke(adapter);
+            for (int i = 0; i < count; i++) {
+                if (getItem.invoke(adapter, i) == target) {
+                    position[0] = i;
+                    break;
+                }
+            }
+            require(position[0] >= 0);
+            recycler.getMethod("scrollToPosition", int.class).invoke(list[0], position[0]);
+        });
+        var findHolder = recycler.getMethod("findViewHolderForAdapterPosition", int.class);
+        Field itemView = type("androidx.recyclerview.widget.RecyclerView$ViewHolder").getField("itemView");
+        Rect area = new Rect();
+        long deadline = SystemClock.uptimeMillis() + 3000;
+        do {
+            main(() -> {
+                Object holder = findHolder.invoke(list[0], position[0]);
+                if (holder != null) ((View) itemView.get(holder)).getGlobalVisibleRect(area);
+            });
+            if (area.height() >= Math.round(36 * list[0].getResources().getDisplayMetrics().density)) {
+                long now = SystemClock.uptimeMillis();
+                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, area.centerX(), area.centerY(), 0);
+                MotionEvent up = MotionEvent.obtain(now, now + 35, MotionEvent.ACTION_UP, area.centerX(), area.centerY(), 0);
+                try {
+                    sendPointerSync(down);
+                    sendPointerSync(up);
+                } finally {
+                    down.recycle();
+                    up.recycle();
+                }
+                settle();
+                return;
+            }
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new ProbeFailure("rg-settings-toggle-not-visible id=" + id);
+    }
+
+    private void checkRustGramToggle(Object home, int category, Class<?> target, int row, String key) throws Exception {
+        Object original = config.getAll().get(key);
+        try {
+            openRustGramSetting(home, category, target);
+            boolean before = rustGramChecked(row);
+            tapRustGramToggle(row);
+            require(rustGramChecked(row) != before && config.getBoolean(key, before) != before);
+            closeRustGramSetting(home);
+            openRustGramSetting(home, category, target);
+            require(rustGramChecked(row) != before);
+            tapRustGramToggle(row);
+            require(rustGramChecked(row) == before && config.getBoolean(key, !before) == before);
+            mark("rg-settings-persistence-" + key + "-passed");
+        } finally {
+            main(() -> {
+                SharedPreferences.Editor editor = config.edit();
+                if (original instanceof Boolean) editor.putBoolean(key, (Boolean) original);
+                else editor.remove(key);
+                require(editor.commit());
+            });
+            if (readTop() != home) closeRustGramSetting(home);
         }
     }
 
