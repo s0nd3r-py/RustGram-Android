@@ -27,6 +27,12 @@ class Example(BasePlugin):
         self.add_hook('TL_update', True)
         self.add_menu_item(MenuItemData(MenuItemType.MAIN_MENU, 'Demo', self.menu))
         self.register_cleanup(lambda: self.set_setting('closed', True))
+        handle = self.register_cleanup(lambda: self.set_setting('once', self.get_setting('once', 0) + 1))
+        assert not handle.cancelled
+        handle.cancel()
+        handle.cancel()
+        assert handle.cancelled
+        self.register_cleanup(lambda: (_ for _ in ()).throw(RuntimeError('cleanup fixture')))
         run_on_queue(lambda: BulletinHelper.show_info('ok'), delay=100)
 
     def on_app_event(self, event_type):
@@ -38,7 +44,7 @@ class Example(BasePlugin):
 
     def create_settings(self):
         return [Header('Settings'), Switch('enabled', 'On', True, on_change=self.changed),
-                Selector('theme', 'Tone', 1, ['Dark', 'Light']), Input('word', 'Word'),
+                Selector('theme', 'Tone', 1, ['Dark', 'Light'], dialog=True), Input('word', 'Word'),
                 Text('Copy', on_click=lambda _: copy_to_clipboard('copy me')),
                 Text('Page', create_sub_fragment=lambda: [EditText('extra', 'More')]), Divider()]
 
@@ -179,6 +185,7 @@ class IsolationProtocol(unittest.TestCase):
         self.assertEqual(rpc('updates', name='TL_updates', data={'count': 8})['settings']['count'], 8)
         page = rpc('settings')
         self.assertEqual(len(page['rows']), 7)
+        self.assertTrue(page['rows'][2]['dialog'])
         rev = page['revision']
         self.assertFalse(rpc('change', index=2, revision=rev, value=-1)['ok'])
         self.assertFalse(rpc('change', index=1, revision=rev, value=0)['ok'])
@@ -193,6 +200,7 @@ class IsolationProtocol(unittest.TestCase):
         self.assertEqual(rpc('change', path=[5], index=0, revision=sub['revision'], value='Я')['settings']['extra'], 'Я')
         saved = rpc('unload')['settings']
         self.assertTrue(saved['closed'])
+        self.assertEqual(saved['once'], 1)
         self.assertFalse(rpc('settings')['ok'])
         self.assertTrue(rpc('load', FIXTURE, id='Test_Plugin-01', settings=saved)['ok'])
         self.assertFalse(rpc('settings')['rows'][1]['value'])

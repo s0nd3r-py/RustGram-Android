@@ -11,6 +11,7 @@ import org.telegram.messenger.LocaleController.formatString
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.Components.ItemOptions
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
@@ -27,6 +28,7 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
     private var busy = false
     private var active = false
     private var pending = false
+    private var selectorMenu: ItemOptions? = null
     private val listener = Runnable { if (busy) pending = true else refresh() }
 
     override fun getTitle(): CharSequence = pageTitle.take(80)
@@ -48,6 +50,8 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
     }
 
     override fun onPause() {
+        selectorMenu?.dismiss()
+        selectorMenu = null
         detachPage()
         super.onPause()
     }
@@ -202,6 +206,15 @@ class RustPluginSettingsActivity @JvmOverloads constructor(
                 val options = row.options()
                 if (options.isEmpty()) return
                 val context = parentActivity ?: return
+                // Match the exteraGram selector contract using the host's native checked menu.
+                if (!row.optBoolean("dialog") && options.size <= 8 && view.isShown) {
+                    selectorMenu?.dismiss()
+                    val menu = ItemOptions.makeOptions(this, view)
+                    val selected = row.optInt("value", -1)
+                    options.forEachIndexed { i, option -> menu.addChecked(i == selected, option) { change(i) } }
+                    selectorMenu = menu.show()
+                    return
+                }
                 showDialog(AlertDialog.Builder(context, resourceProvider).setTitle(label)
                     .setItems(options) { _, which -> if (which in options.indices) change(which) }
                     .setNegativeButton(getString(R.string.Cancel), null).create())

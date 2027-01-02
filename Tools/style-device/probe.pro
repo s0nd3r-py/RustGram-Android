@@ -48,6 +48,14 @@
 -keepnames class uz.unnarsx.cherrygram.preferences.GeneralPreferencesEntry
 -keepnames class uz.unnarsx.cherrygram.preferences.PrivacyPreferencesEntry
 -keepnames class uz.unnarsx.cherrygram.preferences.PluginsPreferencesEntry
+-keep class uz.unnarsx.cherrygram.preferences.RustPluginSettingsActivity {
+    private org.telegram.ui.Components.ItemOptions selectorMenu;
+}
+-keep class org.telegram.ui.Components.ItemOptions {
+    public boolean isShown();
+    public android.view.ViewGroup getLayout();
+    public void dismiss();
+}
 -keepnames class uz.unnarsx.cherrygram.preferences.RustEnginePreferencesEntry
 -keepnames class uz.unnarsx.cherrygram.preferences.RustOtherSettingsEntry
 -keepnames class uz.unnarsx.cherrygram.preferences.AboutPreferencesEntry

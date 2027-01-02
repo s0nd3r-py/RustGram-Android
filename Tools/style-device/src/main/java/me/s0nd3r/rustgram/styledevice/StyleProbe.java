@@ -95,6 +95,7 @@ public final class StyleProbe extends Instrumentation {
     private int qaLane, qaStyle = 2, qaPass;
     private boolean settingsOnly;
     private boolean iosImportsOnly;
+    private boolean pluginsOnly;
     private String argumentFailure;
     private long qaStarted;
 
@@ -1130,6 +1131,7 @@ public final class StyleProbe extends Instrumentation {
         restartPhase = args == null ? null : args.getString("restart");
         settingsOnly = args != null && "1".equals(args.getString("settingsOnly"));
         iosImportsOnly = args != null && "1".equals(args.getString("iosImportsOnly"));
+        pluginsOnly = args != null && "1".equals(args.getString("pluginsOnly"));
         try {
             if (args != null && args.containsKey("qaLane")) {
                 // am instrument -e supplies strings; programmatic callers may supply integers.
@@ -1199,6 +1201,13 @@ public final class StyleProbe extends Instrumentation {
                         rustGramSettings(style, style == 3);
                     }
                     runDarkScreens();
+                } else if (pluginsOnly) {
+                    prepareFixtures();
+                    mark("avd-plugins-" + type("me.s0nd3r.rustgram.plugins.PluginProbe")
+                            .getMethod("run", Runnable.class).invoke(null, (Runnable) () -> {
+                                try { pluginScreens(); }
+                                catch (Exception failure) { throw new RuntimeException(failure); }
+                            }));
                 } else if (iosImportsOnly) {
                     require(iosLangFixture && iosThemeFixture);
                     prepareFixtures();
@@ -2477,6 +2486,60 @@ public final class StyleProbe extends Instrumentation {
         });
         awaitNavigationIdle("rg-settings-after-back");
         main(() -> require(top() == expected));
+    }
+
+    private void pluginScreens() throws Exception {
+        Object parent = readTop();
+        Class<?> plugins = type(PREFS + "PluginsPreferencesEntry");
+        main(() -> present(plugins.getConstructor().newInstance()));
+        awaitNavigationIdle("plugins-list");
+        Object list = readTop();
+        require(plugins.isInstance(list));
+        awaitPluginRow(list, "rg_probe_hook_error".hashCode());
+        capture("plugins-list", list);
+
+        tapRustGramToggle("rg_probe_ok".hashCode());
+        Object detail = readTop();
+        require(detail.getClass().getName().equals(PREFS + "RustPluginSettingsActivity"));
+        awaitPluginRow(detail, 101);
+        capture("plugins-settings", detail);
+        tapRustGramToggle(101);
+        Field selectorMenu = detail.getClass().getDeclaredField("selectorMenu");
+        selectorMenu.setAccessible(true);
+        Class<?> itemOptions = type(UI + "Components.ItemOptions");
+        main(() -> {
+            Object menu = selectorMenu.get(detail);
+            require(menu != null && (Boolean) itemOptions.getMethod("isShown").invoke(menu));
+            require(iosLangHasText((View) itemOptions.getMethod("getLayout").invoke(menu), "Warm tone"));
+        });
+        iosLangScreenshot("plugins-selector");
+        main(() -> itemOptions.getMethod("dismiss").invoke(selectorMenu.get(detail)));
+        settle();
+        require(readTop() == detail);
+        closeRustGramSetting(list);
+
+        tapRustGramToggle("rg_probe_hook_error".hashCode());
+        Object failed = readTop();
+        require(failed.getClass() == detail.getClass());
+        capture("plugins-diagnostics", failed);
+        closeRustGramSetting(list);
+        closeRustGramSetting(parent);
+    }
+
+    private void awaitPluginRow(Object page, int id) throws Exception {
+        Class<?> adapter = type(UI + "Components.UniversalAdapter");
+        var findItem = adapter.getMethod("findItem", int.class);
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        do {
+            boolean[] found = {false};
+            main(() -> {
+                require(top() == page);
+                found[0] = findItem.invoke(rustGramAdapter(rustGramList(page)), id) != null;
+            });
+            if (found[0]) return;
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new ProbeFailure("plugin-row-missing id=" + id);
     }
 
     private boolean rustGramChecked(int row) throws Exception {

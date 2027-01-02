@@ -38,6 +38,7 @@ class Selector:
     type: str = field(default="selector", init=False)
     on_long_click: Callable[[View], None] = field(default=None, compare=False, repr=False)
     link_alias: str = None
+    dialog: bool = False
 
 
 @dataclass

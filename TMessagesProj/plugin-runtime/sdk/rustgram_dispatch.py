@@ -53,19 +53,16 @@ def _load(request, source):
 def _unload():
     global _instance, _page
     plugin, _instance, _page = _instance, None, None
+    cleanups = plugin._stop_cleanups() if plugin is not None else ()
     try:
         if plugin is not None:
             plugin.enabled = False
-            plugin.stop_event.set()
             plugin._invoke_plugin_unload()
     finally:
         if plugin is not None:
             plugin.initialized = False
-        for fn in reversed(plugin._cleanup if plugin is not None else ()):
-            try:
-                fn()
-            except BaseException:
-                pass
+        for cleanup in cleanups:
+            cleanup.cancel()
         sys.modules.pop('_rg_plugin', None)
         _current['callbacks'].clear()
         logger = sys.modules.get('log_utils')
@@ -87,7 +84,7 @@ def _rows(path):
     rows = []
     for item in items:
         row = {k: getattr(item, k) for k in ('type', 'key', 'text', 'subtext', 'hint', 'items',
-               'icon', 'accent', 'red', 'multiline', 'max_length', 'link_alias')
+               'icon', 'accent', 'red', 'multiline', 'max_length', 'link_alias', 'dialog')
                if getattr(item, k, None) is not None}
         if hasattr(item, 'default'):
             row['value'] = _instance.get_setting(item.key, item.default)
@@ -109,8 +106,8 @@ def _settings(req):
         return _rows(path)
     item = _page[1][req['index']]
     if req['op'] == 'click':
-        fn = item.on_long_click if req.get('long') else item.on_click
-        if fn:
+        fn = getattr(item, 'on_long_click' if req.get('long') else 'on_click', None)
+        if callable(fn):
             fn(None)
     else:
         value = req['value']

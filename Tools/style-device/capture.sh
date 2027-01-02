@@ -112,6 +112,11 @@ if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
     ios_lang_args=()
     ios_theme_args=()
     settings_args=(-e settingsOnly 1)
+elif [[ ${RUSTGRAM_QA_PLUGINS:-0} == 1 ]]; then
+    probe_timeout=10m
+    ios_lang_args=()
+    ios_theme_args=()
+    settings_args=(-e pluginsOnly 1)
 elif [[ ${RUSTGRAM_QA_IOS_IMPORT:-0} == 1 ]]; then
     probe_timeout=10m
     settings_args=(-e iosImportsOnly 1)
@@ -136,6 +141,15 @@ grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
 if [[ ${RUSTGRAM_QA_SETTINGS:-0} == 1 ]]; then
     collect_metrics
+    exit 0
+fi
+if [[ ${RUSTGRAM_QA_PLUGINS:-0} == 1 ]]; then
+    grep -q '^INSTRUMENTATION_STATUS: stage=avd-plugins-settings-persisted-cleanup-once-load-and-hook-errors-isolated-' device-results/status.txt
+    collect_metrics
+    adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
+    for shot in plugins-list plugins-settings plugins-selector plugins-diagnostics; do
+        test -s "device-results/$shot.png"
+    done
     exit 0
 fi
 if [[ ${RUSTGRAM_QA_IOS_IMPORT:-0} != 1 ]]; then

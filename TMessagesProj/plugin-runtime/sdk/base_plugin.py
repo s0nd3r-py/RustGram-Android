@@ -12,6 +12,7 @@
 from dataclasses import dataclass
 from plugin_settings import _current
 from enum import Enum
+from threading import Event, Lock
 from typing import Any, Callable, Optional, Dict, List
 
 @dataclass
@@ -92,13 +93,37 @@ class MenuItemData:
 Strategy = HookStrategy
 
 
+class _Cleanup:
+    # Isolated adaptation of extera_utils.lifecycle.ManagedCallback.cancel.
+    def __init__(self, callback):
+        if not callable(callback):
+            raise TypeError("cleanup must be callable")
+        self._callback = callback
+        self._lock = Lock()
+
+    @property
+    def cancelled(self):
+        with self._lock:
+            return self._callback is None
+
+    def cancel(self):
+        with self._lock:
+            callback, self._callback = self._callback, None
+        if callback is not None:
+            try:
+                callback()
+            except BaseException:
+                pass  # Other cleanup handlers must still run.
+
+    __call__ = cancel
+
+
 class BasePlugin:
     def __new__(cls, *args, **kwargs):
         instance = super().__new__(cls)
         for key in ('id', 'name', 'description', 'version', 'author', 'icon', 'min_version',
                     'sdk_version', 'app_version', 'category'):
             setattr(instance, key, _current['meta'].get(key, ''))
-        from threading import Event
         instance.enabled = True
         instance.initialized = False
         instance.requirements = list(_current['meta'].get('requirements', []))
@@ -107,6 +132,7 @@ class BasePlugin:
         instance._hooks = {}
         instance._menus = {}
         instance._cleanup = []
+        instance._cleanup_lock = Lock()
         return instance
 
     def get_id(self) -> str:
@@ -168,8 +194,19 @@ class BasePlugin:
         return HookResult()
 
     def register_cleanup(self, cleanup):
-        self._cleanup.append(cleanup)
-        return cleanup
+        handle = _Cleanup(cleanup)
+        with self._cleanup_lock:
+            if not self.stop_event.is_set():
+                self._cleanup.append(handle)
+                return handle
+        handle.cancel()
+        return handle
+
+    def _stop_cleanups(self):
+        with self._cleanup_lock:
+            self.stop_event.set()
+            cleanups, self._cleanup = self._cleanup, []
+        return reversed(cleanups)
 
     def add_hook(self, name: str, match_substring: bool = False, priority: int = 0):
         if not name or len(name) > 100 or len(self._hooks) >= 64:

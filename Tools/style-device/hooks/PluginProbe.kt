@@ -15,6 +15,7 @@ import java.util.zip.ZipOutputStream
 object PluginProbe {
     private const val OK = "rg_probe_ok"
     private const val BROKEN = "rg_probe_bad"
+    private const val RUNTIME = "rg_probe_hook_error"
     private const val PACK = "avd_icons"
 
     private fun <T : Any> waitFor(stage: String, start: ((T?) -> Unit) -> Unit): T {
@@ -32,12 +33,12 @@ object PluginProbe {
 
     private fun source(id: String, body: String) = ("""
         __id__ = "$id"
-        __name__ = "Plugin QA"
+        __name__ = "$id"
         __author__ = "QA"
         __description__ = "Offline fixture"
         __version__ = "1.0"
         from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemType, MenuItemData
-        from ui.settings import Switch
+        from ui.settings import Selector, Switch, Text
         class Example(BasePlugin):
     """.trimIndent() + "\n" + body.trimIndent().prependIndent("    ") + "\n").toByteArray()
 
@@ -47,7 +48,7 @@ object PluginProbe {
         check(!PluginHost.install(p).enabled)
     }
 
-    @JvmStatic fun run(): String {
+    @JvmStatic @JvmOverloads fun run(showUi: Runnable? = null): String {
         check(Looper.myLooper() != Looper.getMainLooper())
         val start = android.os.SystemClock.elapsedRealtime()
         var inspected = start
@@ -64,14 +65,25 @@ object PluginProbe {
                     self.logger.add_handler(records.append)
                     self.log('тест')
                     assert [r.message for r in records] == ['тест']
+                    self.register_cleanup(lambda: self.set_setting('unloads', self.get_setting('unloads', 0) + 1))
+                    early = self.register_cleanup(lambda: self.set_setting('early', self.get_setting('early', 0) + 1))
+                    early.cancel()
+                    early.cancel()
+                    assert early.cancelled
+                    self.register_cleanup(self.broken_cleanup)
                     self.add_on_send_message_hook(priority=40)
                     self.add_menu_item(MenuItemData(MenuItemType.MAIN_MENU, 'Demo', self.menu))
+                def broken_cleanup(self):
+                    raise RuntimeError('synthetic cleanup failure')
                 def menu(self, ctx): pass
                 def changed(self, value):
                     if not value: self.clear_menus()
                 def create_settings(self):
                     assert self.initialized
-                    return [Switch('enabled', 'On', True, on_change=self.changed)]
+                    return [Switch('enabled', 'Plugin switch', True, on_change=self.changed),
+                            Selector('tone', 'Plugin tone', 0, ['Neutral tone', 'Warm tone'], dialog=False),
+                            Selector('mode', 'Plugin mode', 0, ['Brief mode', 'Full mode'], dialog=True),
+                            Text('Lifecycle', subtext=f"{self.get_setting('unloads', 0)}/{self.get_setting('early', 0)}")]
                 def on_send_message_hook(self, account, params):
                     params.message = '✅ ' + params.message
                     return HookResult(strategy=HookStrategy.MODIFY_FINAL, params=params)
@@ -95,7 +107,10 @@ object PluginProbe {
             check(PluginHost.menus("main_menu").none { it.pluginId == OK })
             check(PluginHost.toggle(OK, true))
             val again = checkNotNull(PluginHost.settings(OK, emptyList()))
-            check(!again.getJSONArray("rows").getJSONObject(0).getBoolean("value"))
+            val rows = again.getJSONArray("rows")
+            check(!rows.getJSONObject(0).getBoolean("value"))
+            check(!rows.getJSONObject(1).getBoolean("dialog") && rows.getJSONObject(2).getBoolean("dialog"))
+            check(rows.getJSONObject(3).getString("subtext") == "2/3")
         }
         worker("isolation") {
             install(BROKEN, """
@@ -104,17 +119,34 @@ object PluginProbe {
             """)
             check(!PluginHost.toggle(BROKEN, true))
             check(PluginHost.failed(BROKEN))
+            install(RUNTIME, """
+                def on_plugin_load(self):
+                    self.add_on_send_message_hook(priority=100)
+                def on_send_message_hook(self, account, params):
+                    raise SystemExit('fixture text stays inside the plugin process')
+            """)
+            check(PluginHost.toggle(RUNTIME, true))
         }
         val outcome = waitFor<RustPluginHookOutcome>("send") { done ->
             check(PluginHost.send(0, 800100L, "Ада") { done(it) })
         }
         check(outcome.modified && !outcome.cancelled && outcome.text == "✅ Ада")
-        worker("remove") {
-            check(PluginHost.remove(BROKEN))
-            check(PluginHost.remove(OK))
-            check(PluginHost.menus("main_menu").none { it.pluginId == OK })
+        try {
+            worker("runtime-isolation") {
+                check(PluginHost.failed(RUNTIME))
+                check(PluginHost.lastDiagnostic(RUNTIME).startsWith("send / SystemExit"))
+                check(PluginHost.list().any { it.id == OK && it.enabled })
+            }
+            showUi?.run()
+        } finally {
+            worker("remove") {
+                check(PluginHost.remove(BROKEN))
+                check(PluginHost.remove(RUNTIME))
+                check(PluginHost.remove(OK))
+                check(PluginHost.menus("main_menu").none { it.pluginId == OK })
+            }
         }
-        return "settings-persisted-error-isolated-hook-ok-inspect-${inspected - start}ms-enable-${loaded - inspected}ms"
+        return "settings-persisted-cleanup-once-load-and-hook-errors-isolated-inspect-${inspected - start}ms-enable-${loaded - inspected}ms"
     }
 
     @JvmStatic fun icons(): String {
