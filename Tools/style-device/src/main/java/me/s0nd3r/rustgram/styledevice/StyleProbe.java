@@ -2386,13 +2386,20 @@ public final class StyleProbe extends Instrumentation {
             for (int i = 0; i < ids.length; i++) {
                 final int id = ids[i];
                 Class<?> target = type(targets[i]);
-                openRustGramSetting(page[0], id, target);
-                try {
-                    capture(style + "-rg-native-route-" + id, readTop());
-                } finally {
-                    closeRustGramSetting(page[0]);
+                Step visit = () -> {
+                    try {
+                        openRustGramSetting(page[0], id, target);
+                        capture(style + "-rg-native-route-" + id, readTop());
+                    } finally {
+                        closeRustGramSetting(page[0]);
+                    }
+                    mark("rg-settings-route-" + id + "-passed");
+                };
+                if (id == 6 || id == 11) {
+                    withOfflineSelf(visit);
+                } else {
+                    visit.run();
                 }
-                mark("rg-settings-route-" + id + "-passed");
             }
             checkRustGramToggle(page[0], 1, type(targets[0]), 27, "RG_ArchiveOnPull");
             checkRustGramToggle(page[0], 3, type(targets[2]), 35, "RG_HideDateOnScroll");
@@ -2435,7 +2442,11 @@ public final class StyleProbe extends Instrumentation {
                     int.class, float.class, float.class);
             click.setAccessible(true);
             click.invoke(home, item, list, -1, 0f, 0f);
-            if (!expected.isInstance(top())) throw new ProbeFailure("rg-settings-route-" + id + " wrong destination");
+            Object actual = top();
+            if (!expected.isInstance(actual)) {
+                throw new ProbeFailure("rg-settings-route-" + id + " expected=" + expected.getName()
+                        + " actual=" + (actual == null ? "<null>" : actual.getClass().getName()));
+            }
         });
         awaitNavigationIdle("rg-settings-route-" + id);
         requireVisibleContent(readTop());
