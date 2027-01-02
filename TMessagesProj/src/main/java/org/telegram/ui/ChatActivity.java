@@ -17489,52 +17489,48 @@ public class ChatActivity extends BaseFragment implements
         chatScrollHelper.setScrollDirection(RecyclerAnimationScrollHelper.SCROLL_DIRECTION_DOWN);
         if (forwardEndReached[0] && first_unread_id == 0 && startLoadFromMessageId == 0) {
             sideControlsButtonsLayout.setButtonLoading(ChatActivitySideControlsButtonsLayout.BUTTON_PAGE_DOWN, false, true);
-            if (chatLayoutManager.findFirstCompletelyVisibleItemPosition() == 0) {
+            chatAdapter.updateRowsSafe();
+            ArrayList<MessageObject> displayedMessages = chatAdapter.getMessages();
+            int lastMessageIndex = displayedMessages.size() - 1;
+            int index = 0;
+            if (skipSponsored) {
+                while (index <= lastMessageIndex && displayedMessages.get(index).isSponsored()) {
+                    index++;
+                    top = false;
+                }
+            }
+            index = Math.min(index, lastMessageIndex);
+            if (index >= 0 && top) {
+                long groupId = displayedMessages.get(index).getGroupId();
+                while (groupId != 0 && index < lastMessageIndex && displayedMessages.get(index + 1).getGroupId() == groupId) {
+                    index++;
+                }
+            }
+            final int position = chatAdapter.messagesStartRow + index;
+            if (index < 0 || chatLayoutManager.findFirstCompletelyVisibleItemPosition() == position
+                    && !chatListView.isLayoutRequested()) {
                 canShowPagedownButton = false;
                 updatePagedownButtonVisibility(true);
                 removeSelectedMessageHighlight();
                 updateVisibleRows();
-            } else {
-                chatAdapter.updateRowsSafe();
-                chatScrollHelperCallback.scrollTo = null;
-                int position = 0;
-                if (skipSponsored) {
-                    while (position < messages.size()) {
-                        if (!messages.get(position).isSponsored()) {
-                            break;
-                        }
-                        position++;
-                        top = false;
-                    }
-                }
-                if (top && messages != null && !messages.isEmpty() && messages.get(position) != null) {
-                    long groupId = messages.get(position).getGroupId();
-                    while (groupId != 0 && position + 1 < messages.size()) {
-                        if (groupId != messages.get(position + 1).getGroupId()) {
-                            break;
-                        }
-                        position++;
-                    }
-                }
-                if (messages != null && !messages.isEmpty()) {
-                    position = Math.min(position, messages.size() - 1);
-                }
-                final int finalPosition = position;
-                final boolean finalTop = top;
-                Runnable scroll = () -> {
-                    chatScrollHelper.scrollToPosition(chatScrollHelperCallback.position = finalPosition, chatScrollHelperCallback.offset = 0, chatScrollHelperCallback.bottom = !finalTop, true, true);
-                    canShowPagedownButton = false;
-                    updatePagedownButtonVisibility(true);
-                };
-                if (SCROLL_DEBUG_DELAY && inCaseLoading != null) {
-                    inCaseLoading.run();
-                    AndroidUtilities.runOnUIThread(() -> {
-                        resetProgressDialogLoading();
-                        scroll.run();
-                    }, 7500);
-                } else {
+                return;
+            }
+            chatScrollHelperCallback.scrollTo = null;
+            final boolean bottom = !top;
+            Runnable scroll = () -> {
+                chatScrollHelper.scrollToPosition(chatScrollHelperCallback.position = position,
+                        chatScrollHelperCallback.offset = 0, chatScrollHelperCallback.bottom = bottom, true, true);
+                canShowPagedownButton = false;
+                updatePagedownButtonVisibility(true);
+            };
+            if (SCROLL_DEBUG_DELAY && inCaseLoading != null) {
+                inCaseLoading.run();
+                AndroidUtilities.runOnUIThread(() -> {
+                    resetProgressDialogLoading();
                     scroll.run();
-                }
+                }, 7500);
+            } else {
+                scroll.run();
             }
         } else {
             if (progressDialog != null) {

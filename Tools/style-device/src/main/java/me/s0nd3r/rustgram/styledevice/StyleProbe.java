@@ -3460,20 +3460,28 @@ public final class StyleProbe extends Instrumentation {
         var isAnimating = type(UI + "Components.RecyclerListView").getMethod("isFastScrollAnimationRunning");
         long started = SystemClock.uptimeMillis();
         long deadline = started + 3000;
-        boolean[] state = new boolean[2];
+        boolean[] state = new boolean[3];
         do {
             main(() -> {
                 View list = (View) getList.invoke(chat);
                 state[0] = (Boolean) isAnimating.invoke(list);
                 state[1] = visibleMessageIn(list, id);
+                state[2] = list.isLayoutRequested();
             });
-            if (!state[0] && state[1]) {
+            if (!state[0] && state[1] && !state[2]) {
                 mark(scenario + "-visible-after-ms-" + (SystemClock.uptimeMillis() - started));
                 return;
             }
             SystemClock.sleep(50);
         } while (SystemClock.uptimeMillis() < deadline);
-        throw new ProbeFailure(scenario + " id=" + id + " animating=" + state[0] + " visible=" + state[1]);
+        boolean[] loaded = new boolean[1];
+        main(() -> {
+            android.util.SparseArray<?>[] messages = (android.util.SparseArray<?>[]) type(UI + "ChatActivity")
+                    .getField("messagesDict").get(chat);
+            loaded[0] = messages[0].get(id) != null;
+        });
+        throw new ProbeFailure(scenario + " id=" + id + " animating=" + state[0] + " visible=" + state[1]
+                + " layoutRequested=" + state[2] + " loaded=" + loaded[0]);
     }
 
     private boolean visibleMessage(Object chat, int id) throws Exception {
